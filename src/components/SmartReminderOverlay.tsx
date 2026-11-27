@@ -1,0 +1,452 @@
+import { AlarmClock, Bell, Coffee, Play, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  playDeskClick,
+  playMotivationNudgeChime,
+  playTimetableAlertChime,
+} from '../lib/audioAlert';
+import { formatLocalYMD } from '../lib/sessionRollover';
+import {
+  formatDurationCompact,
+  getPeriodDurationMinutes,
+  getPeriodsForDate,
+  parseHHMMToMinutes,
+  SmartReminderSettings,
+  TimetablePeriod,
+} from '../lib/timetableAndWorkspace';
+import { ActiveSession, EntryType } from '../types/tracker';
+
+interface FocusContextMemory {
+  type: EntryType;
+  topic: string;
+  habitId?: string;
+  lastMinutes: number;
+}
+
+export interface ActiveReminderAlert {
+  id: string;
+  kind: 'study_motivation' | 'break_return' | 'timetable_period' | 'idle_desk';
+  title: string;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  periodId?: string;
+}
+
+interface SmartReminderOverlayProps {
+  activeSession: ActiveSession | null;
+  activeSeconds: number;
+  isDeskLoggedIn: boolean;
+  isDeskTimerPaused: boolean;
+  deskTrackerEnabled: boolean;
+  periods: TimetablePeriod[];
+  settings: SmartReminderSettings;
+  onResumeFocusFromBreak: (ctx: { type: EntryType; topic: string; habitId?: string }) => void;
+  onStartTimetablePeriod: (period: TimetablePeriod) => void;
+  previewSignal?: { nonce: number; kind: 'study_motivation' | 'break_return' } | null;
+}
+
+const STUDY_MOTIVATION_LINES = [
+  'Stay locked in — deep uninterrupted blocks compound faster than scattered hours.',
+  'Great rhythm. Keep distractions away and finish this block cleanly.',
+  'Consistency builds mastery. One more strong push, or bank a planned breather next.',
+  'You are building real momentum right now. Keep protecting this focus window.',
+];
+
+export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
+  activeSession,
+  activeSeconds,
+  isDeskLoggedIn,
+  isDeskTimerPaused,
+  deskTrackerEnabled,
+  periods,
+  settings,
+  onResumeFocusFromBreak,
+  onStartTimetablePeriod,
+  previewSignal,
+}) => {
+  const [alerts, setAlerts] = useState<ActiveReminderAlert[]>([]);
+
+  // Remembers what focus/habit work the user was doing BEFORE they switched to Break
+  const lastFocusRef = useRef<FocusContextMemory>({
+    type: 'study',
+    topic: 'Deep Work',
+    lastMinutes: 0,
+  });
+
+  const lastStudyCheckpointRef = useRef<number>(0);
+  const lastBreakCheckpointRef = useRef<number>(0);
+  const idleSinceMsRef = useRef<number | null>(null);
+  const lastIdleNudgeAtRef = useRef<number>(0);
+  const firedTimetableKeysRef = useRef<Set<string>>(new Set());
+  const snoozedUntilRef = useRef<Record<string, number>>({});
+
+  // Track active non-break work context continuously
+  useEffect(() => {
+    if (!activeSession) {
+      lastStudyCheckpointRef.current = 0;
+      lastBreakCheckpointRef.current = 0;
+      return;
+    }
+
+    if (
+      activeSession.type === 'study' ||
+      activeSession.type === 'content' ||
+      activeSession.type === 'habit' ||
+      activeSession.type === 'music'
+    ) {
+      lastFocusRef.current = {
+        type: activeSession.type,
+        topic: activeSession.topic || 'Deep Work',
+        ...(activeSession.habitId ? { habitId: activeSession.habitId } : {}),
+        lastMinutes: Math.floor(activeSeconds / 60),
+      };
+      lastBreakCheckpointRef.current = 0;
+    } else if (activeSession.type === 'break') {
+      lastStudyCheckpointRef.current = 0;
+    }
+  }, [activeSession, activeSeconds]);
+
+  const sendBrowserNotification = (title: string, body: string) => {
+    if (
+      !settings.browserNotificationsEnabled ||
+      typeof window === 'undefined' ||
+      !('Notification' in window) ||
+      Notification.permission !== 'granted'
+    ) {
+      return;
+    }
+    try {
+      new Notification(title, { body });
+    } catch {
+      // ignore desktop notification failure
+    }
+  };
+
+  const pushAlert = (alert: ActiveReminderAlert, chimeKind: 'motivation' | 'timetable') => {
+    if (settings.soundEnabled) {
+      if (chimeKind === 'timetable') playTimetableAlertChime();
+      else playMotivationNudgeChime();
+    }
+    sendBrowserNotification(alert.title, alert.message);
+    setAlerts((prev) => {
+      const filtered = prev.filter((a) => a.id !== alert.id);
+      return [alert, ...filtered].slice(0, 2);
+    });
+  };
+
+  // Manual preview trigger from Workspace Customizer
+  useEffect(() => {
+    if (!previewSignal) return;
+    if (previewSignal.kind === 'study_motivation') {
+      pushAlert(
+        {
+          id: `preview_study_${previewSignal.nonce}`,
+          kind: 'study_motivation',
+          title: `Focus Check-In · ${settings.studyMotivationMinutes || 45}m Milestone`,
+          message: `You're locked into ${lastFocusRef.current.topic}. ${STUDY_MOTIVATION_LINES[0]}`,
+        },
+        'motivation'
+      );
+    } else {
+      const ctx = lastFocusRef.current;
+      pushAlert(
+        {
+          id: `preview_break_${previewSignal.nonce}`,
+          kind: 'break_return',
+          title: `Break at ${settings.breakReturnMinutes || 15}m · Time to Resume`,
+          message: `Ready to return to ${ctx.topic}? Pick right back up where you left off.`,
+          actionLabel: `Back to ${ctx.topic}`,
+          onAction: () => onResumeFocusFromBreak(ctx),
+        },
+        'motivation'
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewSignal]);
+
+  // 1. Session Context Reminders (Study Motivation & Break Return-to-Work)
+  useEffect(() => {
+    if (!settings.enabled || !activeSession || activeSession.isPaused) return;
+    const elapsedMins = Math.floor(activeSeconds / 60);
+    if (elapsedMins <= 0) return;
+
+    const nowMs = Date.now();
+
+    // Study / Habit Motivation Check-in
+    if (
+      (activeSession.type === 'study' ||
+        activeSession.type === 'content' ||
+        activeSession.type === 'habit' ||
+        activeSession.type === 'music') &&
+      settings.studyMotivationMinutes > 0
+    ) {
+      const interval = settings.studyMotivationMinutes;
+      const checkpoint = Math.floor(elapsedMins / interval) * interval;
+      const snoozeUntil = snoozedUntilRef.current.study_motivation || 0;
+      if (
+        checkpoint >= interval &&
+        checkpoint > lastStudyCheckpointRef.current &&
+        nowMs >= snoozeUntil
+      ) {
+        lastStudyCheckpointRef.current = checkpoint;
+        const topic = activeSession.topic || 'Focus Session';
+        const line =
+          STUDY_MOTIVATION_LINES[
+            Math.floor(checkpoint / interval) % STUDY_MOTIVATION_LINES.length
+          ];
+        pushAlert(
+          {
+            id: 'ctx_study_motivation',
+            kind: 'study_motivation',
+            title: `${formatDurationCompact(checkpoint)} on ${topic}`,
+            message: line,
+          },
+          'motivation'
+        );
+      }
+    }
+
+    // Break Return-to-Work Reminder
+    if (activeSession.type === 'break' && settings.breakReturnMinutes > 0) {
+      const interval = settings.breakReturnMinutes;
+      const checkpoint = Math.floor(elapsedMins / interval) * interval;
+      const snoozeUntil = snoozedUntilRef.current.break_return || 0;
+      if (
+        checkpoint >= interval &&
+        checkpoint > lastBreakCheckpointRef.current &&
+        nowMs >= snoozeUntil
+      ) {
+        lastBreakCheckpointRef.current = checkpoint;
+        const prevCtx = lastFocusRef.current;
+        pushAlert(
+          {
+            id: 'ctx_break_return',
+            kind: 'break_return',
+            title: `Break is at ${formatDurationCompact(checkpoint)}`,
+            message: `Ready to get back to "${prevCtx.topic}"?`,
+            actionLabel: `Resume ${prevCtx.topic}`,
+            onAction: () => onResumeFocusFromBreak(prevCtx),
+          },
+          'motivation'
+        );
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSeconds, activeSession, settings]);
+
+  // Todays periods sorted
+  const todayYmd = formatLocalYMD(new Date());
+  const todaysPeriods = useMemo(
+    () => getPeriodsForDate(periods, todayYmd),
+    [periods, todayYmd]
+  );
+
+  // 2. Built-In Timetable Alerts + 3. Idle Desk Nudge (checked every 10s)
+  useEffect(() => {
+    const checkTick = () => {
+      const now = new Date();
+      const nowMs = now.getTime();
+      const ymd = formatLocalYMD(now);
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+
+      // Timetable built-in reminders
+      if (settings.timetableAlertsEnabled) {
+        const activeList = getPeriodsForDate(periods, ymd);
+        for (const period of activeList) {
+          if (period.reminderMinutesBefore === null) continue;
+          const startMins = parseHHMMToMinutes(period.startTime);
+          const triggerMins = startMins - period.reminderMinutesBefore;
+          const fireKey = `${ymd}::${period.id}::${triggerMins}`;
+
+          // Fire within a 1-minute window when current minute matches trigger minute
+          if (
+            nowMins >= triggerMins &&
+            nowMins <= triggerMins + 1 &&
+            !firedTimetableKeysRef.current.has(fireKey)
+          ) {
+            firedTimetableKeysRef.current.add(fireKey);
+            const dur = getPeriodDurationMinutes(period);
+            const timingLabel =
+              period.reminderMinutesBefore === 0
+                ? 'Starts now'
+                : `Starts in ${period.reminderMinutesBefore}m`;
+
+            pushAlert(
+              {
+                id: `tt_alert_${period.id}`,
+                kind: 'timetable_period',
+                periodId: period.id,
+                title: `${period.title} · ${timingLabel}`,
+                message:
+                  period.note ||
+                  `${period.startTime} – ${period.endTime} (${formatDurationCompact(dur)})`,
+                actionLabel: `Start ${period.title}`,
+                onAction: () => onStartTimetablePeriod(period),
+              },
+              'timetable'
+            );
+          }
+        }
+      }
+
+      // Idle Desk Nudge (only if desk tracker is enabled, logged in, not paused, and no session running)
+      if (
+        settings.enabled &&
+        settings.idleDeskNudgeMinutes > 0 &&
+        deskTrackerEnabled &&
+        isDeskLoggedIn &&
+        !isDeskTimerPaused &&
+        !activeSession
+      ) {
+        if (idleSinceMsRef.current === null) {
+          idleSinceMsRef.current = nowMs;
+        }
+        const idleMins = Math.floor((nowMs - idleSinceMsRef.current) / 60000);
+        const snoozeUntil = snoozedUntilRef.current.idle_desk || 0;
+        const minsSinceLastNudge = Math.floor((nowMs - lastIdleNudgeAtRef.current) / 60000);
+
+        if (
+          idleMins >= settings.idleDeskNudgeMinutes &&
+          minsSinceLastNudge >= settings.idleDeskNudgeMinutes &&
+          nowMs >= snoozeUntil
+        ) {
+          lastIdleNudgeAtRef.current = nowMs;
+          const upcoming = todaysPeriods.find(
+            (p) => parseHHMMToMinutes(p.startTime) >= nowMins
+          );
+          pushAlert(
+            {
+              id: 'ctx_idle_desk',
+              kind: 'idle_desk',
+              title: `Desk Open · ${idleMins}m Without an Active Timer`,
+              message: upcoming
+                ? `Next up: ${upcoming.title} at ${upcoming.startTime}. Start a Focus block or your next period.`
+                : 'Start a Focus session or Break so your time stays accurately tracked.',
+              ...(upcoming
+                ? {
+                    actionLabel: `Start ${upcoming.title}`,
+                    onAction: () => onStartTimetablePeriod(upcoming),
+                  }
+                : {}),
+            },
+            'motivation'
+          );
+        }
+      } else {
+        idleSinceMsRef.current = null;
+      }
+    };
+
+    checkTick();
+    const id = window.setInterval(checkTick, 10000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    periods,
+    settings,
+    deskTrackerEnabled,
+    isDeskLoggedIn,
+    isDeskTimerPaused,
+    activeSession,
+    todaysPeriods,
+  ]);
+
+  const dismissAlert = (id: string) => {
+    playDeskClick();
+    setAlerts((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const snoozeAlert = (alert: ActiveReminderAlert, mins = 5) => {
+    playDeskClick();
+    snoozedUntilRef.current[alert.kind] = Date.now() + mins * 60000;
+    setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+  };
+
+  if (alerts.length === 0) return null;
+
+  return (
+    <div
+      className="fixed bottom-4 right-4 z-[65] w-[calc(100vw-32px)] max-w-sm space-y-2.5 pointer-events-none"
+      aria-live="polite"
+    >
+      {alerts.map((alert) => {
+        const isBreakReturn = alert.kind === 'break_return';
+        const isTimetable = alert.kind === 'timetable_period';
+        const borderAccent = isBreakReturn
+          ? 'border-amber-400/65'
+          : isTimetable
+          ? 'border-cyan-400/65'
+          : 'border-emerald-400/65';
+        const Icon = isBreakReturn ? Coffee : isTimetable ? Bell : Sparkles;
+        const iconColor = isBreakReturn
+          ? 'text-amber-300'
+          : isTimetable
+          ? 'text-cyan-300'
+          : 'text-emerald-300';
+
+        return (
+          <div
+            key={alert.id}
+            className={`pointer-events-auto rounded-2xl bg-[#0e1015]/95 backdrop-blur-xl border ${borderAccent} p-4 shadow-2xl shadow-black/80 space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-200`}
+          >
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 shrink-0 mt-0.5">
+                  <Icon className={`w-4 h-4 ${iconColor}`} />
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-bold text-white leading-snug">
+                    {alert.title}
+                  </div>
+                  <p className="text-[11px] text-zinc-300 leading-relaxed">
+                    {alert.message}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissAlert(alert.id)}
+                className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer shrink-0"
+                aria-label="Dismiss reminder"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => snoozeAlert(alert, 5)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <AlarmClock className="w-3 h-3" />
+                <span>Snooze 5m</span>
+              </button>
+              {alert.onAction && alert.actionLabel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    alert.onAction?.();
+                    setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                    isBreakReturn
+                      ? 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
+                      : isTimetable
+                      ? 'bg-cyan-400 text-zinc-950 hover:bg-cyan-300'
+                      : 'bg-white text-black hover:bg-zinc-200'
+                  }`}
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>{alert.actionLabel}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};

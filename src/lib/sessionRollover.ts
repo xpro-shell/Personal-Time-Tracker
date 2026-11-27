@@ -185,6 +185,8 @@ export interface DailyRolloverInput {
   deskPausedAt: string | null;
   deskAccumulatedPausedMs: number;
   forceCloseOpenDesk?: boolean;
+  deskEnabled?: boolean;
+  breakBankEnabled?: boolean;
   now?: Date;
 }
 
@@ -222,6 +224,8 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
     deskPausedAt,
     deskAccumulatedPausedMs,
     forceCloseOpenDesk = false,
+    deskEnabled = true,
+    breakBankEnabled = true,
   } = input;
 
   // Never interrupt or roll over while an active session is running
@@ -245,8 +249,10 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
   // If the previous day's desk timer is still open across midnight and the user hasn't explicitly
   // logged out or clicked "Reset to Today", keep the previous desk day active so remaining quota
   // can still be completed on that day.
-  const openDeskOrigin = getDeskOriginDate(isDeskLoggedIn, deskLoginTimestamp);
-  if (!forceCloseOpenDesk && openDeskOrigin && openDeskOrigin < toDate) {
+  const openDeskOrigin = deskEnabled
+    ? getDeskOriginDate(isDeskLoggedIn, deskLoginTimestamp)
+    : null;
+  if (deskEnabled && !forceCloseOpenDesk && openDeskOrigin && openDeskOrigin < toDate) {
     return {
       didRollover: false,
       balancesModified: false,
@@ -310,7 +316,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
   const toDateStartMs = toDateStart.getTime();
   const toDateStartIso = toDateStart.toISOString();
 
-  if (isDeskLoggedIn && deskLoginTimestamp) {
+  if (deskEnabled && isDeskLoggedIn && deskLoginTimestamp) {
     const loginDate = new Date(deskLoginTimestamp);
     const loginMs = loginDate.getTime();
     if (Number.isFinite(loginMs) && loginMs < toDateStartMs) {
@@ -364,7 +370,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
 
   let nextStudyDeficit = studyDeficitCarryForwardMinutes;
   // Daily 2-hour Break Bank resets fresh each calendar day and never auto-carries forward
-  const nextBankedCarryForward = 0;
+  const nextBankedCarryForward = breakBankEnabled ? 0 : 0;
   const nextCarriedDates = [...carriedDates];
 
   if (!alreadyManuallyReconciled) {

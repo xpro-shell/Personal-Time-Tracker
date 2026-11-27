@@ -1,4 +1,4 @@
-import { Check, Clock, Edit2, HardDrive, Sparkles } from 'lucide-react';
+import { Check, Clock, Edit2, HardDrive, Settings, Sparkles } from 'lucide-react';
 import React, { useState } from 'react';
 import { useLocalProfile } from '../context/LocalProfileContext';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -10,6 +10,8 @@ interface TopBarProps {
   onSelectTab: (tab: string) => void;
   vaultCount?: number;
   achievementsCount?: number;
+  showAchievementsTab?: boolean;
+  onOpenSettings?: () => void;
   onOpenResetInfo?: () => void;
   onReplayIntro?: () => void;
   onOpenWhatsNew?: () => void;
@@ -20,6 +22,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSelectTab,
   vaultCount = 0,
   achievementsCount = 0,
+  showAchievementsTab = true,
+  onOpenSettings,
   onOpenResetInfo,
   onReplayIntro,
   onOpenWhatsNew,
@@ -31,7 +35,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   const navLinks = [
     { id: 'desk', label: 'Desk Tracker' },
     { id: 'timeline', label: 'Progress & Graphs' },
-    { id: 'achievements', label: `Achievements${achievementsCount > 0 ? ` (${achievementsCount})` : ''}` },
+    ...(showAchievementsTab
+      ? [{ id: 'achievements', label: `Achievements${achievementsCount > 0 ? ` (${achievementsCount})` : ''}` }]
+      : []),
     { id: 'vault', label: `Vault of Lost Time${vaultCount > 0 ? ` (${vaultCount})` : ''}` },
   ];
 
@@ -114,6 +120,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
               <span className="hidden sm:inline">Intro</span>
+            </button>
+          )}
+
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono text-zinc-300 hover:text-white bg-[#121215] border border-zinc-800 hover:border-emerald-500/50 rounded-lg transition-colors cursor-pointer"
+              title="Settings"
+              aria-label="Settings"
+            >
+              <Settings className="w-3.5 h-3.5 text-emerald-400" />
             </button>
           )}
 

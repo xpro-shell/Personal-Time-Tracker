@@ -60,6 +60,13 @@ interface DeskQuickLoggerProps {
   idleJumpDetectedMinutes?: number | null;
   deskWarningDismissed?: boolean;
   onDismissIdleWarning?: () => void;
+  deskEnabled?: boolean;
+  visibleSectionNumbers?: {
+    study: string;
+    break?: string;
+    sleep?: string;
+    habits?: string;
+  };
 }
 
 type FixTabId = 'start' | 'end' | 'away';
@@ -110,6 +117,8 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   idleJumpDetectedMinutes = null,
   deskWarningDismissed = false,
   onDismissIdleWarning,
+  deskEnabled = true,
+  visibleSectionNumbers,
 }) => {
   const [noteInput, setNoteInput] = useState('');
   const [nowClock, setNowClock] = useState(() => new Date());
@@ -177,6 +186,13 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [isFixModalOpen]);
+
+  // Close Fix Session modal automatically if Desk Timer is turned off
+  useEffect(() => {
+    if (!deskEnabled && isFixModalOpen) {
+      setIsFixModalOpen(false);
+    }
+  }, [deskEnabled, isFixModalOpen]);
 
   const sessionAssignedDate = activeSession ? getSessionAssignedDate(activeSession) : null;
   const isExtendedPastMidnight =
@@ -264,8 +280,9 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   const orbitDashOffset = orbitCircumference * (1 - orbitPct);
 
   const exceedsGuardLimit =
-    isDeskLoggedIn && deskGuardMaxHours > 0 && deskElapsedSeconds >= deskGuardMaxHours * 3600;
-  const hasIdleJump = isDeskLoggedIn && !!idleJumpDetectedMinutes && idleJumpDetectedMinutes > 0;
+    deskEnabled && isDeskLoggedIn && deskGuardMaxHours > 0 && deskElapsedSeconds >= deskGuardMaxHours * 3600;
+  const hasIdleJump =
+    deskEnabled && isDeskLoggedIn && !!idleJumpDetectedMinutes && idleJumpDetectedMinutes > 0;
   const showDeskGuardWarning = (exceedsGuardLimit || hasIdleJump) && !deskWarningDismissed;
 
   // --- Fix Session Modal Live Previews & Validation ---
@@ -450,7 +467,9 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                 Desk Command Center
               </h3>
               <span className="label-scandi text-zinc-400 block mt-0.5">
-                Session login elapsed timer &amp; quick rollback
+                {deskEnabled
+                  ? 'Session login elapsed timer & quick rollback'
+                  : 'Active session controls & quick rollback'}
               </span>
             </div>
           </div>
@@ -473,48 +492,51 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
             </button>
           )}
 
-          {!isCosmicTheme && (
+          {deskEnabled && !isCosmicTheme && (
             <span className="text-xs font-mono text-zinc-400 hidden sm:inline">
               Desk: {isDeskLoggedIn ? 'Logged In' : 'Signed Out'}
             </span>
           )}
 
           {/* Shady Moody Day Logout (OTD) vs Luminous Day Login */}
-          <button
-            type="button"
-            onClick={() => {
-              playDeskClick();
-              onDayBoundary(isDeskLoggedIn ? 'stop' : 'start');
-            }}
-            className={`interactive-press flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg border transition-all whitespace-nowrap cursor-pointer ${
-              isDeskLoggedIn
-                ? 'bg-gradient-to-b from-zinc-900 via-zinc-950 to-black border-zinc-700/90 text-zinc-300 shadow-[0_6px_24px_rgba(0,0,0,0.9)] hover:from-red-950/90 hover:via-zinc-950 hover:to-black hover:border-red-500/70 hover:text-red-200'
-                : isCosmicTheme
-                ? 'bg-gradient-to-r from-cyan-400 via-indigo-300 to-violet-300 border-cyan-200 text-zinc-950 hover:brightness-110 shadow-[0_0_22px_-4px_rgba(34,211,238,0.6)]'
-                : 'bg-gradient-to-r from-emerald-400 to-teal-300 border-emerald-300 text-zinc-950 hover:brightness-110 shadow-[0_0_20px_-4px_rgba(52,211,153,0.65)]'
-            }`}
-            title={
-              isDeskLoggedIn
-                ? 'Close today, run quota & habit audit, and wrap up desk session'
-                : 'Start desk session with login chime & motivation'
-            }
-          >
-            {isDeskLoggedIn ? (
-              <>
-                <LogOut className="w-3.5 h-3.5 opacity-80" />
-                <span>Day Logout (OTD)</span>
-              </>
-            ) : (
-              <>
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Day Login</span>
-              </>
-            )}
-          </button>
+          {deskEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                playDeskClick();
+                onDayBoundary(isDeskLoggedIn ? 'stop' : 'start');
+              }}
+              className={`interactive-press flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg border transition-all whitespace-nowrap cursor-pointer ${
+                isDeskLoggedIn
+                  ? 'bg-gradient-to-b from-zinc-900 via-zinc-950 to-black border-zinc-700/90 text-zinc-300 shadow-[0_6px_24px_rgba(0,0,0,0.9)] hover:from-red-950/90 hover:via-zinc-950 hover:to-black hover:border-red-500/70 hover:text-red-200'
+                  : isCosmicTheme
+                  ? 'bg-gradient-to-r from-cyan-400 via-indigo-300 to-violet-300 border-cyan-200 text-zinc-950 hover:brightness-110 shadow-[0_0_22px_-4px_rgba(34,211,238,0.6)]'
+                  : 'bg-gradient-to-r from-emerald-400 to-teal-300 border-emerald-300 text-zinc-950 hover:brightness-110 shadow-[0_0_20px_-4px_rgba(52,211,153,0.65)]'
+              }`}
+              title={
+                isDeskLoggedIn
+                  ? 'Close today, run quota & habit audit, and wrap up desk session'
+                  : 'Start desk session with login chime & motivation'
+              }
+            >
+              {isDeskLoggedIn ? (
+                <>
+                  <LogOut className="w-3.5 h-3.5 opacity-80" />
+                  <span>Day Logout (OTD)</span>
+                </>
+              ) : (
+                <>
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Day Login</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
       {/* Single Clean Date, Live Clock & Active Desk Elapsed Bar */}
+      {deskEnabled && (
       <div
         className={`relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border shadow-lg shadow-black/40 ${
           isCosmicTheme
@@ -650,9 +672,10 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Passive Long-Session Safeguard Notification Banner (never auto-modifies time) */}
-      {showDeskGuardWarning && (
+      {deskEnabled && showDeskGuardWarning && (
         <div className="relative z-10 p-3.5 rounded-xl bg-amber-950/35 border border-amber-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2 font-mono font-semibold text-amber-200">
@@ -695,7 +718,8 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
       )}
 
       {/* Post-Midnight Open Desk Continuity Banner + Explicit Reset to Today */}
-      {isDeskLoggedIn &&
+      {deskEnabled &&
+        isDeskLoggedIn &&
         openDeskOriginDate &&
         currentSystemDate &&
         openDeskOriginDate < currentSystemDate && (
@@ -978,16 +1002,36 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
           }`}
         >
           <span>
-            No active timer running. Start Study in <strong className="text-emerald-400 font-mono">02</strong>, Break in{' '}
-            <strong className="text-amber-400 font-mono">03</strong>, Sleep in <strong className="text-indigo-400 font-mono">04</strong>, or Habits in{' '}
-            <strong className="text-purple-400 font-mono">05</strong>.
+            No active timer running. Start Study in{' '}
+            <strong className="text-emerald-400 font-mono">
+              {visibleSectionNumbers?.study || '02'}
+            </strong>
+            {visibleSectionNumbers?.break ? (
+              <>
+                , Break in{' '}
+                <strong className="text-amber-400 font-mono">{visibleSectionNumbers.break}</strong>
+              </>
+            ) : null}
+            {visibleSectionNumbers?.sleep ? (
+              <>
+                , Sleep in{' '}
+                <strong className="text-indigo-400 font-mono">{visibleSectionNumbers.sleep}</strong>
+              </>
+            ) : null}
+            {visibleSectionNumbers?.habits ? (
+              <>
+                , or Habits in{' '}
+                <strong className="text-purple-400 font-mono">{visibleSectionNumbers.habits}</strong>
+              </>
+            ) : null}
+            .
           </span>
           <span className="label-scandi text-zinc-500">Standby</span>
         </div>
       )}
 
       {/* Compact "Fix Session" Modal (portaled outside .studio-card to avoid overflow-hidden / transform / backdrop-filter clipping) */}
-      {isFixModalOpen && typeof document !== 'undefined' && createPortal(
+      {deskEnabled && isFixModalOpen && typeof document !== 'undefined' && createPortal(
         <div
           className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
           role="dialog"

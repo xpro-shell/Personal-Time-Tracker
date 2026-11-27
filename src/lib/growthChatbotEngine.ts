@@ -8,6 +8,7 @@ import {
 import {
   ActiveDeskTelemetry,
   ActivityFilterId,
+  ActivityVisibility,
   buildEffectiveEntriesWithDesk,
   entryMatchesActivity,
   formatMinutesHm,
@@ -97,6 +98,10 @@ export interface GrowthAnalyticsSnapshot {
   };
   achievementsCount: number;
   activities: ActivitySummaryMetric[];
+  visibilityFlags?: {
+    deskEnabled: boolean;
+    breakBankEnabled: boolean;
+  };
 }
 
 function parseYmd(ymd: string): Date {
@@ -160,12 +165,13 @@ function sumMatchingMinutes(
   filterId: ActivityFilterId,
   habits: CustomHabit[],
   startYmd?: string,
-  endYmd?: string
+  endYmd?: string,
+  visibility?: ActivityVisibility
 ): { minutes: number; count: number } {
   let minutes = 0;
   let count = 0;
   for (const e of entries) {
-    if (!entryMatchesActivity(e, filterId, habits)) continue;
+    if (!entryMatchesActivity(e, filterId, habits, visibility)) continue;
     const ymd = getEntryAssignedDate(e);
     if (!ymd) continue;
     if (startYmd && ymd < startYmd) continue;
@@ -188,6 +194,7 @@ export function buildGrowthAnalyticsSnapshot(params: {
   currentStreak?: number;
   dayOffDates?: string[];
   activeDesk?: ActiveDeskTelemetry;
+  visibility?: ActivityVisibility;
 }): GrowthAnalyticsSnapshot {
   const {
     entries,
@@ -200,10 +207,13 @@ export function buildGrowthAnalyticsSnapshot(params: {
     currentStreak: providedStreak,
     dayOffDates,
     activeDesk,
+    visibility,
   } = params;
 
-  const effectiveEntries = buildEffectiveEntriesWithDesk(entries, activeDesk);
-  const activityOptions = getActivityOptions(habits).filter((a) => a.id !== 'all');
+  const deskEnabled = visibility?.deskTimer !== false;
+  const breakBankEnabled = visibility?.breakBank !== false;
+  const effectiveEntries = buildEffectiveEntriesWithDesk(entries, activeDesk, Date.now(), deskEnabled);
+  const activityOptions = getActivityOptions(habits, visibility).filter((a) => a.id !== 'all');
 
   const yesterdayYmd = addDaysYmd(selectedDate, -1);
   const weekStart7 = addDaysYmd(selectedDate, -6);
@@ -226,29 +236,48 @@ export function buildGrowthAnalyticsSnapshot(params: {
   const prevMonthStart30 = addDaysYmd(selectedDate, -59);
   const prevMonthEnd30 = addDaysYmd(selectedDate, -30);
 
-  const todayAll = sumMatchingMinutes(effectiveEntries, 'all', habits, selectedDate, selectedDate);
-  const todayDesk = sumMatchingMinutes(effectiveEntries, 'desk', habits, selectedDate, selectedDate);
-  const yestAll = sumMatchingMinutes(effectiveEntries, 'all', habits, yesterdayYmd, yesterdayYmd);
-  const yestDesk = sumMatchingMinutes(effectiveEntries, 'desk', habits, yesterdayYmd, yesterdayYmd);
+  const zeroSum = { minutes: 0, count: 0 };
+  const todayAll = sumMatchingMinutes(effectiveEntries, 'all', habits, selectedDate, selectedDate, visibility);
+  const todayDesk = deskEnabled
+    ? sumMatchingMinutes(effectiveEntries, 'desk', habits, selectedDate, selectedDate, visibility)
+    : zeroSum;
+  const yestAll = sumMatchingMinutes(effectiveEntries, 'all', habits, yesterdayYmd, yesterdayYmd, visibility);
+  const yestDesk = deskEnabled
+    ? sumMatchingMinutes(effectiveEntries, 'desk', habits, yesterdayYmd, yesterdayYmd, visibility)
+    : zeroSum;
 
-  const wCurrAll = sumMatchingMinutes(effectiveEntries, 'all', habits, weekStart7, selectedDate);
-  const wPrevAll = sumMatchingMinutes(effectiveEntries, 'all', habits, prevWeekStart7, prevWeekEnd7);
-  const wCurrDesk = sumMatchingMinutes(effectiveEntries, 'desk', habits, weekStart7, selectedDate);
-  const wPrevDesk = sumMatchingMinutes(effectiveEntries, 'desk', habits, prevWeekStart7, prevWeekEnd7);
+  const wCurrAll = sumMatchingMinutes(effectiveEntries, 'all', habits, weekStart7, selectedDate, visibility);
+  const wPrevAll = sumMatchingMinutes(effectiveEntries, 'all', habits, prevWeekStart7, prevWeekEnd7, visibility);
+  const wCurrDesk = deskEnabled
+    ? sumMatchingMinutes(effectiveEntries, 'desk', habits, weekStart7, selectedDate, visibility)
+    : zeroSum;
+  const wPrevDesk = deskEnabled
+    ? sumMatchingMinutes(effectiveEntries, 'desk', habits, prevWeekStart7, prevWeekEnd7, visibility)
+    : zeroSum;
 
-  const cwCurrAll = sumMatchingMinutes(effectiveEntries, 'all', habits, calWeekStart, calWeekEnd);
-  const cwPrevAll = sumMatchingMinutes(effectiveEntries, 'all', habits, prevCalWeekStart, prevCalWeekEnd);
-  const cwCurrDesk = sumMatchingMinutes(effectiveEntries, 'desk', habits, calWeekStart, calWeekEnd);
-  const cwPrevDesk = sumMatchingMinutes(effectiveEntries, 'desk', habits, prevCalWeekStart, prevCalWeekEnd);
+  const cwCurrAll = sumMatchingMinutes(effectiveEntries, 'all', habits, calWeekStart, calWeekEnd, visibility);
+  const cwPrevAll = sumMatchingMinutes(effectiveEntries, 'all', habits, prevCalWeekStart, prevCalWeekEnd, visibility);
+  const cwCurrDesk = deskEnabled
+    ? sumMatchingMinutes(effectiveEntries, 'desk', habits, calWeekStart, calWeekEnd, visibility)
+    : zeroSum;
+  const cwPrevDesk = deskEnabled
+    ? sumMatchingMinutes(effectiveEntries, 'desk', habits, prevCalWeekStart, prevCalWeekEnd, visibility)
+    : zeroSum;
 
-  const mCurrAll = sumMatchingMinutes(effectiveEntries, 'all', habits, monthStart30, selectedDate);
-  const mPrevAll = sumMatchingMinutes(effectiveEntries, 'all', habits, prevMonthStart30, prevMonthEnd30);
-  const mCurrDesk = sumMatchingMinutes(effectiveEntries, 'desk', habits, monthStart30, selectedDate);
-  const mPrevDesk = sumMatchingMinutes(effectiveEntries, 'desk', habits, prevMonthStart30, prevMonthEnd30);
+  const mCurrAll = sumMatchingMinutes(effectiveEntries, 'all', habits, monthStart30, selectedDate, visibility);
+  const mPrevAll = sumMatchingMinutes(effectiveEntries, 'all', habits, prevMonthStart30, prevMonthEnd30, visibility);
+  const mCurrDesk = deskEnabled
+    ? sumMatchingMinutes(effectiveEntries, 'desk', habits, monthStart30, selectedDate, visibility)
+    : zeroSum;
+  const mPrevDesk = deskEnabled
+    ? sumMatchingMinutes(effectiveEntries, 'desk', habits, prevMonthStart30, prevMonthEnd30, visibility)
+    : zeroSum;
 
   // All-time aggregations
-  const allAll = sumMatchingMinutes(effectiveEntries, 'all', habits);
-  const allDesk = sumMatchingMinutes(effectiveEntries, 'desk', habits);
+  const allAll = sumMatchingMinutes(effectiveEntries, 'all', habits, undefined, undefined, visibility);
+  const allDesk = deskEnabled
+    ? sumMatchingMinutes(effectiveEntries, 'desk', habits, undefined, undefined, visibility)
+    : zeroSum;
 
   const dayTotalsMap = new Map<string, number>();
   const hourTotals = new Array<number>(24).fill(0);
@@ -258,6 +287,8 @@ export function buildGrowthAnalyticsSnapshot(params: {
 
   for (const e of effectiveEntries) {
     if (e.type === 'day_boundary') continue;
+    if (!deskEnabled && e.type === 'desk') continue;
+    if (!breakBankEnabled && e.type === 'break') continue;
     const d = new Date(e.startTime);
     const ymd = getEntryAssignedDate(e);
     if (!ymd || isNaN(d.getTime())) continue;
@@ -310,12 +341,12 @@ export function buildGrowthAnalyticsSnapshot(params: {
 
   // Per-activity summary
   const activities: ActivitySummaryMetric[] = activityOptions.map((act) => {
-    const t = sumMatchingMinutes(effectiveEntries, act.id, habits, selectedDate, selectedDate).minutes;
-    const y = sumMatchingMinutes(effectiveEntries, act.id, habits, yesterdayYmd, yesterdayYmd).minutes;
-    const w7 = sumMatchingMinutes(effectiveEntries, act.id, habits, weekStart7, selectedDate).minutes;
-    const pw7 = sumMatchingMinutes(effectiveEntries, act.id, habits, prevWeekStart7, prevWeekEnd7).minutes;
-    const m30 = sumMatchingMinutes(effectiveEntries, act.id, habits, monthStart30, selectedDate).minutes;
-    const all = sumMatchingMinutes(effectiveEntries, act.id, habits);
+    const t = sumMatchingMinutes(effectiveEntries, act.id, habits, selectedDate, selectedDate, visibility).minutes;
+    const y = sumMatchingMinutes(effectiveEntries, act.id, habits, yesterdayYmd, yesterdayYmd, visibility).minutes;
+    const w7 = sumMatchingMinutes(effectiveEntries, act.id, habits, weekStart7, selectedDate, visibility).minutes;
+    const pw7 = sumMatchingMinutes(effectiveEntries, act.id, habits, prevWeekStart7, prevWeekEnd7, visibility).minutes;
+    const m30 = sumMatchingMinutes(effectiveEntries, act.id, habits, monthStart30, selectedDate, visibility).minutes;
+    const all = sumMatchingMinutes(effectiveEntries, act.id, habits, undefined, undefined, visibility);
 
     return {
       id: act.id,
@@ -351,7 +382,7 @@ export function buildGrowthAnalyticsSnapshot(params: {
       date: selectedDate,
       totalActivityMinutes: todayAll.minutes,
       activeDeskMinutes: todayDesk.minutes,
-      isDeskLoggedIn: !!activeDesk?.isDeskLoggedIn,
+      isDeskLoggedIn: deskEnabled && !!activeDesk?.isDeskLoggedIn,
       sessionCount: todayAll.count,
     },
     yesterday: {
@@ -396,6 +427,10 @@ export function buildGrowthAnalyticsSnapshot(params: {
     },
     achievementsCount,
     activities,
+    visibilityFlags: {
+      deskEnabled,
+      breakBankEnabled,
+    },
   };
 }
 
@@ -416,6 +451,7 @@ export function answerGrowthQuestionLocally(
   snap: GrowthAnalyticsSnapshot
 ): string {
   const q = rawQuestion.toLowerCase().trim();
+  const deskEnabled = snap.visibilityFlags?.deskEnabled !== false;
 
   // Check if user asked about a specific activity
   const matchedAct = snap.activities.find((a) => {
@@ -470,8 +506,10 @@ export function answerGrowthQuestionLocally(
       `**1-Week (7-Day) Growth Report** (${snap.rolling7Days.currentRange})`,
       `• Tracked Activities Growth: **${fmtPct(w.pctChange, w.currentMinutes, w.previousMinutes)}**`,
       `  Current 7d: **${formatMinutesHm(w.currentMinutes)}** vs Prior 7d: **${formatMinutesHm(w.previousMinutes)}** (${w.diffMinutes >= 0 ? '+' : '-'}${formatMinutesHm(Math.abs(w.diffMinutes))})`,
-      `• Active Desk Attendance Growth: **${fmtPct(d.pctChange, d.currentMinutes, d.previousMinutes)}** (${formatMinutesHm(d.currentMinutes)} vs ${formatMinutesHm(d.previousMinutes)})`,
-    ];
+      deskEnabled
+        ? `• Active Desk Attendance Growth: **${fmtPct(d.pctChange, d.currentMinutes, d.previousMinutes)}** (${formatMinutesHm(d.currentMinutes)} vs ${formatMinutesHm(d.previousMinutes)})`
+        : null,
+    ].filter(Boolean) as string[];
 
     if (topMover) {
       lines.push(
@@ -496,9 +534,13 @@ export function answerGrowthQuestionLocally(
     return [
       `**Today vs Yesterday (${snap.today.date} vs ${snap.yesterday.date})**`,
       `• Activity Growth: **${fmtPct(dod.pctChange, dod.currentMinutes, dod.previousMinutes)}** (${formatMinutesHm(dod.currentMinutes)} vs ${formatMinutesHm(dod.previousMinutes)})`,
-      `• Active Desk Time: **${formatMinutesHm(snap.today.activeDeskMinutes)}** today vs **${formatMinutesHm(snap.yesterday.activeDeskMinutes)}** yesterday`,
+      deskEnabled
+        ? `• Active Desk Time: **${formatMinutesHm(snap.today.activeDeskMinutes)}** today vs **${formatMinutesHm(snap.yesterday.activeDeskMinutes)}** yesterday`
+        : null,
       `• Sessions Logged Today: **${snap.today.sessionCount}**`,
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   // Month / 30-day
@@ -508,8 +550,12 @@ export function answerGrowthQuestionLocally(
       `**30-Day Growth Report** (${snap.rolling30Days.currentRange})`,
       `• Growth vs Prior 30 Days: **${fmtPct(m.pctChange, m.currentMinutes, m.previousMinutes)}**`,
       `• Last 30 Days Logged: **${formatMinutesHm(m.currentMinutes)}** vs **${formatMinutesHm(m.previousMinutes)}**`,
-      `• 30-Day Active Desk Time: **${formatMinutesHm(snap.rolling30Days.activeDesk.currentMinutes)}**`,
-    ].join('\n');
+      deskEnabled
+        ? `• 30-Day Active Desk Time: **${formatMinutesHm(snap.rolling30Days.activeDesk.currentMinutes)}**`
+        : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   // Vault / Lost Time
@@ -532,7 +578,7 @@ export function answerGrowthQuestionLocally(
   return [
     `**All-Time Tracker Overview · ${snap.profile.displayName} (Lv ${snap.profile.level})**`,
     `• Total Tracked Activity Time: **${formatMinutesHm(snap.allTime.totalActivityMinutes)}** across **${snap.allTime.totalSessionsCount}** sessions (${snap.allTime.activeDaysCount} active days)`,
-    `• Total Active Desk Time: **${formatMinutesHm(snap.allTime.totalActiveDeskMinutes)}**`,
+    deskEnabled ? `• Total Active Desk Time: **${formatMinutesHm(snap.allTime.totalActiveDeskMinutes)}**` : null,
     `• 1-Week Overall Growth: **${fmtPct(snap.rolling7Days.overall.pctChange, snap.rolling7Days.overall.currentMinutes, snap.rolling7Days.overall.previousMinutes)}** (${formatMinutesHm(snap.rolling7Days.overall.currentMinutes)} in last 7d)`,
     `• Player Rank Stats: **Lv ${snap.profile.level}** · **${snap.profile.totalXp} XP** · **${snap.profile.currentStreak}-day streak** · **${snap.achievementsCount} achievements**`,
     snap.allTime.bestDay

@@ -267,6 +267,7 @@ interface StudioDesignPickerProps {
   onSelectTheme: (theme: StudioThemeId) => void;
   currentTextStyle: StudioTextStyleId;
   onSelectTextStyle: (style: StudioTextStyleId) => void;
+  inline?: boolean;
 }
 
 export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
@@ -274,6 +275,7 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
   onSelectTheme,
   currentTextStyle,
   onSelectTextStyle,
+  inline = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -295,44 +297,21 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [isOpen]);
 
-  return (
-    <div ref={containerRef} className="relative flex items-center pl-2.5 border-l border-zinc-800/90 shrink-0">
-      {/* Compact Single Studio Light / Design & Typography Trigger (all themes & swatches live inside popover) */}
-      <button
-        type="button"
-        onClick={() => setIsOpen((v) => !v)}
-        className="interactive-press flex items-center gap-2 px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 hover:border-zinc-500 text-[11px] font-sans text-zinc-200 transition-all duration-300 cursor-pointer whitespace-nowrap"
-        title={`Studio Light & Fonts — ${activeDef.name} · ${activeTextDef.name}`}
-      >
-        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeDef.dotClass}`} aria-hidden="true" />
-        <Palette className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-        <span className="hidden md:inline font-medium">{activeDef.name}</span>
-        <span className="hidden xl:inline text-zinc-500">·</span>
-        <span
-          className="hidden xl:inline text-[11px] text-zinc-300"
-          style={{ fontFamily: activeTextDef.previewFont, ...activeTextDef.previewStyle }}
-        >
-          {activeTextDef.name}
-        </span>
-        <span className="md:hidden font-medium">Studio</span>
-      </button>
-
-      {/* Rich Theme, Background & Bundled Royal/Crazy Font Gallery Popover */}
-      {isOpen && (
-        <div className="fixed sm:absolute right-3 sm:right-0 top-[118px] sm:top-full sm:mt-3 w-[calc(100vw-24px)] sm:w-[440px] max-h-[80vh] overflow-y-auto z-50 p-4 rounded-2xl bg-[#111116]/98 backdrop-blur-xl border border-zinc-700/80 shadow-2xl shadow-black/90 space-y-4 animate-in fade-in slide-in-from-top-2 duration-150">
-          <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                <h4 className="font-display text-sm font-semibold text-white">
-                  Studio Light, Designs & Royal Fonts
-                </h4>
-              </div>
-              <p className="text-[11px] text-zinc-400 mt-0.5">
-                Smooth ambient colour shifting with minimalist, royal, and bold crazy typography styles.
-              </p>
-            </div>
+  const pickerContent = (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
+        <div>
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+            <h4 className="font-display text-sm font-semibold text-white">
+              Studio Light, Designs & Royal Fonts
+            </h4>
           </div>
+          <p className="text-[11px] text-zinc-400 mt-0.5">
+            Smooth ambient colour shifting with minimalist, royal, and bold crazy typography styles.
+          </p>
+        </div>
+      </div>
 
           {/* Featured COSMIC — Beyond Time Observatory Preview + Use Template */}
           <div
@@ -615,6 +594,39 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
               })}
             </div>
           </div>
+    </div>
+  );
+
+  if (inline) {
+    return pickerContent;
+  }
+
+  return (
+    <div ref={containerRef} className="relative flex items-center pl-2.5 border-l border-zinc-800/90 shrink-0">
+      {/* Compact Single Studio Light / Design & Typography Trigger (all themes & swatches live inside popover) */}
+      <button
+        type="button"
+        onClick={() => setIsOpen((v) => !v)}
+        className="interactive-press flex items-center gap-2 px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 hover:border-zinc-500 text-[11px] font-sans text-zinc-200 transition-all duration-300 cursor-pointer whitespace-nowrap"
+        title={`Studio Light & Fonts — ${activeDef.name} · ${activeTextDef.name}`}
+      >
+        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeDef.dotClass}`} aria-hidden="true" />
+        <Palette className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+        <span className="hidden md:inline font-medium">{activeDef.name}</span>
+        <span className="hidden xl:inline text-zinc-500">·</span>
+        <span
+          className="hidden xl:inline text-[11px] text-zinc-300"
+          style={{ fontFamily: activeTextDef.previewFont, ...activeTextDef.previewStyle }}
+        >
+          {activeTextDef.name}
+        </span>
+        <span className="md:hidden font-medium">Studio</span>
+      </button>
+
+      {/* Rich Theme, Background & Bundled Royal/Crazy Font Gallery Popover */}
+      {isOpen && (
+        <div className="fixed sm:absolute right-3 sm:right-0 top-[118px] sm:top-full sm:mt-3 w-[calc(100vw-24px)] sm:w-[440px] max-h-[80vh] overflow-y-auto z-50 p-4 rounded-2xl bg-[#111116]/98 backdrop-blur-xl border border-zinc-700/80 shadow-2xl shadow-black/90 animate-in fade-in slide-in-from-top-2 duration-150">
+          {pickerContent}
         </div>
       )}
     </div>

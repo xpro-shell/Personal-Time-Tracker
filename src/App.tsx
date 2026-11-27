@@ -16,6 +16,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PastDayAuditBanner, SubsequentDayTrackedInfo, UnreconciledPastDay } from './components/PastDayAuditBanner';
 import { ResetInfoModal } from './components/ResetInfoModal';
 import { RobotTutorialModal } from './components/RobotTutorialModal';
+import { SettingsPanel } from './components/SettingsPanel';
 import { SleepTrackerCard } from './components/SleepTrackerCard';
 import { StudioDesignPicker, THEME_DEFAULT_TEXT_STYLE } from './components/StudioDesignPicker';
 import { StudyQuotaCard } from './components/StudyQuotaCard';
@@ -27,7 +28,20 @@ import {
   SEEN_VERSION_STORAGE_KEY,
   WhatsNewModal,
 } from './components/WhatsNewModal';
-import { ActiveDeskTelemetry, ActivityFilterId, ProgressTemplateId } from './lib/progressAnalytics';
+import {
+  LAYOUT_PRESETS,
+  LayoutPrefs,
+  LayoutPresetId,
+  LayoutSectionKey,
+  readLayoutPrefs,
+  useLayoutPrefs,
+} from './hooks/useLayoutPrefs';
+import {
+  ActiveDeskTelemetry,
+  ActivityFilterId,
+  ActivityVisibility,
+  ProgressTemplateId,
+} from './lib/progressAnalytics';
 import { VaultOfLostTime } from './components/VaultOfLostTime';
 import { useLocalProfile } from './context/LocalProfileContext';
 import { playDeskClick, playEarnedChime } from './lib/audioAlert';
@@ -147,12 +161,45 @@ function computeDeskElapsedSeconds(
   return Math.max(0, Math.floor((endMs - loginMs - safePausedAcc) / 1000));
 }
 
+const TRIAD_GRID_CLASSES: Record<1 | 2 | 3, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-1 md:grid-cols-2',
+  3: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3',
+};
+
 export default function App() {
   const { profile, addXp } = useLocalProfile();
 
   const [currentTab, setCurrentTab] = useState<
     'desk' | 'timeline' | 'achievements' | 'vault'
   >('desk');
+
+  const {
+    layoutPrefs,
+    updateLayoutPref,
+    applyLayoutPreset,
+    reloadLayoutPrefs,
+  } = useLayoutPrefs();
+  const layoutPrefsRef = useRef<LayoutPrefs>(layoutPrefs);
+  layoutPrefsRef.current = layoutPrefs;
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+
+  const activityVisibility: ActivityVisibility = useMemo(
+    () => ({
+      deskTimer: layoutPrefs.deskTimer,
+      breakBank: layoutPrefs.breakBank,
+      sleep: layoutPrefs.sleep,
+      habits: layoutPrefs.habits,
+      life: layoutPrefs.life,
+    }),
+    [
+      layoutPrefs.deskTimer,
+      layoutPrefs.breakBank,
+      layoutPrefs.sleep,
+      layoutPrefs.habits,
+      layoutPrefs.life,
+    ]
+  );
 
   // Persisted core app state
   const initialAppState = useMemo(
@@ -166,6 +213,9 @@ export default function App() {
   const initialBootAnchorDate = useMemo(() => {
     if (initialNormalizedSession) {
       return getSessionAssignedDate(initialNormalizedSession);
+    }
+    if (!layoutPrefsRef.current.deskTimer) {
+      return null;
     }
     const todayBoot = formatLocalYMD(new Date());
     const deskOrigin = getDeskOriginDate(
@@ -477,6 +527,7 @@ export default function App() {
 
           // If user already triggered a mutation during the ~10ms boot window, preserve in-memory state instead of clobbering
           const skipOverwrite = !forceImportSync && preHydrationActionRef.current;
+          const activeLayoutPrefs = forceImportSync ? readLayoutPrefs() : layoutPrefsRef.current;
 
           if (!skipOverwrite) {
             if (forceImportSync || loadedEntries.length > 0) setEntries(loadedEntries);
@@ -553,11 +604,11 @@ export default function App() {
                 setDayOffDates(loadedDayOffDates);
                 setLastRolloverDate(loadedLastRolloverDate);
               } else {
-                const loadedOpenDeskOrigin = getDeskOriginDate(
-                  loadedIsDeskLoggedIn,
-                  loadedDeskLoginTimestamp
-                );
+                const loadedOpenDeskOrigin = activeLayoutPrefs.deskTimer
+                  ? getDeskOriginDate(loadedIsDeskLoggedIn, loadedDeskLoginTimestamp)
+                  : null;
                 const hasOpenPastDesk =
+                  activeLayoutPrefs.deskTimer &&
                   !!loadedOpenDeskOrigin &&
                   loadedOpenDeskOrigin < todayYmd &&
                   !loadedRolledOverDates.includes(loadedOpenDeskOrigin) &&
@@ -604,6 +655,8 @@ export default function App() {
                       isDeskTimerPaused: loadedIsDeskTimerPaused,
                       deskPausedAt: loadedDeskPausedAt,
                       deskAccumulatedPausedMs: loadedDeskAccumulatedPausedMs,
+                      deskEnabled: activeLayoutPrefs.deskTimer,
+                      breakBankEnabled: activeLayoutPrefs.breakBank,
                     });
 
                     setEntries(rollover.nextEntries);
@@ -654,6 +707,7 @@ export default function App() {
                   setDeskGuardMaxHours(parsedDg);
                 }
               }
+              reloadLayoutPrefs();
             } catch {
               // ignore storage read error
             }
@@ -760,6 +814,10 @@ export default function App() {
 
   // Active Desk Elapsed timer: timestamp-driven 1s live counter (never drifts, single clean interval)
   useEffect(() => {
+    if (!layoutPrefs.deskTimer) {
+      setDeskElapsedSeconds(0);
+      return;
+    }
     lastDeskWallTickRef.current = Date.now();
     const syncElapsed = () => {
       const nowMs = Date.now();
@@ -798,7 +856,14 @@ export default function App() {
       window.removeEventListener('focus', syncElapsed);
       document.removeEventListener('visibilitychange', onWakeCheck);
     };
-  }, [isDeskLoggedIn, deskLoginTimestamp, isDeskTimerPaused, deskPausedAt, deskAccumulatedPausedMs]);
+  }, [
+    layoutPrefs.deskTimer,
+    isDeskLoggedIn,
+    deskLoginTimestamp,
+    isDeskTimerPaused,
+    deskPausedAt,
+    deskAccumulatedPausedMs,
+  ]);
 
   // Active session timer ticker based on real timestamp delta minus paused duration
   useEffect(() => {
@@ -862,6 +927,7 @@ export default function App() {
 
   // Detect if previous calendar day's Desk Timer is still open across midnight
   const openDeskOriginDate = useMemo(() => {
+    if (!layoutPrefs.deskTimer) return null;
     const origin = getDeskOriginDate(isDeskLoggedIn, deskLoginTimestamp);
     if (
       origin &&
@@ -872,7 +938,14 @@ export default function App() {
       return origin;
     }
     return null;
-  }, [isDeskLoggedIn, deskLoginTimestamp, currentSystemDate, rolledOverDates, reconciledDates]);
+  }, [
+    layoutPrefs.deskTimer,
+    isDeskLoggedIn,
+    deskLoginTimestamp,
+    currentSystemDate,
+    rolledOverDates,
+    reconciledDates,
+  ]);
 
   // Session-aware Daily Rollover:
   // Only rolls over past activeDate -> currentSystemDate when NO active session AND NO unclosed
@@ -905,6 +978,8 @@ export default function App() {
       isDeskTimerPaused,
       deskPausedAt,
       deskAccumulatedPausedMs,
+      deskEnabled: layoutPrefs.deskTimer,
+      breakBankEnabled: layoutPrefs.breakBank,
     });
 
     if (!rollover.didRollover) return;
@@ -947,6 +1022,43 @@ export default function App() {
     isDeskTimerPaused,
     deskPausedAt,
     deskAccumulatedPausedMs,
+    openDeskOriginDate,
+    layoutPrefs.deskTimer,
+    layoutPrefs.breakBank,
+  ]);
+
+  // Fallbacks when hidden sections make active filters or tabs invalid
+  useEffect(() => {
+    if (!layoutPrefs.achievements && currentTab === 'achievements') {
+      setCurrentTab('desk');
+    }
+  }, [layoutPrefs.achievements, currentTab]);
+
+  useEffect(() => {
+    const isFilterHidden = (filterId: ActivityFilterId | null): boolean => {
+      if (!filterId || filterId === 'all' || filterId === 'study') return false;
+      if (filterId === 'desk') return !layoutPrefs.deskTimer;
+      if (filterId === 'break') return !layoutPrefs.breakBank;
+      if (filterId === 'sleep') return !layoutPrefs.sleep;
+      if (filterId === 'life') return !layoutPrefs.life;
+      if (filterId.startsWith('habit:')) return !layoutPrefs.habits;
+      return false;
+    };
+
+    if (isFilterHidden(progressActivityFilter)) {
+      setProgressActivityFilter('all');
+    }
+    if (progressModalActivity && isFilterHidden(progressModalActivity)) {
+      setProgressModalActivity(null);
+    }
+  }, [
+    layoutPrefs.deskTimer,
+    layoutPrefs.breakBank,
+    layoutPrefs.sleep,
+    layoutPrefs.life,
+    layoutPrefs.habits,
+    progressActivityFilter,
+    progressModalActivity,
   ]);
 
   // Check latest Sleep entry logged on selectedDate
@@ -1145,6 +1257,8 @@ export default function App() {
 
   // Start Session (safely finalizes any previous running session & processes pending rollover first)
   const handleStartSession = (type: EntryType, topic?: string, habitId?: string) => {
+    if (type === 'break' && !layoutPrefsRef.current.breakBank) return;
+    if (type === 'desk' && !layoutPrefsRef.current.deskTimer) return;
     const now = new Date();
     const todayYmd = formatLocalYMD(now);
     let workingEntries = entries;
@@ -1186,6 +1300,8 @@ export default function App() {
         isDeskTimerPaused,
         deskPausedAt: workingDeskPausedAt,
         deskAccumulatedPausedMs: workingDeskPausedMs,
+        deskEnabled: layoutPrefsRef.current.deskTimer,
+        breakBankEnabled: layoutPrefsRef.current.breakBank,
         now,
       });
 
@@ -1275,7 +1391,7 @@ export default function App() {
 
   // Pause / Resume Active Desk Elapsed Timer
   const handleToggleDeskTimerPause = () => {
-    if (!isDeskLoggedIn) return;
+    if (!layoutPrefsRef.current.deskTimer || !isDeskLoggedIn) return;
     if (isDeskTimerPaused) {
       const pausedDelta = deskPausedAt ? Math.max(0, Date.now() - new Date(deskPausedAt).getTime()) : 0;
       setDeskAccumulatedPausedMs((prev) => prev + pausedDelta);
@@ -1290,7 +1406,7 @@ export default function App() {
 
   // Fix Session (Option C): subtract away/blank minutes cleanly, clamped strictly to current session time
   const handleTrimDeskMinutes = (minutes: number) => {
-    if (!isDeskLoggedIn || !deskLoginTimestamp || !Number.isFinite(minutes) || minutes <= 0) return;
+    if (!layoutPrefsRef.current.deskTimer || !isDeskLoggedIn || !deskLoginTimestamp || !Number.isFinite(minutes) || minutes <= 0) return;
     const loginMs = new Date(deskLoginTimestamp).getTime();
     if (!Number.isFinite(loginMs)) return;
     const effectiveEndMs =
@@ -1306,7 +1422,7 @@ export default function App() {
 
   // Fix Session (Option A): correct start date/time of the open desk session and recalculate immediately
   const handleAdjustDeskStartTime = (newStartIso: string) => {
-    if (!isDeskLoggedIn) return;
+    if (!layoutPrefsRef.current.deskTimer || !isDeskLoggedIn) return;
     const newStartMs = new Date(newStartIso).getTime();
     if (!Number.isFinite(newStartMs)) return;
     const effectiveEndMs =
@@ -1334,7 +1450,7 @@ export default function App() {
 
   // Fix Session (Option B): end open Desk session retroactively at chosen past timestamp (isolated from Study/Break)
   const handleCheckoutDeskAtCustomTime = (endIso: string) => {
-    if (!isDeskLoggedIn || !deskLoginTimestamp) return;
+    if (!layoutPrefsRef.current.deskTimer || !isDeskLoggedIn || !deskLoginTimestamp) return;
     const endDate = new Date(endIso);
     const loginDate = new Date(deskLoginTimestamp);
     if (isNaN(endDate.getTime()) || isNaN(loginDate.getTime())) return;
@@ -1460,6 +1576,8 @@ export default function App() {
         deskPausedAt,
         deskAccumulatedPausedMs,
         forceCloseOpenDesk: true,
+        deskEnabled: layoutPrefsRef.current.deskTimer,
+        breakBankEnabled: layoutPrefsRef.current.breakBank,
         now,
       });
 
@@ -1598,6 +1716,8 @@ export default function App() {
         isDeskTimerPaused,
         deskPausedAt,
         deskAccumulatedPausedMs,
+        deskEnabled: layoutPrefsRef.current.deskTimer,
+        breakBankEnabled: layoutPrefsRef.current.breakBank,
         now,
       });
 
@@ -1690,6 +1810,8 @@ export default function App() {
     note?: string;
     habitId?: string;
   }) => {
+    if (options.type === 'break' && !layoutPrefsRef.current.breakBank) return;
+    if (options.type === 'desk' && !layoutPrefsRef.current.deskTimer) return;
     const targetDate =
       options.assignedDate || getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
     const now = new Date();
@@ -1806,28 +1928,121 @@ export default function App() {
     playEarnedChime();
   };
 
-  // Day Boundary (Login / Shady Logout Auto-Check + Active Desk Time Recording)
-  const handleDayBoundary = (action: 'start' | 'stop') => {
+  // Archive/close open Desk session using the desk log-out calculation
+  const closeAndArchiveDeskSession = (options?: {
+    finalizeActiveSession?: boolean;
+    openDayCloseModal?: boolean;
+    clearLoginTimestamp?: boolean;
+  }) => {
+    const {
+      finalizeActiveSession = true,
+      openDayCloseModal = true,
+      clearLoginTimestamp = true,
+    } = options || {};
     const now = new Date();
     const nowIso = now.toISOString();
-    const todayYmd = formatLocalYMD(now);
     const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
+    const additions: TimeEntry[] = [];
 
-    const newEntry: TimeEntry = {
+    // Synchronously finalize active session cleanly when explicitly logging out for the day
+    if (finalizeActiveSession && activeSession) {
+      const completedEntry = buildCompletedEntryFromSession(activeSession, now);
+      additions.push(completedEntry);
+      awardXpForSession(activeSession, completedEntry.durationMinutes || 0);
+      setActiveSession(null);
+      setActiveSeconds(0);
+    }
+
+    // Persist completed Active Desk Time entry so Desk Attendance stays tracked accurately
+    if (isDeskLoggedIn && deskLoginTimestamp) {
+      const loginDate = new Date(deskLoginTimestamp);
+      const effectiveEndMs =
+        isDeskTimerPaused && deskPausedAt ? new Date(deskPausedAt).getTime() : now.getTime();
+      const elapsedMs = !isNaN(loginDate.getTime())
+        ? Math.max(0, effectiveEndMs - loginDate.getTime() - deskAccumulatedPausedMs)
+        : 0;
+      const deskMins = Math.max(1, Math.round(elapsedMs / 60000));
+      const deskAssignedDate =
+        !isNaN(loginDate.getTime()) ? formatLocalYMD(loginDate) : writeDate;
+
+      additions.push({
+        id: `local_desk_${Date.now()}`,
+        userId: 'local_desktop_user',
+        type: 'desk',
+        action: 'stop',
+        topic: 'Active Desk Time',
+        startTime: deskLoginTimestamp,
+        endTime: nowIso,
+        durationMinutes: deskMins,
+        assignedDate: deskAssignedDate,
+        source: 'manual',
+        createdAt: nowIso,
+      });
+    }
+
+    additions.push({
       id: `local_boundary_${Date.now()}`,
       userId: 'local_desktop_user',
       type: 'day_boundary',
-      action,
-      topic: action === 'start' ? 'Desk Login' : 'Desk Logout',
+      action: 'stop',
+      topic: 'Desk Logout',
       startTime: nowIso,
       endTime: nowIso,
       durationMinutes: 0,
       assignedDate: writeDate,
       source: 'manual',
       createdAt: nowIso,
-    };
+    });
+
+    setEntries((prev) =>
+      [...prev, ...additions].sort(
+        (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+      )
+    );
+
+    setIsDeskLoggedIn(false);
+    if (clearLoginTimestamp) {
+      setDeskLoginTimestamp(null);
+    }
+    setIsDeskTimerPaused(false);
+    setDeskPausedAt(null);
+    setDeskAccumulatedPausedMs(0);
+    setDeskElapsedSeconds(0);
+    setIdleJumpDetectedMinutes(null);
+    setDeskWarningDismissed(false);
+
+    if (openDayCloseModal) {
+      // Open Day-End Audit modal first (it auto-checks missing quotas/habits or celebrates!)
+      setIsDayCloseOpen(true);
+    }
+  };
+
+  // Day Boundary (Login / Shady Logout Auto-Check + Active Desk Time Recording)
+  const handleDayBoundary = (
+    action: 'start' | 'stop',
+    options?: { bypassDeskEnabledGuard?: boolean }
+  ) => {
+    if (!layoutPrefsRef.current.deskTimer && !options?.bypassDeskEnabledGuard) return;
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const todayYmd = formatLocalYMD(now);
+    const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
 
     if (action === 'start') {
+      const newEntry: TimeEntry = {
+        id: `local_boundary_${Date.now()}`,
+        userId: 'local_desktop_user',
+        type: 'day_boundary',
+        action: 'start',
+        topic: 'Desk Login',
+        startTime: nowIso,
+        endTime: nowIso,
+        durationMinutes: 0,
+        assignedDate: writeDate,
+        source: 'manual',
+        createdAt: nowIso,
+      };
       setEntries((prev) => [...prev, newEntry]);
       setIsDeskLoggedIn(true);
       setDeskLoginTimestamp(nowIso);
@@ -1847,61 +2062,47 @@ export default function App() {
         timestamp: nowIso,
       });
     } else {
-      const additions: TimeEntry[] = [];
-
-      // Synchronously finalize active session cleanly if running on logout
-      if (activeSession) {
-        const completedEntry = buildCompletedEntryFromSession(activeSession, now);
-        additions.push(completedEntry);
-        awardXpForSession(activeSession, completedEntry.durationMinutes || 0);
-        setActiveSession(null);
-        setActiveSeconds(0);
-      }
-
-      // Persist completed Active Desk Time entry so Desk Attendance stays tracked accurately
-      if (isDeskLoggedIn && deskLoginTimestamp) {
-        const loginDate = new Date(deskLoginTimestamp);
-        const effectiveEndMs =
-          isDeskTimerPaused && deskPausedAt ? new Date(deskPausedAt).getTime() : now.getTime();
-        const elapsedMs = !isNaN(loginDate.getTime())
-          ? Math.max(0, effectiveEndMs - loginDate.getTime() - deskAccumulatedPausedMs)
-          : 0;
-        const deskMins = Math.max(1, Math.round(elapsedMs / 60000));
-        const deskAssignedDate =
-          !isNaN(loginDate.getTime()) ? formatLocalYMD(loginDate) : writeDate;
-
-        additions.push({
-          id: `local_desk_${Date.now()}`,
-          userId: 'local_desktop_user',
-          type: 'desk',
-          action: 'stop',
-          topic: 'Active Desk Time',
-          startTime: deskLoginTimestamp,
-          endTime: nowIso,
-          durationMinutes: deskMins,
-          assignedDate: deskAssignedDate,
-          source: 'manual',
-          createdAt: nowIso,
-        });
-      }
-
-      additions.push(newEntry);
-
-      setEntries((prev) =>
-        [...prev, ...additions].sort(
-          (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
-        )
-      );
-
-      setIsDeskLoggedIn(false);
-      setIsDeskTimerPaused(false);
-      setDeskPausedAt(null);
-      setDeskAccumulatedPausedMs(0);
-      setIdleJumpDetectedMinutes(null);
-      setDeskWarningDismissed(false);
-      // Open Day-End Audit modal first (it auto-checks missing quotas/habits or celebrates!)
-      setIsDayCloseOpen(true);
+      closeAndArchiveDeskSession({
+        finalizeActiveSession: true,
+        openDayCloseModal: true,
+        clearLoginTimestamp: true,
+      });
     }
+  };
+
+  // Sync open desk timer state cleanly when Desk Timer is switched OFF or ON in Settings
+  const syncDeskTransition = (prevDeskEnabled: boolean, nextDeskEnabled: boolean) => {
+    if (prevDeskEnabled && !nextDeskEnabled) {
+      if (isDeskLoggedIn) {
+        closeAndArchiveDeskSession({
+          finalizeActiveSession: false,
+          openDayCloseModal: false,
+          clearLoginTimestamp: true,
+        });
+      } else if (deskLoginTimestamp) {
+        setDeskLoginTimestamp(null);
+      }
+    } else if (!prevDeskEnabled && nextDeskEnabled) {
+      handleDayBoundary('start', { bypassDeskEnabledGuard: true });
+    }
+  };
+
+  const handleToggleLayoutSection = (key: LayoutSectionKey, nextValue: boolean) => {
+    const prevDesk = layoutPrefsRef.current.deskTimer;
+    const nextPrefs: LayoutPrefs = { ...layoutPrefsRef.current, [key]: nextValue };
+    layoutPrefsRef.current = nextPrefs;
+    updateLayoutPref(key, nextValue);
+    if (key === 'deskTimer') {
+      syncDeskTransition(prevDesk, nextValue);
+    }
+  };
+
+  const handleApplyLayoutPreset = (presetId: LayoutPresetId) => {
+    const prevDesk = layoutPrefsRef.current.deskTimer;
+    const preset = LAYOUT_PRESETS[presetId];
+    layoutPrefsRef.current = { ...preset };
+    applyLayoutPreset(presetId);
+    syncDeskTransition(prevDesk, preset.deskTimer);
   };
 
   // Confirm Day-End Reconciliation -> trigger logout chime + motivation animation
@@ -1970,14 +2171,113 @@ export default function App() {
 
   const activeDeskTelemetry: ActiveDeskTelemetry = useMemo(
     () => ({
+      isDeskLoggedIn: layoutPrefs.deskTimer && isDeskLoggedIn,
+      deskLoginTimestamp: layoutPrefs.deskTimer ? deskLoginTimestamp : null,
+      isDeskTimerPaused: layoutPrefs.deskTimer ? isDeskTimerPaused : false,
+      deskPausedAt: layoutPrefs.deskTimer ? deskPausedAt : null,
+      deskAccumulatedPausedMs: layoutPrefs.deskTimer ? deskAccumulatedPausedMs : 0,
+    }),
+    [
+      layoutPrefs.deskTimer,
       isDeskLoggedIn,
       deskLoginTimestamp,
       isDeskTimerPaused,
       deskPausedAt,
       deskAccumulatedPausedMs,
-    }),
-    [isDeskLoggedIn, deskLoginTimestamp, isDeskTimerPaused, deskPausedAt, deskAccumulatedPausedMs]
+    ]
   );
+
+  // Automatic section numbering & Desk Flow links based on currently visible sections
+  const layoutNumbers = useMemo(() => {
+    let n = 1;
+    const fmt = (idx: number) => idx.toString().padStart(2, '0');
+    const command = layoutPrefs.deskTimer ? fmt(n++) : undefined;
+    const focus = fmt(n++);
+    const brk = layoutPrefs.breakBank ? fmt(n++) : undefined;
+    const sleep = layoutPrefs.sleep ? fmt(n++) : undefined;
+    const habitsNum = layoutPrefs.habits ? fmt(n++) : undefined;
+    const timeline = fmt(n++);
+    return {
+      command,
+      focus,
+      break: brk,
+      sleep,
+      habits: habitsNum,
+      timeline,
+    };
+  }, [layoutPrefs.deskTimer, layoutPrefs.breakBank, layoutPrefs.sleep, layoutPrefs.habits]);
+
+  const visibleFlowSteps = useMemo(() => {
+    const steps: Array<{
+      href: string;
+      num: string;
+      label: string;
+      hoverCls: string;
+      numCls: string;
+    }> = [];
+    if (layoutPrefs.deskTimer && layoutNumbers.command) {
+      steps.push({
+        href: '#section-command',
+        num: layoutNumbers.command,
+        label: 'Command',
+        hoverCls: 'hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200',
+        numCls: 'text-emerald-400',
+      });
+    }
+    steps.push({
+      href: '#section-focus',
+      num: layoutNumbers.focus,
+      label: 'Focus (6h)',
+      hoverCls: 'hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200',
+      numCls: 'text-emerald-400',
+    });
+    if (layoutPrefs.breakBank && layoutNumbers.break) {
+      steps.push({
+        href: '#section-break',
+        num: layoutNumbers.break,
+        label: 'Break Bank',
+        hoverCls: 'hover:bg-amber-500/10 text-zinc-300 hover:text-amber-200',
+        numCls: 'text-amber-400',
+      });
+    }
+    if (layoutPrefs.sleep && layoutNumbers.sleep) {
+      steps.push({
+        href: '#section-sleep',
+        num: layoutNumbers.sleep,
+        label: 'Sleep',
+        hoverCls: 'hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-200',
+        numCls: 'text-indigo-400',
+      });
+    }
+    if (layoutPrefs.habits && layoutNumbers.habits) {
+      steps.push({
+        href: '#section-habits',
+        num: layoutNumbers.habits,
+        label: `Habits (${habits.length})`,
+        hoverCls: 'hover:bg-purple-500/10 text-zinc-200 hover:text-purple-200',
+        numCls: 'text-purple-400',
+      });
+    }
+    steps.push({
+      href: '#section-timeline',
+      num: layoutNumbers.timeline,
+      label: 'Progress',
+      hoverCls: 'hover:bg-cyan-500/10 text-zinc-300 hover:text-cyan-200',
+      numCls: 'text-cyan-400',
+    });
+    return steps;
+  }, [
+    layoutNumbers,
+    layoutPrefs.deskTimer,
+    layoutPrefs.breakBank,
+    layoutPrefs.sleep,
+    layoutPrefs.habits,
+    habits.length,
+  ]);
+
+  const visibleTriadCount = (1 +
+    (layoutPrefs.breakBank ? 1 : 0) +
+    (layoutPrefs.sleep ? 1 : 0)) as 1 | 2 | 3;
 
   // Intro + Version Update Changelog + Robot Teacher Tutorial Bundle Handlers
   const handleIntroComplete = () => {
@@ -2081,18 +2381,25 @@ export default function App() {
         onSelectTab={(tab) => setCurrentTab(tab as typeof currentTab)}
         vaultCount={vaultEntries.length}
         achievementsCount={achievements.length}
+        showAchievementsTab={layoutPrefs.achievements}
+        onOpenSettings={() => {
+          playDeskClick();
+          setIsSettingsOpen(true);
+        }}
         onOpenResetInfo={() => setIsResetInfoOpen(true)}
         onReplayIntro={handleReplayIntroBundle}
         onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
       />
 
       {/* News-Channel Moving Achievement Ticker at the Top */}
-      <AchievementNewsTicker
-        achievements={achievements}
-        tickerSettings={tickerSettings}
-        flashTrigger={tickerFlashTrigger}
-        onOpenAchievementsTab={() => setCurrentTab('achievements')}
-      />
+      {layoutPrefs.achievements && (
+        <AchievementNewsTicker
+          achievements={achievements}
+          tickerSettings={tickerSettings}
+          flashTrigger={tickerFlashTrigger}
+          onOpenAchievementsTab={() => setCurrentTab('achievements')}
+        />
+      )}
 
       {/* Main Content Viewport */}
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
@@ -2130,35 +2437,20 @@ export default function App() {
                   Desk Flow
                 </span>
                 <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                  <a href="#section-command" className="px-2.5 py-1 rounded-md hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200 transition-colors whitespace-nowrap">
-                    <span className="font-mono text-emerald-400 font-bold mr-1">01.</span>
-                    <span className="font-medium">Command</span>
-                  </a>
-                  <span className="text-zinc-800">·</span>
-                  <a href="#section-focus" className="px-2.5 py-1 rounded-md hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200 transition-colors whitespace-nowrap">
-                    <span className="font-mono text-emerald-400 font-bold mr-1">02.</span>
-                    <span className="font-medium">Focus (6h)</span>
-                  </a>
-                  <span className="text-zinc-800">·</span>
-                  <a href="#section-break" className="px-2.5 py-1 rounded-md hover:bg-amber-500/10 text-zinc-300 hover:text-amber-200 transition-colors whitespace-nowrap">
-                    <span className="font-mono text-amber-400 font-bold mr-1">03.</span>
-                    <span className="font-medium">Break Bank</span>
-                  </a>
-                  <span className="text-zinc-800">·</span>
-                  <a href="#section-sleep" className="px-2.5 py-1 rounded-md hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-200 transition-colors whitespace-nowrap">
-                    <span className="font-mono text-indigo-400 font-bold mr-1">04.</span>
-                    <span className="font-medium">Sleep</span>
-                  </a>
-                  <span className="text-zinc-800">·</span>
-                  <a href="#section-habits" className="px-2.5 py-1 rounded-md hover:bg-purple-500/10 text-zinc-200 hover:text-purple-200 transition-colors whitespace-nowrap">
-                    <span className="font-mono text-purple-400 font-bold mr-1">05.</span>
-                    <span className="font-medium">Habits ({habits.length})</span>
-                  </a>
-                  <span className="text-zinc-800">·</span>
-                  <a href="#section-timeline" className="px-2.5 py-1 rounded-md hover:bg-cyan-500/10 text-zinc-300 hover:text-cyan-200 transition-colors whitespace-nowrap">
-                    <span className="font-mono text-cyan-400 font-bold mr-1">06.</span>
-                    <span className="font-medium">Progress</span>
-                  </a>
+                  {visibleFlowSteps.map((step, idx) => (
+                    <React.Fragment key={step.href}>
+                      {idx > 0 && <span className="text-zinc-800">·</span>}
+                      <a
+                        href={step.href}
+                        className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${step.hoverCls}`}
+                      >
+                        <span className={`font-mono font-bold mr-1 ${step.numCls}`}>
+                          {step.num}.
+                        </span>
+                        <span className="font-medium">{step.label}</span>
+                      </a>
+                    </React.Fragment>
+                  ))}
                 </div>
               </div>
 
@@ -2174,61 +2466,76 @@ export default function App() {
             </div>
 
             {/* Step 01: Merged Cosmic Observatory Hero & Desk Command Center */}
-            <section id="section-command" className="scroll-mt-28 space-y-3">
-              <div className="flex items-center justify-between pb-2.5 border-b border-emerald-500/25">
-                <div className="flex items-baseline gap-2.5">
-                  <span className="text-sm font-mono font-bold text-emerald-400">01.</span>
-                  <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white">
-                    {studioTheme === 'cosmic'
-                      ? 'Observatory Command & Session Controls'
-                      : 'Desk Command & Session Controls'}
-                  </h2>
+            {layoutPrefs.deskTimer && (
+              <section id="section-command" className="scroll-mt-28 space-y-3">
+                <div className="flex items-center justify-between pb-2.5 border-b border-emerald-500/25">
+                  <div className="flex items-baseline gap-2.5">
+                    <span className="text-sm font-mono font-bold text-emerald-400">
+                      {layoutNumbers.command}.
+                    </span>
+                    <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white">
+                      {studioTheme === 'cosmic'
+                        ? 'Observatory Command & Session Controls'
+                        : 'Desk Command & Session Controls'}
+                    </h2>
+                  </div>
+                  <span className="label-scandi text-emerald-400/80 hidden sm:inline">
+                    Elapsed Login Monitor
+                  </span>
                 </div>
-                <span className="label-scandi text-emerald-400/80 hidden sm:inline">Elapsed Login Monitor</span>
-              </div>
-              <DeskQuickLogger
-                activeSession={activeSession}
-                activeSessionSeconds={activeSeconds}
-                onPauseSession={handlePauseSession}
-                onResumeSession={handleResumeSession}
-                onStopSession={handleStopSession}
-                onAddSessionNote={handleAddSessionNote}
-                onDayBoundary={handleDayBoundary}
-                isDeskLoggedIn={isDeskLoggedIn}
-                deskLoginTimestamp={deskLoginTimestamp}
-                deskPausedAt={deskPausedAt}
-                deskAccumulatedPausedMs={deskAccumulatedPausedMs}
-                deskElapsedSeconds={deskElapsedSeconds}
-                isDeskTimerPaused={isDeskTimerPaused}
-                onToggleDeskTimerPause={handleToggleDeskTimerPause}
-                openDeskOriginDate={openDeskOriginDate}
-                currentSystemDate={currentSystemDate}
-                onResetOpenDeskToToday={handleResetOpenDeskToToday}
-                onOpenDeskProgress={() => setProgressModalActivity('desk')}
-                lastLoggedEntry={lastLoggedEntry}
-                onUndoEntry={handleDeleteEntry}
-                isCosmicTheme={studioTheme === 'cosmic'}
-                pilotName={profile.displayName || 'Focus Pilot'}
-                level={profile.level || 1}
-                totalXp={profile.totalXp || 0}
-                currentStreak={derivedStreak}
-                onTrimDeskMinutes={handleTrimDeskMinutes}
-                onAdjustDeskStartTime={handleAdjustDeskStartTime}
-                onCheckoutDeskAtCustomTime={handleCheckoutDeskAtCustomTime}
-                deskGuardMaxHours={deskGuardMaxHours}
-                onChangeDeskGuardMaxHours={handleChangeDeskGuardMaxHours}
-                idleJumpDetectedMinutes={idleJumpDetectedMinutes}
-                deskWarningDismissed={deskWarningDismissed}
-                onDismissIdleWarning={() => setDeskWarningDismissed(true)}
-              />
-            </section>
+                <DeskQuickLogger
+                  activeSession={activeSession}
+                  activeSessionSeconds={activeSeconds}
+                  onPauseSession={handlePauseSession}
+                  onResumeSession={handleResumeSession}
+                  onStopSession={handleStopSession}
+                  onAddSessionNote={handleAddSessionNote}
+                  onDayBoundary={handleDayBoundary}
+                  isDeskLoggedIn={isDeskLoggedIn}
+                  deskLoginTimestamp={deskLoginTimestamp}
+                  deskPausedAt={deskPausedAt}
+                  deskAccumulatedPausedMs={deskAccumulatedPausedMs}
+                  deskElapsedSeconds={deskElapsedSeconds}
+                  isDeskTimerPaused={isDeskTimerPaused}
+                  onToggleDeskTimerPause={handleToggleDeskTimerPause}
+                  openDeskOriginDate={openDeskOriginDate}
+                  currentSystemDate={currentSystemDate}
+                  onResetOpenDeskToToday={handleResetOpenDeskToToday}
+                  onOpenDeskProgress={() => setProgressModalActivity('desk')}
+                  lastLoggedEntry={lastLoggedEntry}
+                  onUndoEntry={handleDeleteEntry}
+                  isCosmicTheme={studioTheme === 'cosmic'}
+                  pilotName={profile.displayName || 'Focus Pilot'}
+                  level={profile.level || 1}
+                  totalXp={profile.totalXp || 0}
+                  currentStreak={derivedStreak}
+                  onTrimDeskMinutes={handleTrimDeskMinutes}
+                  onAdjustDeskStartTime={handleAdjustDeskStartTime}
+                  onCheckoutDeskAtCustomTime={handleCheckoutDeskAtCustomTime}
+                  deskGuardMaxHours={deskGuardMaxHours}
+                  onChangeDeskGuardMaxHours={handleChangeDeskGuardMaxHours}
+                  idleJumpDetectedMinutes={idleJumpDetectedMinutes}
+                  deskWarningDismissed={deskWarningDismissed}
+                  onDismissIdleWarning={() => setDeskWarningDismissed(true)}
+                  deskEnabled={layoutPrefs.deskTimer}
+                  visibleSectionNumbers={{
+                    study: layoutNumbers.focus,
+                    break: layoutNumbers.break,
+                    sleep: layoutNumbers.sleep,
+                    habits: layoutNumbers.habits,
+                  }}
+                />
+              </section>
+            )}
 
-            {/* Step 02, 03, 04: The Core Quota Triad */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {/* Step 02: 6-Hour Study Quota Card + S on */}
+            {/* The Core Quota Triad (1, 2, or 3 visible cards) */}
+            <div className={`grid ${TRIAD_GRID_CLASSES[visibleTriadCount]} gap-6`}>
+              {/* Study Focus Quota Card */}
               <section id="section-focus" className="scroll-mt-28 space-y-3">
                 <div className="flex items-baseline gap-2 pb-2 border-b border-emerald-500/25">
-                  <span className="text-sm font-mono font-bold text-emerald-400">02.</span>
+                  <span className="text-sm font-mono font-bold text-emerald-400">
+                    {layoutNumbers.focus}.
+                  </span>
                   <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-emerald-50">
                     Focus Quota (6h Target)
                   </h2>
@@ -2288,117 +2595,131 @@ export default function App() {
                 />
               </section>
 
-              {/* Step 03: 2-Hour Decrementing Break Bank Card + Break (bon) Button */}
-              <section id="section-break" className="scroll-mt-28 space-y-3">
-                <div className="flex items-baseline gap-2 pb-2 border-b border-amber-500/25">
-                  <span className="text-sm font-mono font-bold text-amber-400">03.</span>
-                  <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-amber-50">
-                    Break Bank &amp; Alerts
-                  </h2>
-                </div>
-                <BreakBankCard
-                  usedBreakMinutesToday={breakMinutesToday}
-                  isBreakActive={activeSession?.type === 'break'}
-                  isSessionPaused={!!activeSession?.isPaused}
-                  activeBreakDurationSeconds={activeSession?.type === 'break' ? activeSeconds : 0}
-                  bankedCarryForwardMinutes={bankedCarryForwardMinutes}
-                  selectedDate={selectedDate}
-                  onStartBreak={() => handleStartSession('break', 'Break')}
-                  onPauseSession={handlePauseSession}
-                  onResumeSession={handleResumeSession}
-                  onStopBreak={handleStopSession}
-                  onLogPastBreak={(opts) =>
-                    handleLogPastEntry({
-                      type: 'break',
-                      ...opts,
-                    })
-                  }
-                  onOpenProgress={() => setProgressModalActivity('break')}
-                />
-              </section>
+              {/* 2-Hour Decrementing Break Bank Card */}
+              {layoutPrefs.breakBank && (
+                <section id="section-break" className="scroll-mt-28 space-y-3">
+                  <div className="flex items-baseline gap-2 pb-2 border-b border-amber-500/25">
+                    <span className="text-sm font-mono font-bold text-amber-400">
+                      {layoutNumbers.break}.
+                    </span>
+                    <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-amber-50">
+                      Break Bank &amp; Alerts
+                    </h2>
+                  </div>
+                  <BreakBankCard
+                    usedBreakMinutesToday={breakMinutesToday}
+                    isBreakActive={activeSession?.type === 'break'}
+                    isSessionPaused={!!activeSession?.isPaused}
+                    activeBreakDurationSeconds={activeSession?.type === 'break' ? activeSeconds : 0}
+                    bankedCarryForwardMinutes={bankedCarryForwardMinutes}
+                    selectedDate={selectedDate}
+                    onStartBreak={() => handleStartSession('break', 'Break')}
+                    onPauseSession={handlePauseSession}
+                    onResumeSession={handleResumeSession}
+                    onStopBreak={handleStopSession}
+                    onLogPastBreak={(opts) =>
+                      handleLogPastEntry({
+                        type: 'break',
+                        ...opts,
+                      })
+                    }
+                    onOpenProgress={() => setProgressModalActivity('break')}
+                  />
+                </section>
+              )}
 
-              {/* Step 04: 8-Hour Restorative Sleep Tracker Card */}
-              <section id="section-sleep" className="scroll-mt-28 space-y-3">
-                <div className="flex items-baseline gap-2 pb-2 border-b border-indigo-500/25">
-                  <span className="text-sm font-mono font-bold text-indigo-400">04.</span>
-                  <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-indigo-50">
-                    Restorative Sleep
-                  </h2>
-                </div>
-                <SleepTrackerCard
-                  sleepMinutesToday={sleepMinutesToday}
-                  isSleepActive={activeSession?.type === 'sleep'}
-                  isSessionPaused={!!activeSession?.isPaused}
-                  activeSleepDurationSeconds={activeSession?.type === 'sleep' ? activeSeconds : 0}
-                  todaySleepEntry={todaySleepEntry}
-                  onStartSleep={() => handleStartSession('sleep', 'Restorative Sleep')}
-                  onPauseSession={handlePauseSession}
-                  onResumeSession={handleResumeSession}
-                  onStopSleep={handleStopSession}
-                  onLogCustomSleep={handleLogCustomSleep}
-                  onUndoSleep={handleDeleteEntry}
-                  onOpenProgress={() => setProgressModalActivity('sleep')}
-                  selectedDate={selectedDate}
-                />
-              </section>
+              {/* 8-Hour Restorative Sleep Tracker Card */}
+              {layoutPrefs.sleep && (
+                <section id="section-sleep" className="scroll-mt-28 space-y-3">
+                  <div className="flex items-baseline gap-2 pb-2 border-b border-indigo-500/25">
+                    <span className="text-sm font-mono font-bold text-indigo-400">
+                      {layoutNumbers.sleep}.
+                    </span>
+                    <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-indigo-50">
+                      Restorative Sleep
+                    </h2>
+                  </div>
+                  <SleepTrackerCard
+                    sleepMinutesToday={sleepMinutesToday}
+                    isSleepActive={activeSession?.type === 'sleep'}
+                    isSessionPaused={!!activeSession?.isPaused}
+                    activeSleepDurationSeconds={activeSession?.type === 'sleep' ? activeSeconds : 0}
+                    todaySleepEntry={todaySleepEntry}
+                    onStartSleep={() => handleStartSession('sleep', 'Restorative Sleep')}
+                    onPauseSession={handlePauseSession}
+                    onResumeSession={handleResumeSession}
+                    onStopSleep={handleStopSession}
+                    onLogCustomSleep={handleLogCustomSleep}
+                    onUndoSleep={handleDeleteEntry}
+                    onOpenProgress={() => setProgressModalActivity('sleep')}
+                    selectedDate={selectedDate}
+                  />
+                </section>
+              )}
             </div>
 
-            {/* Step 05: Practice & Habits Hub (Riyaz, Gym, Reading, Custom Routines) */}
-            <section id="section-habits" className="scroll-mt-28 space-y-3 pt-2">
-              <div className="flex items-center justify-between pb-2.5 border-b border-purple-500/25">
-                <div className="flex items-baseline gap-2.5">
-                  <span className="text-sm font-mono font-bold text-purple-400">05.</span>
-                  <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-purple-50">
-                    Practice &amp; Habits Hub
-                  </h2>
+            {/* Practice & Habits Hub (Riyaz, Gym, Reading, Custom Routines) */}
+            {layoutPrefs.habits && (
+              <section id="section-habits" className="scroll-mt-28 space-y-3 pt-2">
+                <div className="flex items-center justify-between pb-2.5 border-b border-purple-500/25">
+                  <div className="flex items-baseline gap-2.5">
+                    <span className="text-sm font-mono font-bold text-purple-400">
+                      {layoutNumbers.habits}.
+                    </span>
+                    <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-purple-50">
+                      Practice &amp; Habits Hub
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsHabitsManagerOpen(true)}
+                    className="interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-gradient-to-r from-purple-400 to-fuchsia-300 hover:brightness-110 rounded-lg transition-all cursor-pointer shadow-[0_0_18px_-4px_rgba(192,132,252,0.55)]"
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                    <span>Customize / Add Habits</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsHabitsManagerOpen(true)}
-                  className="interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-gradient-to-r from-purple-400 to-fuchsia-300 hover:brightness-110 rounded-lg transition-all cursor-pointer shadow-[0_0_18px_-4px_rgba(192,132,252,0.55)]"
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>Customize / Add Habits</span>
-                </button>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {habits.map((habit) => {
-                  const isThisHabitActive =
-                    !!activeSession &&
-                    (activeSession.habitId === habit.id ||
-                      (habit.id === 'music' && activeSession.type === 'music') ||
-                      (!activeSession.habitId &&
-                        activeSession.type === habit.entryType &&
-                        activeSession.topic?.toLowerCase() === habit.name.toLowerCase()));
-                  return (
-                    <HabitCard
-                      key={habit.id}
-                      habit={habit}
-                      todayEntries={entries}
-                      isHabitActive={isThisHabitActive}
-                      isSessionPaused={isThisHabitActive ? !!activeSession?.isPaused : false}
-                      activeHabitDurationSeconds={isThisHabitActive ? activeSeconds : 0}
-                      onStartHabitTimer={(h) => handleStartSession(h.entryType, h.name, h.id)}
-                      onPauseSession={handlePauseSession}
-                      onResumeSession={handleResumeSession}
-                      onStopSession={handleStopSession}
-                      onLogCustomHabit={handleToggleHabit}
-                      onUndoEntry={handleDeleteEntry}
-                      onEditHabit={() => setIsHabitsManagerOpen(true)}
-                      onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
-                      selectedDate={selectedDate}
-                    />
-                  );
-                })}
-              </div>
-            </section>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {habits.map((habit) => {
+                    const isThisHabitActive =
+                      !!activeSession &&
+                      (activeSession.habitId === habit.id ||
+                        (habit.id === 'music' && activeSession.type === 'music') ||
+                        (!activeSession.habitId &&
+                          activeSession.type === habit.entryType &&
+                          activeSession.topic?.toLowerCase() === habit.name.toLowerCase()));
+                    return (
+                      <HabitCard
+                        key={habit.id}
+                        habit={habit}
+                        todayEntries={entries}
+                        isHabitActive={isThisHabitActive}
+                        isSessionPaused={isThisHabitActive ? !!activeSession?.isPaused : false}
+                        activeHabitDurationSeconds={isThisHabitActive ? activeSeconds : 0}
+                        onStartHabitTimer={(h) => handleStartSession(h.entryType, h.name, h.id)}
+                        onPauseSession={handlePauseSession}
+                        onResumeSession={handleResumeSession}
+                        onStopSession={handleStopSession}
+                        onLogCustomHabit={handleToggleHabit}
+                        onUndoEntry={handleDeleteEntry}
+                        onEditHabit={() => setIsHabitsManagerOpen(true)}
+                        onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
+                        selectedDate={selectedDate}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
-            {/* Step 06: Simple Activity Progress Studio (Hours, Weeks, Months, Years) */}
+            {/* Simple Activity Progress Studio (Hours, Weeks, Months, Years) */}
             <section id="section-timeline" className="scroll-mt-28 space-y-3 pt-2">
               <div className="flex items-center justify-between pb-2.5 border-b border-cyan-500/25">
                 <div className="flex items-baseline gap-2.5">
-                  <span className="text-sm font-mono font-bold text-cyan-400">06.</span>
+                  <span className="text-sm font-mono font-bold text-cyan-400">
+                    {layoutNumbers.timeline}.
+                  </span>
                   <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-cyan-50">
                     Activity Progress &amp; Hourly Flow
                   </h2>
@@ -2426,6 +2747,8 @@ export default function App() {
                 dayOffDates={dayOffDates}
                 isCosmicTheme={studioTheme === 'cosmic'}
                 isAmoledTheme={studioTheme === 'amoled'}
+                visibility={activityVisibility}
+                rankPulseEnabled={layoutPrefs.rankPulse}
               />
             </section>
           </div>
@@ -2452,11 +2775,13 @@ export default function App() {
             dayOffDates={dayOffDates}
             isCosmicTheme={studioTheme === 'cosmic'}
             isAmoledTheme={studioTheme === 'amoled'}
+            visibility={activityVisibility}
+            rankPulseEnabled={layoutPrefs.rankPulse}
           />
         )}
 
         {/* Tab 3: Achievements & News Ticker Studio (next to Timeline & Heatmap) */}
-        {currentTab === 'achievements' && (
+        {layoutPrefs.achievements && currentTab === 'achievements' && (
           <div id="section-achievements" className="scroll-mt-24">
             <AchievementsTab
               achievements={achievements}
@@ -2495,6 +2820,21 @@ export default function App() {
         breakSurplusMinutes={breakSurplusMinutes}
         dailyCompletionStatus={dailyCompletionStatus}
         onConfirmReconciliation={handleConfirmReconciliation}
+      />
+
+      {/* Settings Drawer / Bottom Sheet */}
+      <SettingsPanel
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        layoutPrefs={layoutPrefs}
+        onToggleSection={handleToggleLayoutSection}
+        onApplyPreset={handleApplyLayoutPreset}
+        studioTheme={studioTheme}
+        onSelectTheme={handleSelectStudioTheme}
+        studioTextStyle={studioTextStyle}
+        onSelectTextStyle={handleSelectStudioTextStyle}
+        onOpenResetInfo={() => setIsResetInfoOpen(true)}
+        isBlockingModalOpen={isResetInfoOpen || isDayCloseOpen || motivationModalState.isOpen}
       />
 
       {/* Reset Info & Rollover Schedule Modal */}
@@ -2538,17 +2878,19 @@ export default function App() {
       />
 
       {/* Left-Edge Hover / Mobile Swipe-Left Quick Life Activity Shortcode Drawer */}
-      <LifeShortcodeDrawer
-        activeSession={activeSession}
-        todayEntries={entries}
-        selectedDate={selectedDate}
-        onStartLifeTimer={(topic) => handleStartSession('life', topic)}
-        onPauseSession={handlePauseSession}
-        onResumeSession={handleResumeSession}
-        onStopSession={handleStopSession}
-        onLogPastLifeActivity={handleLogLifeActivity}
-        onUndoEntry={handleDeleteEntry}
-      />
+      {layoutPrefs.life && (
+        <LifeShortcodeDrawer
+          activeSession={activeSession}
+          todayEntries={entries}
+          selectedDate={selectedDate}
+          onStartLifeTimer={(topic) => handleStartSession('life', topic)}
+          onPauseSession={handlePauseSession}
+          onResumeSession={handleResumeSession}
+          onStopSession={handleStopSession}
+          onLogPastLifeActivity={handleLogLifeActivity}
+          onUndoEntry={handleDeleteEntry}
+        />
+      )}
 
       {/* Per-Activity Interactive Progress Modal (Triggered from Homepage Cards) */}
       <ActivityProgressModal
@@ -2561,6 +2903,7 @@ export default function App() {
         onChangeTemplate={handleChangeProgressTemplate}
         onOpenFullSection={handleOpenFullProgressSection}
         activeDesk={activeDeskTelemetry}
+        visibility={activityVisibility}
         isCosmicTheme={studioTheme === 'cosmic'}
       />
     </div>

@@ -166,3 +166,62 @@ export function playDeskLogoutBeep() {
     osc.stop(start + 0.38);
   });
 }
+
+/**
+ * Crisp two-chord timetable period alert chime
+ */
+export function playTimetableAlertChime() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const tones = [587.33, 880, 1174.66]; // D5, A5, D6 bright schedule bell
+
+  tones.forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const start = now + idx * 0.11;
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, start);
+
+    gain.gain.setValueAtTime(0.18, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.42);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(start);
+    osc.stop(start + 0.42);
+  });
+}
+
+/**
+ * Warm encouraging nudge chime for study check-ins and break return reminders
+ */
+export function playMotivationNudgeChime() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const tones = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+
+  tones.forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const start = now + idx * 0.085;
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, start);
+
+    gain.gain.setValueAtTime(0.16, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(start);
+    osc.stop(start + 0.35);
+  });
+}
+

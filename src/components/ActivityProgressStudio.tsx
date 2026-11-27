@@ -13,6 +13,7 @@ import { playDeskClick } from '../lib/audioAlert';
 import {
   ActiveDeskTelemetry,
   ActivityFilterId,
+  ActivityVisibility,
   buildEffectiveEntriesWithDesk,
   buildProgressSeries,
   formatMinutesHm,
@@ -26,6 +27,15 @@ import { isEntryOnLocalDate } from '../lib/sessionRollover';
 import { ActivityProgressChart, PROGRESS_TEMPLATES } from './ActivityProgressChart';
 import { RankPulseChatbot } from './RankPulseChatbot';
 import { UniverseBlackHoleCanvas } from './UniverseBlackHoleCanvas';
+
+const SNAPSHOT_GRID_CLASSES: Record<number, string> = {
+  2: 'grid-cols-2',
+  3: 'grid-cols-2 sm:grid-cols-3',
+  4: 'grid-cols-2 sm:grid-cols-4',
+  5: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5',
+  6: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6',
+  7: 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7',
+};
 
 interface ActivityProgressStudioProps {
   entries: TimeEntry[];
@@ -46,6 +56,8 @@ interface ActivityProgressStudioProps {
   dayOffDates?: string[];
   isCosmicTheme?: boolean;
   isAmoledTheme?: boolean;
+  visibility?: ActivityVisibility;
+  rankPulseEnabled?: boolean;
 }
 
 const TIMEFRAME_TABS: Array<{ id: ProgressTimeframe; label: string }> = [
@@ -75,7 +87,15 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   dayOffDates,
   isCosmicTheme = false,
   isAmoledTheme = false,
+  visibility,
+  rankPulseEnabled = true,
 }) => {
+  const deskEnabled = visibility?.deskTimer !== false;
+  const breakBankEnabled = visibility?.breakBank !== false;
+  const sleepEnabled = visibility?.sleep !== false;
+  const habitsEnabled = visibility?.habits !== false;
+  const lifeEnabled = visibility?.life !== false;
+
   const [internalActivity, setInternalActivity] = useState<ActivityFilterId>('all');
   const activityFilter = activeActivityFilter ?? internalActivity;
   const setActivityFilter = (id: ActivityFilterId) => {
@@ -97,14 +117,14 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
   // Refresh live Active Desk minutes smoothly once per 30s while logged in
   useEffect(() => {
-    if (!activeDesk?.isDeskLoggedIn || activeDesk.isDeskTimerPaused) return;
+    if (!deskEnabled || !activeDesk?.isDeskLoggedIn || activeDesk.isDeskTimerPaused) return;
     const t = window.setInterval(() => setLiveTickMs(Date.now()), 30000);
     return () => window.clearInterval(t);
-  }, [activeDesk?.isDeskLoggedIn, activeDesk?.isDeskTimerPaused]);
+  }, [deskEnabled, activeDesk?.isDeskLoggedIn, activeDesk?.isDeskTimerPaused]);
 
   const effectiveEntries = useMemo(
-    () => buildEffectiveEntriesWithDesk(entries, activeDesk, liveTickMs),
-    [entries, activeDesk, liveTickMs]
+    () => buildEffectiveEntriesWithDesk(entries, activeDesk, liveTickMs, deskEnabled),
+    [entries, activeDesk, liveTickMs, deskEnabled]
   );
 
   const updateNavEdges = React.useCallback(() => {
@@ -124,7 +144,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     const ro = new ResizeObserver(() => updateNavEdges());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [updateNavEdges, habits]);
+  }, [updateNavEdges, habits, visibility]);
 
   useEffect(() => {
     if (!isTemplateMenuOpen) return;
@@ -137,7 +157,18 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [isTemplateMenuOpen]);
 
-  const activityOptions = useMemo(() => getActivityOptions(habits), [habits]);
+  const activityOptions = useMemo(
+    () => getActivityOptions(habits, visibility),
+    [habits, visibility]
+  );
+
+  // Fall back to 'all' if currently selected filter becomes hidden
+  useEffect(() => {
+    if (!activityOptions.some((a) => a.id === activityFilter)) {
+      setInternalActivity('all');
+      onChangeActivityFilter?.('all');
+    }
+  }, [activityOptions, activityFilter, onChangeActivityFilter]);
 
   const series = useMemo(
     () =>
@@ -147,8 +178,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
         timeframe,
         selectedDate,
         habits,
+        visibility,
       }),
-    [effectiveEntries, activityFilter, timeframe, selectedDate, habits]
+    [effectiveEntries, activityFilter, timeframe, selectedDate, habits, visibility]
   );
 
   // Quick Daily Snapshot across every main activity + Active Desk for selectedDate
@@ -173,9 +205,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       else habitsMins += d;
     });
 
-    const accounted = study + sleep + brk + life + habitsMins;
+    const accounted = study + sleep + (breakBankEnabled ? brk : 0) + life + habitsMins;
     return { study, sleep, brk, habitsMins, life, deskMins, accounted, totalCount: todayItems.length };
-  }, [effectiveEntries, selectedDate]);
+  }, [effectiveEntries, selectedDate, breakBankEnabled]);
 
   const activeBucket: ProgressBucket | undefined = useMemo(() => {
     return (
@@ -356,17 +388,22 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
         </div>
 
         {/* Today's Bright Multi-Activity + Active Desk Snapshot Strip (All Clickable Filters) */}
-        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 text-xs">
-          {[
-            {
-              id: 'desk' as ActivityFilterId,
-              label: 'Active Desk',
-              value: formatMinutesHm(todaySnapshot.deskMins),
-              labelCls: 'text-teal-300',
-              valueCls: 'text-teal-100',
-              borderActive: 'border-teal-400/80 shadow-[0_0_24px_-8px_rgba(45,212,191,0.55)]',
-              borderDefault: 'border-teal-500/35 hover:border-teal-400/75',
-            },
+        {(() => {
+          const snapshotTiles = [
+            ...(deskEnabled
+              ? [
+                  {
+                    id: 'desk' as ActivityFilterId,
+                    label: 'Active Desk',
+                    value: formatMinutesHm(todaySnapshot.deskMins),
+                    labelCls: 'text-teal-300',
+                    valueCls: 'text-teal-100',
+                    borderActive:
+                      'border-teal-400/80 shadow-[0_0_24px_-8px_rgba(45,212,191,0.55)]',
+                    borderDefault: 'border-teal-500/35 hover:border-teal-400/75',
+                  },
+                ]
+              : []),
             {
               id: 'study' as ActivityFilterId,
               label: 'Study Focus',
@@ -376,42 +413,62 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               borderActive: 'border-emerald-400/80 shadow-[0_0_24px_-8px_rgba(52,211,153,0.55)]',
               borderDefault: 'border-zinc-700/75 hover:border-emerald-400/65',
             },
-            {
-              id: 'sleep' as ActivityFilterId,
-              label: 'Sleep',
-              value: formatMinutesHm(todaySnapshot.sleep),
-              labelCls: 'text-indigo-300',
-              valueCls: 'text-white',
-              borderActive: 'border-indigo-400/80 shadow-[0_0_24px_-8px_rgba(129,140,248,0.55)]',
-              borderDefault: 'border-zinc-700/75 hover:border-indigo-400/65',
-            },
-            {
-              id: 'break' as ActivityFilterId,
-              label: 'Break Bank',
-              value: formatMinutesHm(todaySnapshot.brk),
-              labelCls: 'text-amber-300',
-              valueCls: 'text-white',
-              borderActive: 'border-amber-400/80 shadow-[0_0_24px_-8px_rgba(251,191,36,0.55)]',
-              borderDefault: 'border-zinc-700/75 hover:border-amber-400/65',
-            },
-            {
-              id: (habits[0] ? (`habit:${habits[0].id}` as ActivityFilterId) : 'all'),
-              label: 'Habits',
-              value: formatMinutesHm(todaySnapshot.habitsMins),
-              labelCls: 'text-purple-300',
-              valueCls: 'text-white',
-              borderActive: 'border-purple-400/80 shadow-[0_0_24px_-8px_rgba(192,132,252,0.55)]',
-              borderDefault: 'border-zinc-700/75 hover:border-purple-400/65',
-            },
-            {
-              id: 'life' as ActivityFilterId,
-              label: 'Life / Leisure',
-              value: formatMinutesHm(todaySnapshot.life),
-              labelCls: 'text-pink-300',
-              valueCls: 'text-white',
-              borderActive: 'border-pink-400/80 shadow-[0_0_24px_-8px_rgba(244,114,182,0.55)]',
-              borderDefault: 'border-zinc-700/75 hover:border-pink-400/65',
-            },
+            ...(sleepEnabled
+              ? [
+                  {
+                    id: 'sleep' as ActivityFilterId,
+                    label: 'Sleep',
+                    value: formatMinutesHm(todaySnapshot.sleep),
+                    labelCls: 'text-indigo-300',
+                    valueCls: 'text-white',
+                    borderActive:
+                      'border-indigo-400/80 shadow-[0_0_24px_-8px_rgba(129,140,248,0.55)]',
+                    borderDefault: 'border-zinc-700/75 hover:border-indigo-400/65',
+                  },
+                ]
+              : []),
+            ...(breakBankEnabled
+              ? [
+                  {
+                    id: 'break' as ActivityFilterId,
+                    label: 'Break Bank',
+                    value: formatMinutesHm(todaySnapshot.brk),
+                    labelCls: 'text-amber-300',
+                    valueCls: 'text-white',
+                    borderActive:
+                      'border-amber-400/80 shadow-[0_0_24px_-8px_rgba(251,191,36,0.55)]',
+                    borderDefault: 'border-zinc-700/75 hover:border-amber-400/65',
+                  },
+                ]
+              : []),
+            ...(habitsEnabled
+              ? [
+                  {
+                    id: (habits[0] ? (`habit:${habits[0].id}` as ActivityFilterId) : 'all'),
+                    label: 'Habits',
+                    value: formatMinutesHm(todaySnapshot.habitsMins),
+                    labelCls: 'text-purple-300',
+                    valueCls: 'text-white',
+                    borderActive:
+                      'border-purple-400/80 shadow-[0_0_24px_-8px_rgba(192,132,252,0.55)]',
+                    borderDefault: 'border-zinc-700/75 hover:border-purple-400/65',
+                  },
+                ]
+              : []),
+            ...(lifeEnabled
+              ? [
+                  {
+                    id: 'life' as ActivityFilterId,
+                    label: 'Life / Leisure',
+                    value: formatMinutesHm(todaySnapshot.life),
+                    labelCls: 'text-pink-300',
+                    valueCls: 'text-white',
+                    borderActive:
+                      'border-pink-400/80 shadow-[0_0_24px_-8px_rgba(244,114,182,0.55)]',
+                    borderDefault: 'border-zinc-700/75 hover:border-pink-400/65',
+                  },
+                ]
+              : []),
             {
               id: 'all' as ActivityFilterId,
               label: 'Total Logged',
@@ -421,32 +478,41 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               borderActive: 'border-cyan-400/80 shadow-[0_0_24px_-8px_rgba(34,211,238,0.55)]',
               borderDefault: 'border-zinc-700/75 hover:border-cyan-400/65',
             },
-          ].map((tile) => {
-            const isSelectedTile = activityFilter === tile.id;
-            return (
-              <button
-                key={tile.label}
-                type="button"
-                onClick={() => {
-                  playDeskClick();
-                  setActivityFilter(tile.id);
-                  setSelectedBucketKey(null);
-                }}
-                className={`text-left px-3.5 py-3 rounded-xl border backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 cursor-pointer ${
-                  isCosmosTemplate
-                    ? 'bg-[#060916]/65'
-                    : 'bg-[#090b12]/80'
-                } ${isSelectedTile ? tile.borderActive : tile.borderDefault}`}
-                title={`Click to view ${tile.label} chart`}
-              >
-                <span className={`label-scandi block ${tile.labelCls}`}>{tile.label}</span>
-                <span className={`font-mono text-base sm:text-lg font-bold tabular-nums mt-1 block ${tile.valueCls}`}>
-                  {tile.value}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+          ];
+
+          const gridCls =
+            SNAPSHOT_GRID_CLASSES[snapshotTiles.length] || 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7';
+
+          return (
+            <div className={`relative z-10 grid ${gridCls} gap-3 text-xs`}>
+              {snapshotTiles.map((tile) => {
+                const isSelectedTile = activityFilter === tile.id;
+                return (
+                  <button
+                    key={tile.label}
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      setActivityFilter(tile.id);
+                      setSelectedBucketKey(null);
+                    }}
+                    className={`text-left px-3.5 py-3 rounded-xl border backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 cursor-pointer ${
+                      isCosmosTemplate ? 'bg-[#060916]/65' : 'bg-[#090b12]/80'
+                    } ${isSelectedTile ? tile.borderActive : tile.borderDefault}`}
+                    title={`Click to view ${tile.label} chart`}
+                  >
+                    <span className={`label-scandi block ${tile.labelCls}`}>{tile.label}</span>
+                    <span
+                      className={`font-mono text-base sm:text-lg font-bold tabular-nums mt-1 block ${tile.valueCls}`}
+                    >
+                      {tile.value}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
 
         {/* Controls Row: Activity Selector + Timeframe Tabs */}
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -759,20 +825,23 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
         </div>
 
         {/* Circular Gaming-Growth AI Chatbot Launcher (In Beta · In Testing) inside Progress & Graphs */}
-        <div className="relative z-10 pt-3 border-t border-white/10">
-          <RankPulseChatbot
-            entries={entries}
-            habits={habits}
-            vaultEntries={vaultEntries}
-            achievementsCount={achievementsCount}
-            profile={fallbackProfile}
-            selectedDate={selectedDate}
-            activeDate={activeDate}
-            currentStreak={currentStreak}
-            dayOffDates={dayOffDates}
-            activeDesk={activeDesk}
-          />
-        </div>
+        {rankPulseEnabled && (
+          <div className="relative z-10 pt-3 border-t border-white/10">
+            <RankPulseChatbot
+              entries={entries}
+              habits={habits}
+              vaultEntries={vaultEntries}
+              achievementsCount={achievementsCount}
+              profile={fallbackProfile}
+              selectedDate={selectedDate}
+              activeDate={activeDate}
+              currentStreak={currentStreak}
+              dayOffDates={dayOffDates}
+              activeDesk={activeDesk}
+              visibility={visibility}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

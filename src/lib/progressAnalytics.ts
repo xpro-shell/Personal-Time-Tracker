@@ -19,6 +19,14 @@ export interface ActiveDeskTelemetry {
   deskAccumulatedPausedMs?: number;
 }
 
+export interface ActivityVisibility {
+  deskTimer?: boolean;
+  breakBank?: boolean;
+  sleep?: boolean;
+  habits?: boolean;
+  life?: boolean;
+}
+
 export type ProgressTimeframe = 'hours' | 'week' | 'weeks' | 'months' | 'years';
 
 export type ProgressTemplateId =
@@ -181,7 +189,16 @@ const HABIT_COLORS: Record<CustomHabit['colorTheme'], {
   },
 };
 
-export function getActivityOptions(habits: CustomHabit[]): ActivityMeta[] {
+export function getActivityOptions(
+  habits: CustomHabit[],
+  visibility?: ActivityVisibility
+): ActivityMeta[] {
+  const showDesk = visibility?.deskTimer !== false;
+  const showBreak = visibility?.breakBank !== false;
+  const showSleep = visibility?.sleep !== false;
+  const showHabits = visibility?.habits !== false;
+  const showLife = visibility?.life !== false;
+
   const core: ActivityMeta[] = [
     {
       id: 'all',
@@ -203,7 +220,10 @@ export function getActivityOptions(habits: CustomHabit[]): ActivityMeta[] {
       borderClass: 'border-emerald-400/45',
       dailyTargetMinutes: 360,
     },
-    {
+  ];
+
+  if (showSleep) {
+    core.push({
       id: 'sleep',
       label: 'Restorative Sleep',
       shortLabel: 'Sleep',
@@ -212,8 +232,11 @@ export function getActivityOptions(habits: CustomHabit[]): ActivityMeta[] {
       textClass: 'text-indigo-300',
       borderClass: 'border-indigo-400/45',
       dailyTargetMinutes: 480,
-    },
-    {
+    });
+  }
+
+  if (showBreak) {
+    core.push({
       id: 'break',
       label: 'Break Bank',
       shortLabel: 'Break',
@@ -222,54 +245,64 @@ export function getActivityOptions(habits: CustomHabit[]): ActivityMeta[] {
       textClass: 'text-amber-300',
       borderClass: 'border-amber-400/45',
       dailyTargetMinutes: 120,
-    },
-  ];
+    });
+  }
 
-  const habitItems: ActivityMeta[] = habits.map((habit) => {
-    const c = HABIT_COLORS[habit.colorTheme] || HABIT_COLORS.purple;
-    return {
-      id: `habit:${habit.id}`,
-      label: habit.name,
-      shortLabel: habit.name.split(' ')[0],
-      colorHex: c.hex,
-      bgClass: c.bgClass,
-      textClass: c.textClass,
-      borderClass: c.borderClass,
-      dailyTargetMinutes: Math.max(15, habit.dailyTargetMinutes || 60),
-    };
-  });
+  const habitItems: ActivityMeta[] = showHabits
+    ? habits.map((habit) => {
+        const c = HABIT_COLORS[habit.colorTheme] || HABIT_COLORS.purple;
+        return {
+          id: `habit:${habit.id}`,
+          label: habit.name,
+          shortLabel: habit.name.split(' ')[0],
+          colorHex: c.hex,
+          bgClass: c.bgClass,
+          textClass: c.textClass,
+          borderClass: c.borderClass,
+          dailyTargetMinutes: Math.max(15, habit.dailyTargetMinutes || 60),
+        };
+      })
+    : [];
 
-  const life: ActivityMeta = {
-    id: 'life',
-    label: 'Life & Leisure',
-    shortLabel: 'Life',
-    colorHex: '#f472b6',
-    bgClass: 'bg-pink-400',
-    textClass: 'text-pink-300',
-    borderClass: 'border-pink-400/45',
-    dailyTargetMinutes: 120,
-  };
+  const extras: ActivityMeta[] = [];
+  if (showLife) {
+    extras.push({
+      id: 'life',
+      label: 'Life & Leisure',
+      shortLabel: 'Life',
+      colorHex: '#f472b6',
+      bgClass: 'bg-pink-400',
+      textClass: 'text-pink-300',
+      borderClass: 'border-pink-400/45',
+      dailyTargetMinutes: 120,
+    });
+  }
+  if (showDesk) {
+    extras.push({
+      id: 'desk',
+      label: 'Active Desk',
+      shortLabel: 'Desk',
+      colorHex: '#2dd4bf',
+      bgClass: 'bg-teal-400',
+      textClass: 'text-teal-300',
+      borderClass: 'border-teal-400/45',
+      dailyTargetMinutes: 480,
+    });
+  }
 
-  const desk: ActivityMeta = {
-    id: 'desk',
-    label: 'Active Desk',
-    shortLabel: 'Desk',
-    colorHex: '#2dd4bf',
-    bgClass: 'bg-teal-400',
-    textClass: 'text-teal-300',
-    borderClass: 'border-teal-400/45',
-    dailyTargetMinutes: 480,
-  };
-
-  return [...core, ...habitItems, life, desk];
+  return [...core, ...habitItems, ...extras];
 }
 
 export function buildEffectiveEntriesWithDesk(
   entries: TimeEntry[],
   activeDesk?: ActiveDeskTelemetry,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  deskEnabled = true
 ): TimeEntry[] {
   const result = [...entries];
+  if (!deskEnabled) {
+    return result;
+  }
   const explicitDeskStarts = entries
     .filter((e) => e.type === 'desk')
     .map((e) => new Date(e.startTime).getTime())
@@ -343,18 +376,25 @@ export function buildEffectiveEntriesWithDesk(
 export function entryMatchesActivity(
   entry: TimeEntry,
   filterId: ActivityFilterId,
-  habits: CustomHabit[]
+  habits: CustomHabit[],
+  visibility?: ActivityVisibility
 ): boolean {
   if (entry.type === 'day_boundary') return false;
-  // Keep 'desk' separate from 'all' so sitting at desk doesn't double-count Study/Habits/Break hours
-  if (filterId === 'all') return entry.type !== 'desk';
+  // Keep 'desk' separate from 'all' so sitting at desk doesn't double-count Study/Habits/Break hours.
+  // Also exclude 'break' from 'all' when Break Bank is disabled.
+  if (filterId === 'all') {
+    if (entry.type === 'desk') return false;
+    if (visibility?.breakBank === false && entry.type === 'break') return false;
+    return true;
+  }
   if (filterId === 'study') return entry.type === 'study' || entry.type === 'content';
-  if (filterId === 'break') return entry.type === 'break';
-  if (filterId === 'sleep') return entry.type === 'sleep';
-  if (filterId === 'life') return entry.type === 'life';
-  if (filterId === 'desk') return entry.type === 'desk';
+  if (filterId === 'break') return visibility?.breakBank !== false && entry.type === 'break';
+  if (filterId === 'sleep') return visibility?.sleep !== false && entry.type === 'sleep';
+  if (filterId === 'life') return visibility?.life !== false && entry.type === 'life';
+  if (filterId === 'desk') return visibility?.deskTimer !== false && entry.type === 'desk';
 
   if (filterId.startsWith('habit:')) {
+    if (visibility?.habits === false) return false;
     const habitId = filterId.slice(6);
     const habit = habits.find((h) => h.id === habitId);
     if (!habit) return false;
@@ -458,11 +498,12 @@ function sumMinutesForRange(
   activityFilter: ActivityFilterId,
   habits: CustomHabit[],
   startYmd: string,
-  endYmd: string
+  endYmd: string,
+  visibility?: ActivityVisibility
 ): number {
   let total = 0;
   entries.forEach((e) => {
-    if (!entryMatchesActivity(e, activityFilter, habits)) return;
+    if (!entryMatchesActivity(e, activityFilter, habits, visibility)) return;
     const ymd = getEntryAssignedDate(e);
     if (!ymd) return;
     if (ymd >= startYmd && ymd <= endYmd) {
@@ -478,12 +519,13 @@ export function buildProgressSeries(options: {
   timeframe: ProgressTimeframe;
   selectedDate: string;
   habits: CustomHabit[];
+  visibility?: ActivityVisibility;
 }): ProgressSeriesResult {
-  const { entries, activityFilter, timeframe, selectedDate, habits } = options;
-  const activityOptions = getActivityOptions(habits);
+  const { entries, activityFilter, timeframe, selectedDate, habits, visibility } = options;
+  const activityOptions = getActivityOptions(habits, visibility);
   const activity = activityOptions.find((a) => a.id === activityFilter) || activityOptions[0];
 
-  const filtered = entries.filter((e) => entryMatchesActivity(e, activityFilter, habits));
+  const filtered = entries.filter((e) => entryMatchesActivity(e, activityFilter, habits, visibility));
   const anchorDate = parseLocalYMD(selectedDate);
   const yesterdayDate = new Date(
     anchorDate.getFullYear(),
@@ -736,8 +778,8 @@ export function buildProgressSeries(options: {
   });
 
   // Compute selectedDate vs Yesterday comparison for the active activity filter
-  const selectedDayMins = sumMinutesForRange(entries, activityFilter, habits, selectedDate, selectedDate);
-  const yesterdayDayMins = sumMinutesForRange(entries, activityFilter, habits, yesterdayYmd, yesterdayYmd);
+  const selectedDayMins = sumMinutesForRange(entries, activityFilter, habits, selectedDate, selectedDate, visibility);
+  const yesterdayDayMins = sumMinutesForRange(entries, activityFilter, habits, yesterdayYmd, yesterdayYmd, visibility);
   const yDelta = computeDelta(selectedDayMins, yesterdayDayMins, activity.dailyTargetMinutes);
   const yesterdayComparison: YesterdayComparison = {
     currentMinutes: selectedDayMins,
@@ -752,8 +794,8 @@ export function buildProgressSeries(options: {
   // Shows selected timeframe's consistency OR selectedDate vs Yesterday!
   const individualActivities = activityOptions.filter((a) => a.id !== 'all');
   const activityCards: ActivityGrowthCardData[] = individualActivities.map((act) => {
-    const todayActMins = sumMinutesForRange(entries, act.id, habits, selectedDate, selectedDate);
-    const yesterdayActMins = sumMinutesForRange(entries, act.id, habits, yesterdayYmd, yesterdayYmd);
+    const todayActMins = sumMinutesForRange(entries, act.id, habits, selectedDate, selectedDate, visibility);
+    const yesterdayActMins = sumMinutesForRange(entries, act.id, habits, yesterdayYmd, yesterdayYmd, visibility);
     const actDelta = computeDelta(todayActMins, yesterdayActMins, act.dailyTargetMinutes);
 
     // Count active days across last 30 days (up to selectedDate) for rich "X / 30 days" feel
@@ -767,7 +809,7 @@ export function buildProgressSeries(options: {
         anchorDate.getDate() - i
       );
       const ymd = formatLocalYMD(d);
-      const dayM = sumMinutesForRange(entries, act.id, habits, ymd, ymd);
+      const dayM = sumMinutesForRange(entries, act.id, habits, ymd, ymd, visibility);
       totalRangeMins += dayM;
       if (dayM >= Math.min(30, act.dailyTargetMinutes * 0.5)) {
         daysHit++;
@@ -796,7 +838,8 @@ export function buildProgressSeries(options: {
             act.id,
             habits,
             buckets[0]?.key && buckets[0].key.length === 10 ? buckets[0].key : yesterdayYmd,
-            selectedDate
+            selectedDate,
+            visibility
           ) || todayActMins;
 
     const pct =
@@ -879,7 +922,7 @@ export function buildProgressSeries(options: {
         const slotEndMs = slotStartMs + 3600 * 1000;
         let mins = 0;
         entries.forEach((e) => {
-          if (!entryMatchesActivity(e, act.id, habits)) return;
+          if (!entryMatchesActivity(e, act.id, habits, visibility)) return;
           const entryYmd = getEntryAssignedDate(e);
           if (entryYmd && entryYmd !== selectedDate && (e.assignedDate || e.type !== 'sleep')) return;
           const startMs = new Date(e.startTime).getTime();
@@ -907,7 +950,7 @@ export function buildProgressSeries(options: {
         };
       });
       getCellMinutes = (act, colKey) => ({
-        mins: sumMinutesForRange(entries, act.id, habits, colKey, colKey),
+        mins: sumMinutesForRange(entries, act.id, habits, colKey, colKey, visibility),
         target: act.dailyTargetMinutes,
       });
 
@@ -915,13 +958,14 @@ export function buildProgressSeries(options: {
       const prevSun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() - 1);
       const curStart = columns[0].key;
       const curEnd = columns[columns.length - 1].key;
-      const curTotal = sumMinutesForRange(entries, activityFilter, habits, curStart, curEnd);
+      const curTotal = sumMinutesForRange(entries, activityFilter, habits, curStart, curEnd, visibility);
       const prevTotal = sumMinutesForRange(
         entries,
         activityFilter,
         habits,
         formatLocalYMD(prevMon),
-        formatLocalYMD(prevSun)
+        formatLocalYMD(prevSun),
+        visibility
       );
       const cmp = computeDelta(curTotal, prevTotal, activity.dailyTargetMinutes * 7);
       periodComparison = { label: 'last week', pctChange: cmp.pctChange, direction: cmp.direction };
@@ -946,7 +990,7 @@ export function buildProgressSeries(options: {
       getCellMinutes = (act, colKey) => {
         const [sYmd, eYmd] = colKey.split('|');
         return {
-          mins: sumMinutesForRange(entries, act.id, habits, sYmd, eYmd),
+          mins: sumMinutesForRange(entries, act.id, habits, sYmd, eYmd, visibility),
           target: act.dailyTargetMinutes * 7,
         };
       };
@@ -965,7 +1009,7 @@ export function buildProgressSeries(options: {
         };
       });
       getCellMinutes = (act, colKey) => ({
-        mins: sumMinutesForRange(entries, act.id, habits, colKey, colKey),
+        mins: sumMinutesForRange(entries, act.id, habits, colKey, colKey, visibility),
         target: act.dailyTargetMinutes,
       });
 
@@ -974,8 +1018,8 @@ export function buildProgressSeries(options: {
       const prevMonthDays = new Date(anchorYr, anchorMo, 0).getDate();
       const prevMonthStart = formatLocalYMD(new Date(anchorYr, anchorMo - 1, 1));
       const prevMonthEnd = formatLocalYMD(new Date(anchorYr, anchorMo - 1, prevMonthDays));
-      const curTotal = sumMinutesForRange(entries, activityFilter, habits, curMonthStart, curMonthEnd);
-      const prevTotal = sumMinutesForRange(entries, activityFilter, habits, prevMonthStart, prevMonthEnd);
+      const curTotal = sumMinutesForRange(entries, activityFilter, habits, curMonthStart, curMonthEnd, visibility);
+      const prevTotal = sumMinutesForRange(entries, activityFilter, habits, prevMonthStart, prevMonthEnd, visibility);
       const cmp = computeDelta(curTotal, prevTotal, activity.dailyTargetMinutes * 15);
       periodComparison = { label: 'last month', pctChange: cmp.pctChange, direction: cmp.direction };
     } else {
@@ -996,7 +1040,7 @@ export function buildProgressSeries(options: {
         const [sYmd, eYmd, daysStr] = colKey.split('|');
         const daysInMo = parseInt(daysStr, 10) || 30;
         return {
-          mins: sumMinutesForRange(entries, act.id, habits, sYmd, eYmd),
+          mins: sumMinutesForRange(entries, act.id, habits, sYmd, eYmd, visibility),
           target: act.dailyTargetMinutes * daysInMo,
         };
       };
@@ -1005,8 +1049,8 @@ export function buildProgressSeries(options: {
       const curYrEnd = `${anchorYr}-12-31`;
       const prevYrStart = `${anchorYr - 1}-01-01`;
       const prevYrEnd = `${anchorYr - 1}-12-31`;
-      const curTotal = sumMinutesForRange(entries, activityFilter, habits, curYrStart, curYrEnd);
-      const prevTotal = sumMinutesForRange(entries, activityFilter, habits, prevYrStart, prevYrEnd);
+      const curTotal = sumMinutesForRange(entries, activityFilter, habits, curYrStart, curYrEnd, visibility);
+      const prevTotal = sumMinutesForRange(entries, activityFilter, habits, prevYrStart, prevYrEnd, visibility);
       const cmp = computeDelta(curTotal, prevTotal, activity.dailyTargetMinutes * 90);
       periodComparison = { label: 'last year', pctChange: cmp.pctChange, direction: cmp.direction };
     }

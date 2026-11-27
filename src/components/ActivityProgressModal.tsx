@@ -4,6 +4,7 @@ import { playDeskClick } from '../lib/audioAlert';
 import {
   ActiveDeskTelemetry,
   ActivityFilterId,
+  ActivityVisibility,
   buildEffectiveEntriesWithDesk,
   buildProgressSeries,
   formatMinutesHm,
@@ -24,6 +25,7 @@ interface ActivityProgressModalProps {
   onChangeTemplate: (tpl: ProgressTemplateId) => void;
   onOpenFullSection: (activityFilter: ActivityFilterId) => void;
   activeDesk?: ActiveDeskTelemetry;
+  visibility?: ActivityVisibility;
   isCosmicTheme?: boolean;
 }
 
@@ -45,21 +47,23 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
   onChangeTemplate,
   onOpenFullSection,
   activeDesk,
+  visibility,
   isCosmicTheme = false,
 }) => {
   const [timeframe, setTimeframe] = useState<ProgressTimeframe>('week');
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
+  const deskEnabled = visibility?.deskTimer !== false;
 
   const effectiveEntries = useMemo(
-    () => buildEffectiveEntriesWithDesk(entries, activeDesk),
-    [entries, activeDesk]
+    () => buildEffectiveEntriesWithDesk(entries, activeDesk, Date.now(), deskEnabled),
+    [entries, activeDesk, deskEnabled]
   );
 
   const activityMeta = useMemo(() => {
     if (!activityFilter) return null;
-    const all = getActivityOptions(habits);
+    const all = getActivityOptions(habits, visibility);
     return all.find((a) => a.id === activityFilter) || all[0];
-  }, [activityFilter, habits]);
+  }, [activityFilter, habits, visibility]);
 
   const series = useMemo(() => {
     if (!activityFilter) return null;
@@ -69,8 +73,9 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
       timeframe,
       selectedDate,
       habits,
+      visibility,
     });
-  }, [effectiveEntries, activityFilter, timeframe, selectedDate, habits]);
+  }, [effectiveEntries, activityFilter, timeframe, selectedDate, habits, visibility]);
 
   if (!activityFilter || !activityMeta || !series) return null;
 

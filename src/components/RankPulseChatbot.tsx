@@ -13,7 +13,11 @@ import {
   answerGrowthQuestionLocally,
   buildGrowthAnalyticsSnapshot,
 } from '../lib/growthChatbotEngine';
-import { ActiveDeskTelemetry, formatMinutesHm } from '../lib/progressAnalytics';
+import {
+  ActiveDeskTelemetry,
+  ActivityVisibility,
+  formatMinutesHm,
+} from '../lib/progressAnalytics';
 import { CustomHabit, TimeEntry, UserProfile, VaultEntry } from '../types/tracker';
 
 interface RankPulseChatbotProps {
@@ -27,6 +31,7 @@ interface RankPulseChatbotProps {
   currentStreak?: number;
   dayOffDates?: string[];
   activeDesk?: ActiveDeskTelemetry;
+  visibility?: ActivityVisibility;
 }
 
 interface ChatMessage {
@@ -79,7 +84,9 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
   currentStreak,
   dayOffDates,
   activeDesk,
+  visibility,
 }) => {
+  const deskEnabled = visibility?.deskTimer !== false;
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -101,8 +108,21 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
         currentStreak,
         dayOffDates,
         activeDesk,
+        visibility,
       }),
-    [entries, habits, vaultEntries, achievementsCount, profile, selectedDate, activeDate, currentStreak, dayOffDates, activeDesk]
+    [
+      entries,
+      habits,
+      vaultEntries,
+      achievementsCount,
+      profile,
+      selectedDate,
+      activeDate,
+      currentStreak,
+      dayOffDates,
+      activeDesk,
+      visibility,
+    ]
   );
 
   // Check whether Gemini API backend is active on first open
@@ -146,13 +166,19 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
         text: [
           `Welcome, **${snapshot.profile.displayName}** (Lv ${snapshot.profile.level} · ${snapshot.profile.totalXp} XP).`,
           `• 1-Week Growth: **${weekGrowthText}**`,
-          `• Active Desk Today: **${formatMinutesHm(snapshot.today.activeDeskMinutes)}**`,
+          deskEnabled
+            ? `• Active Desk Today: **${formatMinutesHm(snapshot.today.activeDeskMinutes)}**`
+            : null,
           `• All-Time Tracked: **${formatMinutesHm(snapshot.allTime.totalActivityMinutes)}**`,
-          `\nAsk me anything about your weekly % growth, Active Desk hours, or all-time progress!`,
-        ].join('\n'),
+          deskEnabled
+            ? `\nAsk me anything about your weekly % growth, Active Desk hours, or all-time progress!`
+            : `\nAsk me anything about your weekly % growth or all-time progress!`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
       },
     ]);
-  }, [isOpen, messages.length, snapshot]);
+  }, [isOpen, messages.length, snapshot, deskEnabled]);
 
   useEffect(() => {
     if (!scrollRef.current) return;
@@ -272,7 +298,9 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
               </span>
             </div>
             <p className="text-[11px] font-sans text-zinc-400">
-              Ask 1-week % growth, desk time &amp; all-time stats
+              {deskEnabled
+                ? 'Ask 1-week % growth, desk time & all-time stats'
+                : 'Ask 1-week % growth & all-time stats'}
             </p>
           </div>
 
@@ -364,7 +392,11 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
           </div>
 
           {/* Live Verified Snapshot Header */}
-          <div className="grid grid-cols-3 divide-x divide-zinc-800/80 border-b border-zinc-800/80 bg-zinc-950/60 text-center py-2 px-2">
+          <div
+            className={`grid ${
+              deskEnabled ? 'grid-cols-3' : 'grid-cols-2'
+            } divide-x divide-zinc-800/80 border-b border-zinc-800/80 bg-zinc-950/60 text-center py-2 px-2`}
+          >
             <div>
               <span className="text-[10px] font-mono text-zinc-500 block">7d Growth</span>
               <span
@@ -376,12 +408,14 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
                 {w7Display}
               </span>
             </div>
-            <div>
-              <span className="text-[10px] font-mono text-zinc-500 block">Desk Today</span>
-              <span className="text-xs font-mono font-bold text-teal-300 tabular-nums">
-                {formatMinutesHm(snapshot.today.activeDeskMinutes)}
-              </span>
-            </div>
+            {deskEnabled && (
+              <div>
+                <span className="text-[10px] font-mono text-zinc-500 block">Desk Today</span>
+                <span className="text-xs font-mono font-bold text-teal-300 tabular-nums">
+                  {formatMinutesHm(snapshot.today.activeDeskMinutes)}
+                </span>
+              </div>
+            )}
             <div>
               <span className="text-[10px] font-mono text-zinc-500 block">All-Time</span>
               <span className="text-xs font-mono font-bold text-cyan-300 tabular-nums">
@@ -428,7 +462,9 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
 
           {/* Quick Prompt Suggestions */}
           <div className="px-3 py-2 border-t border-zinc-800/80 bg-zinc-950/70 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-            {QUICK_PROMPTS.map((qp) => (
+            {QUICK_PROMPTS.filter(
+              (qp) => deskEnabled || !qp.toLowerCase().includes('active desk')
+            ).map((qp) => (
               <button
                 key={qp}
                 type="button"

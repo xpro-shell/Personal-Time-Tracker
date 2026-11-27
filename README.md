@@ -111,6 +111,20 @@ Most local tracking features do not require a `.env` file. Some AI Studio or Gem
 **🔒 Your Data Is Safe**
 - Updating never changes your logs, Vault hours, carried-forward balances, habits or XP.
 
+### v2.7.0 "Timetable Studio & Pure Focus" (27 Nov 2026)
+
+**🗓 Customizable Timetable & Built-In Alerts**
+- Switch cleanly between 4 layouts: **Timeline** (click any empty hour to plot), **Day Blocks** (Morning / Afternoon / Evening), **Weekly Grid** (Mon–Sun), and **Focus Queue**.
+- Add custom periods, apply 1-click starter templates, launch real session timers straight from any period, and use **Undo / Redo** anytime.
+
+**🔔 Context-Aware Session & Break Reminders**
+- **Study Motivation Check-ins:** Encourages momentum after customizable focus intervals.
+- **Break Return Alerts:** Remembers what you were working on before taking a break and gives a 1-click **Resume** button.
+- **Built-In Period Alerts:** Chimes and pops up at or before scheduled timetable periods (with optional desktop notifications).
+
+**🧩 Modular Workspace & Pure Work Focus**
+- Click **Customize** in Desk Flow to hide Desk Elapsed Timer, the Life/Leisure drawer, Sleep, Habits, or Ticker individually, reorder sections, or switch to **Pure Work Focus** with full **Undo / Redo / Reset**.
+
 ## Developer commands
 
 ```sh
