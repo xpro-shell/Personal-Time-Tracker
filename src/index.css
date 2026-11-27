@@ -173,6 +173,18 @@
   --card-radius: 1rem;
 }
 
+[data-studio-theme="amoled"] {
+  --studio-orb-1: rgba(0, 0, 0, 0);
+  --studio-orb-2: rgba(0, 0, 0, 0);
+  --studio-orb-3: rgba(0, 0, 0, 0);
+  --studio-accent: #ffffff;
+  --studio-accent-ring: rgba(255, 255, 255, 0.65);
+  --studio-canvas: #000000;
+  --studio-bg-pattern: none;
+  --studio-bg-size: auto;
+  --card-radius: 1rem;
+}
+
 /* Bundled Studio Typography Styles (Matched per Design or Mix-and-Matched) */
 [data-studio-font="observatory"] {
   --studio-font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -452,6 +464,82 @@ html {
 [data-studio-theme="cosmic"] .cosmic-topbar {
   background-color: rgba(4, 6, 16, 0.86);
   border-bottom-color: rgba(139, 92, 246, 0.2);
+}
+
+/* AMOLED — Pure Void (#000000 OLED Battery Saver + Bright White Typography) */
+[data-studio-theme="amoled"] {
+  background-color: #000000;
+  color: #ffffff;
+}
+
+[data-studio-theme="amoled"] .cosmic-topbar {
+  background-color: #000000 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.16) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-studio-theme="amoled"] .cosmic-surface {
+  background-color: #000000 !important;
+  background-image: none !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-studio-theme="amoled"] .studio-card {
+  background-color: #000000 !important;
+  background-image: none !important;
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: none;
+}
+
+[data-studio-theme="amoled"] .studio-card > .pointer-events-none.blur-3xl {
+  display: none;
+}
+
+[data-studio-theme="amoled"] .studio-card::before {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.58), transparent);
+  opacity: 0.72;
+}
+
+[data-studio-theme="amoled"] .studio-card:hover {
+  border-color: rgba(255, 255, 255, 0.36);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+[data-studio-theme="amoled"] h1,
+[data-studio-theme="amoled"] h2,
+[data-studio-theme="amoled"] h3,
+[data-studio-theme="amoled"] h4,
+[data-studio-theme="amoled"] .font-display {
+  color: #ffffff;
+}
+
+[data-studio-theme="amoled"] .text-zinc-100,
+[data-studio-theme="amoled"] .text-zinc-200 {
+  color: #ffffff;
+}
+
+[data-studio-theme="amoled"] .text-zinc-300 {
+  color: #f4f4f5;
+}
+
+[data-studio-theme="amoled"] .text-zinc-400 {
+  color: #d4d4d8;
+}
+
+[data-studio-theme="amoled"] .text-zinc-500 {
+  color: #a1a1aa;
+}
+
+[data-studio-theme="amoled"] input:not([type="checkbox"]):not([type="radio"]),
+[data-studio-theme="amoled"] select,
+[data-studio-theme="amoled"] textarea {
+  background-color: #000000;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 @keyframes cosmicOrbitalSpin {

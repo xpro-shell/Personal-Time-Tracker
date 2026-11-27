@@ -6,6 +6,7 @@ interface DateNavigatorProps {
   onSelectDate: (date: string) => void;
   unreconciledCount?: number;
   isCosmicTheme?: boolean;
+  isAmoledTheme?: boolean;
 }
 
 export function formatLocalYMD(date: Date): string {
@@ -38,6 +39,7 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
   selectedDate,
   onSelectDate,
   isCosmicTheme = false,
+  isAmoledTheme = false,
 }) => {
   const pickerContainerRef = useRef<HTMLDivElement>(null);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -170,18 +172,26 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
 
   const containerClasses = isCosmicTheme
     ? 'cosmic-surface bg-[#070a18]/72 border border-violet-400/20 shadow-[0_12px_36px_-20px_rgba(79,70,229,0.28)]'
+    : isAmoledTheme
+    ? 'cosmic-surface bg-black border border-white/15'
     : 'cosmic-surface bg-[#121216]/85 border border-zinc-800/75';
 
   const segmentedShellClasses = isCosmicTheme
     ? 'bg-[#040611]/70 border border-violet-400/15'
+    : isAmoledTheme
+    ? 'bg-black border border-white/15'
     : 'bg-zinc-950/65 border border-zinc-800/80';
 
   const activeSegmentClasses = isCosmicTheme
     ? 'bg-violet-500/20 text-violet-100 border border-violet-400/30 shadow-xs'
+    : isAmoledTheme
+    ? 'bg-white text-black font-semibold border border-white'
     : 'bg-zinc-800/90 text-zinc-100 border border-zinc-700/70 shadow-xs';
 
   const inactiveSegmentClasses = isCosmicTheme
     ? 'text-zinc-400 hover:text-violet-100 hover:bg-violet-400/10 border border-transparent'
+    : isAmoledTheme
+    ? 'text-zinc-300 hover:text-white hover:bg-white/10 border border-transparent'
     : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/45 border border-transparent';
 
   return (
@@ -210,6 +220,8 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
             className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
               isCosmicTheme
                 ? 'bg-violet-500/10 border-violet-400/20 text-violet-300'
+                : isAmoledTheme
+                ? 'bg-black border-white/20 text-white'
                 : 'bg-zinc-900/80 border-zinc-800/80 text-[var(--studio-accent)]'
             }`}
           >
@@ -316,9 +328,11 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
               aria-label="Pick a calendar date"
               className={`absolute left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-0 top-full mt-2 w-[276px] sm:w-[292px] max-w-[calc(100vw-2rem)] rounded-2xl p-3.5 shadow-2xl border z-50 ${
                 isCosmicTheme
-                  ? 'bg-[#090c1e]/98 border-violet-400/30 shadow-[0_20px_50px_-12px_rgba(79,70,229,0.5)]'
-                  : 'bg-[#121216]/98 border-zinc-700/80 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.85)]'
-              } backdrop-blur-xl`}
+                  ? 'bg-[#090c1e]/98 border-violet-400/30 shadow-[0_20px_50px_-12px_rgba(79,70,229,0.5)] backdrop-blur-xl'
+                  : isAmoledTheme
+                  ? 'bg-black border-white/25 shadow-[0_16px_44px_-12px_rgba(255,255,255,0.12)]'
+                  : 'bg-[#121216]/98 border-zinc-700/80 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl'
+              }`}
             >
               {/* Month Navigation Header */}
               <div className="flex items-center justify-between gap-2 pb-2.5 mb-2 border-b border-zinc-800/80">

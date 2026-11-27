@@ -45,6 +45,7 @@ interface ActivityProgressStudioProps {
   currentStreak?: number;
   dayOffDates?: string[];
   isCosmicTheme?: boolean;
+  isAmoledTheme?: boolean;
 }
 
 const TIMEFRAME_TABS: Array<{ id: ProgressTimeframe; label: string }> = [
@@ -73,6 +74,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   currentStreak,
   dayOffDates,
   isCosmicTheme = false,
+  isAmoledTheme = false,
 }) => {
   const [internalActivity, setInternalActivity] = useState<ActivityFilterId>('all');
   const activityFilter = activeActivityFilter ?? internalActivity;
@@ -233,29 +235,33 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             : 'bg-gradient-to-br from-[#0e111a] via-[#10121a] to-[#0b0d14] border-zinc-700/75 shadow-[0_22px_50px_-24px_rgba(0,0,0,0.9)]'
         }`}
       >
-        {/* Universe Black Hole / Subtle Starlight Animated Backdrop */}
-        <UniverseBlackHoleCanvas variant={isCosmosTemplate ? 'full' : 'subtle'} />
+        {/* Universe Black Hole / Subtle Starlight Animated Backdrop (skipped in AMOLED Battery Saver) */}
+        {!isAmoledTheme && (
+          <>
+            <UniverseBlackHoleCanvas variant={isCosmosTemplate ? 'full' : 'subtle'} />
 
-        {/* Luminous Soft Highlight Sweep (always active for depth & brightness) */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -left-20 w-72 h-72 rounded-full blur-3xl opacity-30 animate-studio-float"
-          style={{
-            background: isCosmosTemplate
-              ? 'radial-gradient(circle, rgba(56,189,248,0.45), transparent 70%)'
-              : 'radial-gradient(circle, rgba(34,211,238,0.28), transparent 70%)',
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 -right-20 w-72 h-72 rounded-full blur-3xl opacity-25 animate-studio-float"
-          style={{
-            animationDelay: '-6s',
-            background: isCosmosTemplate
-              ? 'radial-gradient(circle, rgba(168,85,247,0.38), transparent 70%)'
-              : 'radial-gradient(circle, rgba(168,85,247,0.25), transparent 70%)',
-          }}
-        />
+            {/* Luminous Soft Highlight Sweep (always active for depth & brightness) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-24 -left-20 w-72 h-72 rounded-full blur-3xl opacity-30 animate-studio-float"
+              style={{
+                background: isCosmosTemplate
+                  ? 'radial-gradient(circle, rgba(56,189,248,0.45), transparent 70%)'
+                  : 'radial-gradient(circle, rgba(34,211,238,0.28), transparent 70%)',
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-24 -right-20 w-72 h-72 rounded-full blur-3xl opacity-25 animate-studio-float"
+              style={{
+                animationDelay: '-6s',
+                background: isCosmosTemplate
+                  ? 'radial-gradient(circle, rgba(168,85,247,0.38), transparent 70%)'
+                  : 'radial-gradient(circle, rgba(168,85,247,0.25), transparent 70%)',
+              }}
+            />
+          </>
+        )}
 
         {/* Top Header + Personalized Wish & Template Bar */}
         <div className="relative z-30 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/10">

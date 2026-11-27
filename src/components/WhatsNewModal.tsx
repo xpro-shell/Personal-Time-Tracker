@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowLeftRight,
+  BatteryCharging,
   BookOpen,
   Bot,
   CalendarClock,
@@ -55,6 +56,13 @@ const RELEASE_HIGHLIGHTS = [
     title: 'Past Logs & Send Time Back Reduce Debt on Free Days',
     detail:
       'Moving or logging study onto a rolled-over weekend or Day Off now immediately subtracts those minutes from carried-forward debt.',
+  },
+  {
+    icon: BatteryCharging,
+    accent: 'text-white',
+    title: 'AMOLED — Pure Void Template',
+    detail:
+      'New full #000000 void-black OLED battery-saver template in Studio Design & Fonts with crisp bright white typography and zero-glow cards.',
   },
   {
     icon: ShieldCheck,

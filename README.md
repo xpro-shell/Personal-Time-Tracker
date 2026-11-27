@@ -105,6 +105,9 @@ Most local tracking features do not require a `.env` file. Some AI Studio or Gem
 - Study time you add later to a weekend or day off, using Send Time Back or a past log, now also pays down the debt.
 - Your carried debt itself updates when the day ends.
 
+**🌑 AMOLED — Pure Void Template**
+- Added a full true-black (`#000000`) **AMOLED — Pure Void** template inside Studio Design & Templates with bright white typography and zero-glow cards built for OLED displays and battery saving.
+
 **🔒 Your Data Is Safe**
 - Updating never changes your logs, Vault hours, carried-forward balances, habits or XP.
 

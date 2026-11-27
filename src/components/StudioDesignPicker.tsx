@@ -1,4 +1,4 @@
-import { Check, Crown, Palette, Sparkles, Type } from 'lucide-react';
+import { BatteryCharging, Check, Crown, Palette, Sparkles, Type } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { StudioTextStyleId, StudioThemeId } from '../types/tracker';
 
@@ -110,6 +110,7 @@ export const THEME_DEFAULT_TEXT_STYLE: Record<StudioThemeId, Exclude<StudioTextS
   royal: 'royal',
   synth: 'orbit',
   cosmic: 'observatory',
+  amoled: 'observatory',
 };
 
 interface StudioThemeDefinition {
@@ -247,6 +248,16 @@ export const STUDIO_THEMES: StudioThemeDefinition[] = [
         'radial-gradient(circle at 65% 45%, rgba(139, 92, 246, 0.42), transparent 55%), radial-gradient(circle at 25% 75%, rgba(34, 211, 238, 0.28), transparent 55%)',
     },
     accentText: 'text-violet-300',
+    pairedTextStyle: 'observatory',
+  },
+  {
+    id: 'amoled',
+    name: 'AMOLED — Pure Void',
+    personality: 'True #000000 · Battery Saver',
+    description: 'Full void-black OLED canvas with bright white typography and zero-glow battery efficiency.',
+    dotClass: 'bg-white shadow-[0_0_10px_#ffffff]',
+    previewBg: '#000000',
+    accentText: 'text-white',
     pairedTextStyle: 'observatory',
   },
 ];
@@ -414,9 +425,68 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
             </div>
           </div>
 
+          {/* Featured AMOLED — Pure Void Battery Saver Template */}
+          <div
+            className={`relative overflow-hidden rounded-xl border p-3.5 transition-all duration-300 ${
+              currentTheme === 'amoled'
+                ? 'border-white/80 bg-black shadow-[0_0_24px_-10px_rgba(255,255,255,0.4)]'
+                : 'border-white/25 bg-black hover:border-white/55'
+            }`}
+          >
+            <div className="relative h-20 w-full rounded-lg border border-white/15 bg-black overflow-hidden mb-3 flex items-center justify-between px-3.5">
+              <div className="space-y-1 min-w-0">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-300">
+                  Pure OLED · #000000 Void
+                </div>
+                <div className="text-sm font-bold text-white leading-tight">
+                  Crisp White. Zero Glow.
+                </div>
+                <div className="text-[10px] font-mono text-zinc-300 truncate tabular-nums">
+                  21:1 Contrast · OLED Battery Saver
+                </div>
+              </div>
+
+              <div
+                className="w-14 h-14 rounded-xl border border-white/25 bg-black flex flex-col items-center justify-center shrink-0"
+                aria-hidden="true"
+              >
+                <span className="text-base font-bold text-white leading-none">Aa</span>
+                <span className="text-[9px] font-mono text-zinc-300 mt-1">#000</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <BatteryCharging className="w-3.5 h-3.5 text-white shrink-0" />
+                  <h5 className="text-xs font-bold text-white truncate">
+                    AMOLED — Pure Void
+                  </h5>
+                </div>
+                <p className="text-[11px] text-zinc-300 leading-snug mt-0.5">
+                  Full true-black OLED layout with bright white text and zero ambient glow to save battery.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTheme('amoled');
+                  setIsOpen(false);
+                }}
+                className={`interactive-press px-3 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer shrink-0 ${
+                  currentTheme === 'amoled'
+                    ? 'bg-white/15 border-white/80 text-white'
+                    : 'bg-white hover:bg-zinc-200 border-white text-black font-bold shadow-[0_0_14px_-4px_rgba(255,255,255,0.65)]'
+                }`}
+              >
+                {currentTheme === 'amoled' ? 'Active' : 'Use Template'}
+              </button>
+            </div>
+          </div>
+
           {/* 1. Studio Color + Background + Paired Typography Designs */}
           <div className="grid grid-cols-1 gap-2">
-            {STUDIO_THEMES.filter((t) => t.id !== 'cosmic').map((theme) => {
+            {STUDIO_THEMES.filter((t) => t.id !== 'cosmic' && t.id !== 'amoled').map((theme) => {
               const isSelected = currentTheme === theme.id;
               const pairedText = STUDIO_TEXT_STYLES.find((s) => s.id === theme.pairedTextStyle);
               return (

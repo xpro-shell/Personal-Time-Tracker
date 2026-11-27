@@ -312,7 +312,8 @@ export default function App() {
         saved === 'solar' ||
         saved === 'royal' ||
         saved === 'synth' ||
-        saved === 'cosmic'
+        saved === 'cosmic' ||
+        saved === 'amoled'
       ) {
         return saved;
       }
@@ -369,6 +370,12 @@ export default function App() {
 
   const effectiveStudioFont =
     studioTextStyle === 'auto' ? THEME_DEFAULT_TEXT_STYLE[studioTheme] : studioTextStyle;
+
+  useEffect(() => {
+    const bgColor = studioTheme === 'amoled' ? '#000000' : '#09090b';
+    document.body.style.backgroundColor = bgColor;
+    document.documentElement.style.backgroundColor = bgColor;
+  }, [studioTheme]);
 
   // Desk Guard: max-shift auto warning threshold (hours; 0 = Off) & unattended sleep/away detection
   const [deskGuardMaxHours, setDeskGuardMaxHours] = useState<number>(() => {
@@ -2032,10 +2039,10 @@ export default function App() {
       data-studio-font={effectiveStudioFont}
       className="min-h-screen studio-root-canvas text-zinc-100 flex flex-col font-sans selection:bg-emerald-500/25 selection:text-emerald-100 relative overflow-x-clip"
     >
-      {/* Fixed Ambient Studio Lighting Backdrop / Global Deep-Space Observatory */}
+      {/* Fixed Ambient Studio Lighting Backdrop / Global Deep-Space Observatory / Pure AMOLED Void */}
       {studioTheme === 'cosmic' ? (
         <CosmicObservatoryBackdrop />
-      ) : (
+      ) : studioTheme === 'amoled' ? null : (
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">
           <div
             className="animate-studio-float absolute -top-40 left-[-10%] w-[520px] h-[520px] rounded-full blur-[120px] transition-colors duration-700"
@@ -2096,6 +2103,7 @@ export default function App() {
             onSelectDate={setSelectedDate}
             unreconciledCount={unreconciledDays.length}
             isCosmicTheme={studioTheme === 'cosmic'}
+            isAmoledTheme={studioTheme === 'amoled'}
           />
         )}
 
@@ -2417,6 +2425,7 @@ export default function App() {
                 currentStreak={derivedStreak}
                 dayOffDates={dayOffDates}
                 isCosmicTheme={studioTheme === 'cosmic'}
+                isAmoledTheme={studioTheme === 'amoled'}
               />
             </section>
           </div>
@@ -2442,6 +2451,7 @@ export default function App() {
             currentStreak={derivedStreak}
             dayOffDates={dayOffDates}
             isCosmicTheme={studioTheme === 'cosmic'}
+            isAmoledTheme={studioTheme === 'amoled'}
           />
         )}
 
