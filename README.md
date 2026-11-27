@@ -95,6 +95,18 @@ The repository allows the `esbuild` install script because Vite needs it to inst
 ## Optional configuration
 
 Most local tracking features do not require a `.env` file. Some AI Studio or Gemini-powered functionality may need a Gemini API key and deployment-specific configuration. See [`.env.example`](.env.example) for available settings.
+### v2.6.3 "Weekend Catch-Up & Day Off" (27 Nov 2026)
+
+**🏖 Day Off**
+- There is a new "Day Off" button on the Study card. Mark a weekday as a day off and no new study debt is added that day. It also won't break your streak.
+
+**🎯 Weekend Catch-Up**
+- If you carry study debt into a Saturday, Sunday or day off, the Study card turns into a Catch-Up card. It shows how much debt is left and counts down live as you study, with a progress bar, milestones and a celebration when the debt is cleared.
+- Study time you add later to a weekend or day off, using Send Time Back or a past log, now also pays down the debt.
+- Your carried debt itself updates when the day ends.
+
+**🔒 Your Data Is Safe**
+- Updating never changes your logs, Vault hours, carried-forward balances, habits or XP.
 
 ## Developer commands
 
