@@ -1,6 +1,7 @@
 import { Award, BarChart2, BookOpen, Clock, Flame, Pause, Play, Plus, Square, Target, Zap } from 'lucide-react';
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
+import { formatLocalYMD } from '../lib/sessionRollover';
 import { EntryType } from '../types/tracker';
 
 interface StudyQuotaCardProps {
@@ -76,7 +77,7 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
   // Manual past-study state
   const [showManualModal, setShowManualModal] = useState(false);
   const [manualTopic, setManualTopic] = useState('Deep Work');
-  const [manualDate, setManualDate] = useState<string>(() => selectedDate || new Date().toISOString().slice(0, 10));
+  const [manualDate, setManualDate] = useState<string>(() => selectedDate || formatLocalYMD(new Date()));
   const [manualDurationMins, setManualDurationMins] = useState<number>(60);
   const [manualEnd, setManualEnd] = useState<string>(() => formatHHMM(new Date()));
   const [manualStart, setManualStart] = useState<string>(() => subtractMinsFromHHMM(formatHHMM(new Date()), 60));
@@ -110,7 +111,7 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
     playDeskClick();
     if (!showManualModal) {
       const nowStr = formatHHMM(new Date());
-      setManualDate(selectedDate || new Date().toISOString().slice(0, 10));
+      setManualDate(selectedDate || formatLocalYMD(new Date()));
       setManualTopic(studyTopicInput.trim() || 'Deep Work');
       setManualDurationMins(60);
       setManualEnd(nowStr);
@@ -122,7 +123,7 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
 
   const handleConfirmManualStudy = () => {
     if (!onLogPastStudy) return;
-    const targetDate = manualDate || selectedDate || new Date().toISOString().slice(0, 10);
+    const targetDate = manualDate || selectedDate || formatLocalYMD(new Date());
     const [y, m, d] = targetDate.split('-').map(Number);
     const [sH, sM] = manualStart.split(':').map((v) => parseInt(v, 10) || 0);
     const startDate = new Date(y, m - 1, d, sH, sM, 0, 0);

@@ -101,7 +101,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   pilotName = 'Focus Pilot',
   level = 1,
   totalXp = 0,
-  currentStreak = 1,
+  currentStreak = 0,
   onTrimDeskMinutes,
   onAdjustDeskStartTime,
   onCheckoutDeskAtCustomTime,

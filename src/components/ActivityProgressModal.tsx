@@ -187,9 +187,11 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
                 }`}
               >
                 {series.yesterdayComparison.direction === 'up'
-                  ? `↗ +${series.yesterdayComparison.pctChange}%`
+                  ? series.yesterdayComparison.pctChange === null
+                    ? '↗ New'
+                    : `↗ +${series.yesterdayComparison.pctChange}%`
                   : series.yesterdayComparison.direction === 'down'
-                  ? `↘ ${series.yesterdayComparison.pctChange}%`
+                  ? `↘ ${series.yesterdayComparison.pctChange ?? 0}%`
                   : '0% (Same)'}
               </span>
             </div>

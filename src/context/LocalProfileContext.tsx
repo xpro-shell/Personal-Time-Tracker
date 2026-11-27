@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { readLocalAsync, readLocalSync, STORAGE_KEYS, writeLocalData } from '../lib/localDb';
+import { formatLocalYMD } from '../lib/sessionRollover';
 import { UserProfile } from '../types/tracker';
 
 interface LocalProfileContextType {
@@ -11,14 +12,15 @@ interface LocalProfileContextType {
 }
 
 const createDefaultProfile = (): UserProfile => {
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
   return {
     email: 'local@desktop.app',
     displayName: 'Focus Pilot',
     totalXp: 0,
     level: 1,
     currentStreak: 1,
-    lastActiveDate: nowIso.slice(0, 10),
+    lastActiveDate: formatLocalYMD(now),
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -120,7 +122,7 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const updated: UserProfile = {
         ...prev,
         currentStreak: Math.max(0, newStreak),
-        lastActiveDate: new Date().toISOString().slice(0, 10),
+        lastActiveDate: formatLocalYMD(new Date()),
         updatedAt: new Date().toISOString(),
       };
       void writeLocalData(STORAGE_KEYS.PROFILE, updated);

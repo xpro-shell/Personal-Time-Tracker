@@ -2,6 +2,7 @@ import confetti from 'canvas-confetti';
 import { AlertTriangle, BarChart2, Clock, Coffee, Pause, Play, Plus, Sparkles, Square, TrendingUp } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { playBreakExhaustedAlert, playDeskClick, playEarnedChime } from '../lib/audioAlert';
+import { formatLocalYMD } from '../lib/sessionRollover';
 
 interface BreakBankCardProps {
   usedBreakMinutesToday: number;
@@ -75,7 +76,7 @@ export const BreakBankCard: React.FC<BreakBankCardProps> = ({
   // Manual past break state
   const [showManualBreak, setShowManualBreak] = useState(false);
   const [breakLabel, setBreakLabel] = useState('Break');
-  const [breakDate, setBreakDate] = useState<string>(() => selectedDate || new Date().toISOString().slice(0, 10));
+  const [breakDate, setBreakDate] = useState<string>(() => selectedDate || formatLocalYMD(new Date()));
   const [breakDurationMins, setBreakDurationMins] = useState<number>(20);
   const [breakEnd, setBreakEnd] = useState<string>(() => formatHHMM(new Date()));
   const [breakStart, setBreakStart] = useState<string>(() => subtractMinsFromHHMM(formatHHMM(new Date()), 20));
@@ -114,7 +115,7 @@ export const BreakBankCard: React.FC<BreakBankCardProps> = ({
     playDeskClick();
     if (!showManualBreak) {
       const nowStr = formatHHMM(new Date());
-      setBreakDate(selectedDate || new Date().toISOString().slice(0, 10));
+      setBreakDate(selectedDate || formatLocalYMD(new Date()));
       setBreakLabel('Break');
       setBreakDurationMins(20);
       setBreakEnd(nowStr);
@@ -125,7 +126,7 @@ export const BreakBankCard: React.FC<BreakBankCardProps> = ({
 
   const handleConfirmManualBreak = () => {
     if (!onLogPastBreak) return;
-    const targetDate = breakDate || selectedDate || new Date().toISOString().slice(0, 10);
+    const targetDate = breakDate || selectedDate || formatLocalYMD(new Date());
     const [y, m, d] = targetDate.split('-').map(Number);
     const [sH, sM] = breakStart.split(':').map((v) => parseInt(v, 10) || 0);
     const startDate = new Date(y, m - 1, d, sH, sM, 0, 0);

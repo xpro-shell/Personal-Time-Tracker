@@ -23,6 +23,8 @@ interface RankPulseChatbotProps {
   achievementsCount: number;
   profile: UserProfile;
   selectedDate: string;
+  activeDate?: string;
+  currentStreak?: number;
   activeDesk?: ActiveDeskTelemetry;
 }
 
@@ -72,6 +74,8 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
   achievementsCount,
   profile,
   selectedDate,
+  activeDate,
+  currentStreak,
   activeDesk,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -91,9 +95,11 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
         achievementsCount,
         profile,
         selectedDate,
+        activeDate,
+        currentStreak,
         activeDesk,
       }),
-    [entries, habits, vaultEntries, achievementsCount, profile, selectedDate, activeDesk]
+    [entries, habits, vaultEntries, achievementsCount, profile, selectedDate, activeDate, currentStreak, activeDesk]
   );
 
   // Check whether Gemini API backend is active on first open

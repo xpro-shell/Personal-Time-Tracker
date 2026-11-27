@@ -388,6 +388,8 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
         const effectiveTarget = BASE_STUDY_TARGET_MINUTES + Math.max(0, studyDeficitCarryForwardMinutes);
         nextStudyDeficit = Math.max(0, effectiveTarget - studyCompleted);
         nextCarriedDates.push(fromDate);
+      } else if (!isWeekday && studyDeficitCarryForwardMinutes > 0) {
+        nextStudyDeficit = Math.max(0, Math.max(0, studyDeficitCarryForwardMinutes) - studyCompleted);
       }
     }
   }

@@ -24,8 +24,8 @@ import {
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
-export const CURRENT_APP_VERSION = '2.6.1';
-export const RELEASE_CODENAME = 'Desk Guard, Live Habit Timers & Clean UX';
+export const CURRENT_APP_VERSION = '2.6.2';
+export const RELEASE_CODENAME = 'Streaks, Weekend Catch-Up & Honest Growth';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -36,38 +36,38 @@ interface WhatsNewModalProps {
 const RELEASE_HIGHLIGHTS = [
   {
     icon: Sparkles,
-    accent: 'text-emerald-300',
-    title: 'BANKgame — Time Core Startup Experience',
-    detail:
-      'Redesigned the welcome screen with a custom geometric Time Core SVG mark (favicon & navigation), 4-phase initialization & glitch reveal, rotating progression mantras, and instant click/keyboard skip.',
-  },
-  {
-    icon: Clock,
-    accent: 'text-purple-300',
-    title: 'Live Timer for Riyaz & All Habits (No Auto +3h)',
-    detail:
-      'Removed automatic +3h ticks on Riyaz and habits. Tap "Start Timer" to track practice live with Pause/Resume/Stop, or use the Clock icon anytime to log a custom window.',
-  },
-  {
-    icon: Wrench,
     accent: 'text-amber-300',
-    title: 'Desk Guard & Forgot-to-Logout Recovery',
+    title: 'Real Study Streak Calculation',
     detail:
-      'Open Fix Session inside 01 Command Center to trim blank away hours (-30m to -4h or custom), fix your Desk start time, end a forgotten Desk timer at its real past time, and set custom auto-warn hours.',
+      'Your daily streak now counts automatically from saved Study & Content logs (30m+ per day), skipping inactive weekends without breaking Friday momentum.',
   },
   {
-    icon: Coffee,
+    icon: BookOpen,
     accent: 'text-emerald-300',
-    title: 'Clean Daily 2h Break Reset (No Auto Carry-Forward)',
+    title: 'Weekend Study Pays Down Carried-Forward Debt',
     detail:
-      'Fixed uncompleted 2-hour Break Bank minutes carrying over into the next day — Break Bank now resets cleanly to a fresh 2h every day.',
+      'Studying on Saturday or Sunday now subtracts completed minutes from any carried-forward weekday debt while never adding new weekend debt.',
   },
   {
-    icon: PanelLeftOpen,
+    icon: TrendingUp,
     accent: 'text-cyan-300',
-    title: 'Cleaner Desk Flow, Drawer Hover Toggle & Zero Shortcode Clutter',
+    title: 'Honest Growth Percentages ("New" Baseline)',
     detail:
-      'Removed Quick Shortcode bars everywhere, kept Studio Light compact so it never covers 06. Progress, and added an ON/OFF toggle inside the Life drawer to choose hover/swipe open vs click-only.',
+      'When the previous day or period had 0 logged minutes, Progress & Graphs cleanly shows "New" instead of an invented percentage.',
+  },
+  {
+    icon: MoonStar,
+    accent: 'text-indigo-300',
+    title: 'Accurate Local Date After Midnight',
+    detail:
+      'Quick log modals and profile activity timestamps now always use your local calendar date after 12:00 AM instead of UTC.',
+  },
+  {
+    icon: ShieldCheck,
+    accent: 'text-emerald-400',
+    title: 'Existing Data Completely Untouched',
+    detail:
+      'All existing logs, Vault hours, carried-forward debt, habits, and XP remain completely untouched in your browser.',
   },
 ];
 
@@ -99,6 +99,46 @@ const COMING_SOON_ITEMS = [
 ];
 
 const EARLIER_RELEASES = [
+  {
+    version: 'v2.6.1 · Desk Guard, Live Habit Timers & Clean UX',
+    items: [
+      {
+        icon: Sparkles,
+        accent: 'text-emerald-300',
+        title: 'BANKgame — Time Core Startup Experience',
+        detail:
+          'Redesigned the welcome screen with a custom geometric Time Core SVG mark, 4-phase initialization & glitch reveal, and instant click/keyboard skip.',
+      },
+      {
+        icon: Clock,
+        accent: 'text-purple-300',
+        title: 'Live Timer for Riyaz & All Habits (No Auto +3h)',
+        detail:
+          'Removed automatic +3h ticks on Riyaz and habits in favor of live Pause/Resume/Stop timers and custom Clock logging.',
+      },
+      {
+        icon: Wrench,
+        accent: 'text-amber-300',
+        title: 'Desk Guard & Forgot-to-Logout Recovery',
+        detail:
+          'Added Fix Session inside 01 Command Center to trim away hours, correct start time, end forgotten Desk sessions at a past time, and set auto-warn hours.',
+      },
+      {
+        icon: Coffee,
+        accent: 'text-emerald-300',
+        title: 'Clean Daily 2h Break Reset',
+        detail:
+          'Break Bank resets cleanly to a fresh 2h every day without carrying over unused minutes.',
+      },
+      {
+        icon: PanelLeftOpen,
+        accent: 'text-cyan-300',
+        title: 'Cleaner Desk Flow & Drawer Hover Toggle',
+        detail:
+          'Removed Quick Shortcode bars, kept Studio Light compact, and added an ON/OFF toggle inside the Life drawer.',
+      },
+    ],
+  },
   {
     version: 'v2.6.0 · COSMIC — Beyond Time',
     items: [
@@ -318,7 +358,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
             }}
             className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
           >
-            <span>Earlier Releases (v2.6.0, v2.5.x &amp; v2.4.0)</span>
+            <span>Earlier Releases (v2.6.1, v2.6.0, v2.5.x &amp; v2.4.0)</span>
             <ChevronDown
               className={`w-3.5 h-3.5 transition-transform duration-200 ${
                 showPrevious ? 'rotate-180' : ''

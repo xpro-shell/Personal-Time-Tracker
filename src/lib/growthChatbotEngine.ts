@@ -14,6 +14,7 @@ import {
   getActivityOptions,
 } from './progressAnalytics';
 import { getEntryAssignedDate } from './sessionRollover';
+import { computeCurrentStreak } from './streak';
 
 export interface PeriodGrowthMetric {
   currentMinutes: number;
@@ -183,6 +184,8 @@ export function buildGrowthAnalyticsSnapshot(params: {
   achievementsCount: number;
   profile: UserProfile;
   selectedDate: string;
+  activeDate?: string;
+  currentStreak?: number;
   activeDesk?: ActiveDeskTelemetry;
 }): GrowthAnalyticsSnapshot {
   const {
@@ -192,6 +195,8 @@ export function buildGrowthAnalyticsSnapshot(params: {
     achievementsCount,
     profile,
     selectedDate,
+    activeDate,
+    currentStreak: providedStreak,
     activeDesk,
   } = params;
 
@@ -326,6 +331,11 @@ export function buildGrowthAnalyticsSnapshot(params: {
     };
   });
 
+  const derivedStreak =
+    typeof providedStreak === 'number'
+      ? providedStreak
+      : computeCurrentStreak(entries, activeDate || selectedDate);
+
   return {
     generatedAt: new Date().toISOString(),
     selectedDate,
@@ -333,7 +343,7 @@ export function buildGrowthAnalyticsSnapshot(params: {
       displayName: profile.displayName || 'Focus Pilot',
       level: profile.level || 1,
       totalXp: profile.totalXp || 0,
-      currentStreak: profile.currentStreak || 1,
+      currentStreak: derivedStreak,
     },
     today: {
       date: selectedDate,

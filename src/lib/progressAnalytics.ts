@@ -66,7 +66,7 @@ export interface YesterdayComparison {
   currentMinutes: number;
   previousMinutes: number;
   diffMinutes: number;
-  pctChange: number;
+  pctChange: number | null;
   direction: 'up' | 'down' | 'flat';
   comparisonLabel: string;
 }
@@ -78,7 +78,7 @@ export interface ActivityGrowthCardData {
   targetMinutes: number;
   pct: number;
   diffMinutes: number;
-  pctChange: number;
+  pctChange: number | null;
   direction: 'up' | 'down' | 'flat';
   daysHit: number;
   totalDays: number;
@@ -111,7 +111,7 @@ export interface ActivityMatrixData {
   scopeLabel: string;
   periodComparison: {
     label: string;
-    pctChange: number;
+    pctChange: number | null;
     direction: 'up' | 'down' | 'flat';
   };
 }
@@ -428,23 +428,24 @@ function createEmptyBreakdown() {
 function computeDelta(
   currentMins: number,
   previousMins: number,
-  fallbackTargetMins: number
+  _fallbackTargetMins: number
 ): {
   diffMinutes: number;
-  pctChange: number;
+  pctChange: number | null;
   direction: 'up' | 'down' | 'flat';
 } {
   const diffMinutes = Math.round(currentMins - previousMins);
   if (diffMinutes === 0) {
     return { diffMinutes: 0, pctChange: 0, direction: 'flat' };
   }
-  let pctChange: number;
-  if (previousMins > 0) {
-    pctChange = Math.round((diffMinutes / previousMins) * 100);
-  } else {
-    // Yesterday was 0 -> express realistic growth against daily target (capped to 100%+)
-    pctChange = Math.max(1, Math.round((currentMins / Math.max(30, fallbackTargetMins)) * 100));
+  if (previousMins <= 0) {
+    return {
+      diffMinutes,
+      pctChange: null,
+      direction: diffMinutes > 0 ? 'up' : 'down',
+    };
   }
+  const pctChange = Math.round((diffMinutes / previousMins) * 100);
   return {
     diffMinutes,
     pctChange,

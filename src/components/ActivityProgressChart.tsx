@@ -80,20 +80,20 @@ function formatBucketValue(minutes: number, timeframe: ProgressTimeframe): strin
 
 const GrowthDeltaInline: React.FC<{
   direction: 'up' | 'down' | 'flat';
-  pctChange: number;
+  pctChange: number | null;
   accentHex?: string;
   diffMinutes?: number;
   showMinutes?: boolean;
 }> = ({ direction, pctChange, accentHex, diffMinutes, showMinutes = false }) => {
-  const absPct = Math.abs(pctChange);
   if (direction === 'up') {
+    const pctLabel = pctChange === null ? 'New' : `+${Math.abs(pctChange)}%`;
     return (
       <span
         className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums"
         style={{ color: accentHex || '#34d399' }}
       >
         <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-        <span>+{absPct}%</span>
+        <span>{pctLabel}</span>
         {showMinutes && typeof diffMinutes === 'number' && (
           <span className="text-[11px] opacity-80 ml-0.5">
             ({formatSignedMinutesHm(diffMinutes)})
@@ -103,10 +103,11 @@ const GrowthDeltaInline: React.FC<{
     );
   }
   if (direction === 'down') {
+    const downLabel = pctChange === null ? '—' : `-${Math.abs(pctChange)}%`;
     return (
       <span className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums text-rose-400">
         <ArrowDownRight className="w-3.5 h-3.5 shrink-0" />
-        <span>-{absPct}%</span>
+        <span>{downLabel}</span>
         {showMinutes && typeof diffMinutes === 'number' && (
           <span className="text-[11px] opacity-80 ml-0.5">
             ({formatSignedMinutesHm(diffMinutes)})
@@ -602,7 +603,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                             <span className="text-base font-bold font-mono text-white tabular-nums">
                               {bucket.pctOfTarget}%
                             </span>
-                            {bucket.vsPrevDirection && bucket.vsPrevPct !== null && (
+                            {bucket.vsPrevDirection && (
                               <GrowthDeltaInline
                                 direction={bucket.vsPrevDirection}
                                 pctChange={bucket.vsPrevPct}
@@ -865,7 +866,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                   />
                 </div>
                 <div className="flex items-center gap-2.5 shrink-0 font-mono text-xs tabular-nums">
-                  {bucket.vsPrevDirection && bucket.vsPrevPct !== null && (
+                  {bucket.vsPrevDirection && (
                     <GrowthDeltaInline
                       direction={bucket.vsPrevDirection}
                       pctChange={bucket.vsPrevPct}
@@ -1170,7 +1171,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
               });
               const topCard = sortedByPerf.find((c) => c.currentMinutes > 0) || sortedByPerf[0];
               const cmp = activityMatrix.periodComparison;
-              const absCmp = Math.abs(cmp.pctChange);
+              const absCmp = cmp.pctChange === null ? null : Math.abs(cmp.pctChange);
 
               return (
                 <div className="lg:col-span-4 p-4 sm:p-5 rounded-2xl bg-[#0c0e13] border border-zinc-800/90 flex flex-col justify-between gap-4">
@@ -1203,6 +1204,11 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                             <>
                               Your activity matches{' '}
                               <span className="text-zinc-200 font-medium">{cmp.label}</span>.
+                            </>
+                          ) : absCmp === null ? (
+                            <>
+                              <span className="font-mono font-semibold text-emerald-300">New</span>{' '}
+                              activity recorded compared to {cmp.label}.
                             </>
                           ) : (
                             <>

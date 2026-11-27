@@ -50,6 +50,7 @@ import {
   reconcileStudyDebtForDate,
   shiftYmd,
 } from './lib/sessionRollover';
+import { computeCurrentStreak } from './lib/streak';
 import {
   AchievementItem,
   ActiveSession,
@@ -225,6 +226,10 @@ export default function App() {
   // Offline Collections stored in IndexedDB + LocalStorage
   const [entries, setEntries] = useState<TimeEntry[]>(() =>
     readLocalSync<TimeEntry[]>(STORAGE_KEYS.TIME_ENTRIES, [])
+  );
+  const derivedStreak = useMemo(
+    () => computeCurrentStreak(entries, activeDate),
+    [entries, activeDate]
   );
   const [vaultEntries, setVaultEntries] = useState<VaultEntry[]>(() =>
     readLocalSync<VaultEntry[]>(STORAGE_KEYS.VAULT_ENTRIES, [])
@@ -2161,7 +2166,7 @@ export default function App() {
                 pilotName={profile.displayName || 'Focus Pilot'}
                 level={profile.level || 1}
                 totalXp={profile.totalXp || 0}
-                currentStreak={profile.currentStreak || 1}
+                currentStreak={derivedStreak}
                 onTrimDeskMinutes={handleTrimDeskMinutes}
                 onAdjustDeskStartTime={handleAdjustDeskStartTime}
                 onCheckoutDeskAtCustomTime={handleCheckoutDeskAtCustomTime}
@@ -2189,7 +2194,7 @@ export default function App() {
                   isSessionPaused={!!activeSession?.isPaused}
                   activeStudyDurationSeconds={activeSession?.type === 'study' ? activeSeconds : 0}
                   studyDeficitCarryForwardMinutes={studyDeficitCarryForwardMinutes}
-                  currentStreak={profile.currentStreak || 1}
+                  currentStreak={derivedStreak}
                   level={profile.level || 1}
                   selectedDate={selectedDate}
                   onStartStudy={(topic) => handleStartSession('study', topic)}
@@ -2334,6 +2339,8 @@ export default function App() {
                 vaultEntries={vaultEntries}
                 achievementsCount={achievements.length}
                 profile={profile}
+                activeDate={activeDate}
+                currentStreak={derivedStreak}
                 isCosmicTheme={studioTheme === 'cosmic'}
               />
             </section>
@@ -2356,6 +2363,8 @@ export default function App() {
             vaultEntries={vaultEntries}
             achievementsCount={achievements.length}
             profile={profile}
+            activeDate={activeDate}
+            currentStreak={derivedStreak}
             isCosmicTheme={studioTheme === 'cosmic'}
           />
         )}

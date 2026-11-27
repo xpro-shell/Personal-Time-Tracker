@@ -41,6 +41,8 @@ interface ActivityProgressStudioProps {
   vaultEntries?: VaultEntry[];
   achievementsCount?: number;
   profile?: UserProfile;
+  activeDate?: string;
+  currentStreak?: number;
   isCosmicTheme?: boolean;
 }
 
@@ -66,6 +68,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   vaultEntries = [],
   achievementsCount = 0,
   profile,
+  activeDate,
+  currentStreak,
   isCosmicTheme = false,
 }) => {
   const [internalActivity, setInternalActivity] = useState<ActivityFilterId>('all');
@@ -185,7 +189,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     displayName: 'Focus Pilot',
     totalXp: 0,
     level: 1,
-    currentStreak: 1,
+    currentStreak: currentStreak ?? 0,
     lastActiveDate: selectedDate,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -562,9 +566,11 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               }`}
             >
               {series.yesterdayComparison.direction === 'up'
-                ? `↗ +${series.yesterdayComparison.pctChange}%`
+                ? series.yesterdayComparison.pctChange === null
+                  ? '↗ New'
+                  : `↗ +${series.yesterdayComparison.pctChange}%`
                 : series.yesterdayComparison.direction === 'down'
-                ? `↘ ${series.yesterdayComparison.pctChange}%`
+                ? `↘ ${series.yesterdayComparison.pctChange ?? 0}%`
                 : '0% (Same)'}
             </span>
           </div>
@@ -753,6 +759,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             achievementsCount={achievementsCount}
             profile={fallbackProfile}
             selectedDate={selectedDate}
+            activeDate={activeDate}
+            currentStreak={currentStreak}
             activeDesk={activeDesk}
           />
         </div>
