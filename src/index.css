@@ -638,8 +638,22 @@ html {
   .animate-cosmic-orbit,
   .animate-cosmic-orbit-slow,
   .news-ticker-track,
-  .animate-ticker-countdown {
-    animation: none;
+  .animate-ticker-countdown,
+  .timecore-draw-diamond,
+  .timecore-draw-hourglass,
+  .timecore-orbit-once,
+  .timecore-core-ignite,
+  .timecore-glow-fade,
+  .bankgame-scan-beam,
+  .bankgame-glitch-once,
+  .bankgame-glitch-once::before,
+  .bankgame-glitch-once::after,
+  .bankgame-particle,
+  .bankgame-phrase-enter {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
   }
   .studio-card:hover {
     transform: none;
@@ -706,3 +720,242 @@ html {
     transparent 12px
   );
 }
+
+/* ============================================================
+   BANKgame — Time Core Intro Sequence (Lightweight CSS + SVG)
+   ============================================================ */
+@keyframes timecoreDrawPath {
+  from {
+    stroke-dashoffset: 100;
+    opacity: 0.15;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes timecoreOrbitOnce {
+  0% {
+    transform: rotate(-180deg) scale(0.86);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(180deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes timecoreCoreIgnite {
+  0% {
+    transform: scale(0.25);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes timecoreGlowFade {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.timecore-draw-diamond {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: timecoreDrawPath 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.18s forwards;
+}
+
+.timecore-draw-hourglass {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: timecoreDrawPath 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.36s forwards;
+}
+
+.timecore-orbit-once {
+  animation: timecoreOrbitOnce 1.55s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+}
+
+.timecore-core-ignite {
+  animation: timecoreCoreIgnite 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.55s both;
+}
+
+.timecore-glow-fade {
+  transform-origin: 64px 64px;
+  animation: timecoreGlowFade 1.1s ease-out 0.15s both;
+}
+
+@keyframes bankgameScanSweep {
+  0% {
+    transform: translateY(-10vh);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.7;
+  }
+  82% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateY(110vh);
+    opacity: 0;
+  }
+}
+
+.bankgame-scan-beam {
+  animation: bankgameScanSweep 1.65s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+}
+
+/* Controlled brief glitch reveal (~440ms) that resolves into clean crisp text */
+@keyframes bankgameGlitchCore {
+  0% {
+    opacity: 0;
+    transform: translate3d(-4px, 0, 0) skewX(-6deg);
+    filter: blur(2px);
+  }
+  18% {
+    opacity: 0.95;
+    transform: translate3d(3px, 0, 0) skewX(3deg);
+    filter: blur(0);
+  }
+  34% {
+    opacity: 0.45;
+    transform: translate3d(-2px, 0, 0);
+  }
+  52% {
+    opacity: 1;
+    transform: translate3d(2px, 0, 0) skewX(-1.5deg);
+  }
+  72% {
+    opacity: 0.85;
+    transform: translate3d(-1px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) skewX(0deg);
+    filter: none;
+  }
+}
+
+@keyframes bankgameGlitchSliceCyan {
+  0%, 100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    opacity: 0.75;
+    transform: translate3d(-3px, -1px, 0);
+    clip-path: inset(12% 0 58% 0);
+  }
+  42% {
+    opacity: 0.55;
+    transform: translate3d(3px, 1px, 0);
+    clip-path: inset(48% 0 20% 0);
+  }
+  74% {
+    opacity: 0.3;
+    transform: translate3d(-1px, 0, 0);
+    clip-path: inset(72% 0 8% 0);
+  }
+}
+
+@keyframes bankgameGlitchSliceCrimson {
+  0%, 100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    opacity: 0.6;
+    transform: translate3d(3px, 1px, 0);
+    clip-path: inset(56% 0 14% 0);
+  }
+  48% {
+    opacity: 0.45;
+    transform: translate3d(-3px, -1px, 0);
+    clip-path: inset(18% 0 54% 0);
+  }
+  76% {
+    opacity: 0.2;
+    transform: translate3d(1px, 0, 0);
+    clip-path: inset(34% 0 42% 0);
+  }
+}
+
+.bankgame-glitch-once {
+  position: relative;
+  display: inline-block;
+  animation: bankgameGlitchCore 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.bankgame-glitch-once::before,
+.bankgame-glitch-once::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.bankgame-glitch-once::before {
+  color: #34d399;
+  animation: bankgameGlitchSliceCyan 460ms steps(2, end) forwards;
+}
+
+.bankgame-glitch-once::after {
+  color: #f43f5e;
+  animation: bankgameGlitchSliceCrimson 460ms steps(2, end) forwards;
+}
+
+@keyframes bankgamePhraseEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+    letter-spacing: 0.24em;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    letter-spacing: 0.18em;
+  }
+}
+
+.bankgame-phrase-enter {
+  animation: bankgamePhraseEnter 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes bankgameParticleFloat {
+  0% {
+    transform: translate3d(0, 10px, 0);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.55;
+  }
+  80% {
+    opacity: 0.25;
+  }
+  100% {
+    transform: translate3d(0, -18px, 0);
+    opacity: 0;
+  }
+}
+
+.bankgame-particle {
+  animation: bankgameParticleFloat var(--p-dur, 4.8s) ease-out var(--p-delay, 0s) forwards;
+}
+

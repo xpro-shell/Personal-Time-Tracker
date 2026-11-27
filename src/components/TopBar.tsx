@@ -2,6 +2,7 @@ import { Check, Clock, Edit2, HardDrive, Sparkles } from 'lucide-react';
 import React, { useState } from 'react';
 import { useLocalProfile } from '../context/LocalProfileContext';
 import { PWAInstallButton } from './PWAInstallButton';
+import { TimeCoreLogo } from './TimeCoreLogo';
 import { CURRENT_APP_VERSION } from './WhatsNewModal';
 
 interface TopBarProps {
@@ -44,9 +45,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="cosmic-topbar sticky top-0 z-40 bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-800/80 transition-colors duration-500">
       <div className="flex items-center justify-between gap-3 lg:gap-6 px-4 sm:px-6 py-3">
-        {/* Zone 1: Editorial Luxury Brand Wordmark */}
+        {/* Zone 1: Editorial Luxury Brand Wordmark + Time Core Logo */}
         <div className="flex items-center gap-2.5 shrink-0">
-          <span className="w-2 h-2 bg-emerald-400 rounded-xs" aria-hidden="true" />
+          <TimeCoreLogo size={22} className="shrink-0" />
           <button
             type="button"
             onClick={() => {
@@ -54,7 +55,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onReplayIntro?.();
             }}
             className="font-display text-base sm:text-lg font-semibold tracking-tight text-zinc-100 hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer text-left"
-            title="Personal Time Tracker · Click to replay intro"
+            title="BANKgame · Personal Time Tracker · Click to replay intro"
           >
             Personal Time Tracker
           </button>

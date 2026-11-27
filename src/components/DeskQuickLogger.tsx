@@ -610,24 +610,27 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
             </button>
           )}
 
-          {/* Compact "Fix Session" Modal Trigger */}
+          {/* Compact Icon-Only "Fix Session" Modal Trigger (reveals label on hover) */}
           <button
             type="button"
             onClick={() => {
               playDeskClick();
               openFixModal('start', !isDeskLoggedIn);
             }}
-            className={`relative flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono rounded-lg border transition-colors cursor-pointer shrink-0 ${
+            className={`group relative interactive-press flex items-center justify-center h-7 w-7 hover:w-auto hover:px-2.5 rounded-lg border transition-all duration-200 ease-out cursor-pointer shrink-0 overflow-hidden ${
               showDeskGuardWarning
-                ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
-                : 'bg-zinc-900/80 border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700'
+                ? 'bg-amber-500/15 border-amber-400/60 text-amber-200 hover:bg-amber-500/25'
+                : 'bg-zinc-900/80 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700 hover:bg-zinc-800/90'
             }`}
             title="Fix Desk Session: correct start time, end at past time, remove away time, or set Desk Safeguards"
+            aria-label="Fix Session"
           >
-            <Wrench className="w-3.5 h-3.5" />
-            <span>Fix Session</span>
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span className="max-w-0 opacity-0 group-hover:max-w-[84px] group-hover:opacity-100 group-hover:ml-1.5 text-[11px] font-mono whitespace-nowrap overflow-hidden transition-all duration-200">
+              Fix Session
+            </span>
             {showDeskGuardWarning && (
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+              <span className="absolute top-1 right-1 group-hover:static group-hover:ml-1.5 w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
             )}
           </button>
 

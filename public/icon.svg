@@ -1,17 +1,51 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
-  <rect width="512" height="512" rx="128" fill="#09090b" />
-  <circle cx="256" cy="256" r="210" fill="#141416" stroke="#27272a" stroke-width="12" />
-  <!-- Ticks -->
-  <line x1="256" y1="66" x2="256" y2="96" stroke="#f59e0b" stroke-width="8" stroke-linecap="round" />
-  <line x1="256" y1="416" x2="256" y2="446" stroke="#ef4444" stroke-width="8" stroke-linecap="round" />
-  <line x1="66" y1="256" x2="96" y2="256" stroke="#52525b" stroke-width="6" stroke-linecap="round" />
-  <line x1="416" y1="256" x2="446" y2="256" stroke="#52525b" stroke-width="6" stroke-linecap="round" />
-  <!-- Clock hands -->
-  <!-- Hour hand -->
-  <line x1="256" y1="256" x2="350" y2="180" stroke="#f4f4f5" stroke-width="14" stroke-linecap="round" />
-  <!-- Minute hand -->
-  <line x1="256" y1="256" x2="160" y2="140" stroke="#e4e4e7" stroke-width="10" stroke-linecap="round" />
-  <!-- Center hub -->
-  <circle cx="256" cy="256" r="18" fill="#ffffff" />
-  <circle cx="256" cy="256" r="6" fill="#09090b" />
+  <defs>
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="45%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.45" />
+      <stop offset="55%" stop-color="#10b981" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#09090b" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="emeraldStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="50%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+  </defs>
+
+  <!-- Deep Obsidian Base -->
+  <rect width="512" height="512" rx="120" fill="#07080a" />
+  <rect x="16" y="16" width="480" height="480" rx="106" fill="none" stroke="#18181b" stroke-width="4" />
+
+  <!-- Subtle Core Glow -->
+  <circle cx="256" cy="256" r="196" fill="url(#coreGlow)" />
+
+  <!-- Orbital Ring (Progression) -->
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#34d399" stroke-opacity="0.28" stroke-width="6" stroke-dasharray="28 16 140 16" />
+  <circle cx="256" cy="80" r="10" fill="#34d399" />
+
+  <!-- Achievement Diamond Frame -->
+  <polygon
+    points="256,96 416,256 256,416 96,256"
+    fill="none"
+    stroke="#e4e4e7"
+    stroke-opacity="0.88"
+    stroke-width="10"
+    stroke-linejoin="round"
+  />
+
+  <!-- Hourglass Geometry (Time) -->
+  <path
+    d="M178,156 L334,156 L256,256 L334,356 L178,356 L256,256 Z"
+    fill="#10b981"
+    fill-opacity="0.08"
+    stroke="url(#emeraldStroke)"
+    stroke-width="12"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+  />
+
+  <!-- Glowing Emerald Time Core -->
+  <polygon points="256,216 296,256 256,296 216,256" fill="#09090b" stroke="#6ee7b7" stroke-width="8" />
+  <circle cx="256" cy="256" r="14" fill="#34d399" />
+  <circle cx="256" cy="256" r="6" fill="#ecfdf5" />
 </svg>

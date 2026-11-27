@@ -35,6 +35,13 @@ interface WhatsNewModalProps {
 
 const RELEASE_HIGHLIGHTS = [
   {
+    icon: Sparkles,
+    accent: 'text-emerald-300',
+    title: 'BANKgame — Time Core Startup Experience',
+    detail:
+      'Redesigned the welcome screen with a custom geometric Time Core SVG mark (favicon & navigation), 4-phase initialization & glitch reveal, rotating progression mantras, and instant click/keyboard skip.',
+  },
+  {
     icon: Clock,
     accent: 'text-purple-300',
     title: 'Live Timer for Riyaz & All Habits (No Auto +3h)',
@@ -46,7 +53,7 @@ const RELEASE_HIGHLIGHTS = [
     accent: 'text-amber-300',
     title: 'Desk Guard & Forgot-to-Logout Recovery',
     detail:
-      'Open Desk Guard inside 01 Command Center to trim blank away hours (-30m to -4h or custom), fix your Desk start time, end a forgotten Desk timer at its real past time, and set custom auto-warn hours.',
+      'Open Fix Session inside 01 Command Center to trim blank away hours (-30m to -4h or custom), fix your Desk start time, end a forgotten Desk timer at its real past time, and set custom auto-warn hours.',
   },
   {
     icon: Coffee,
