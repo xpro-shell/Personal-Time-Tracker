@@ -1,14 +1,25 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
 const PORT = Number(process.env.PORT) || 3000;
-const isProd = process.env.NODE_ENV === 'production';
+const serverDir = path.dirname(fileURLToPath(import.meta.url));
+const distDir = path.resolve(serverDir, 'dist');
+const distIndexPath = path.join(distDir, 'index.html');
+const hasDistBuild = fs.existsSync(distIndexPath);
+const isDevLifecycle = process.env.npm_lifecycle_event === 'dev';
+const isProd = process.env.NODE_ENV === 'production' || (!isDevLifecycle && hasDistBuild);
 
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+
+  app.get(['/healthz', '/api/health'], (_req, res) => {
+    res.status(200).json({ ok: true });
+  });
 
   app.get('/api/growth-status', (_req, res) => {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -30,7 +41,7 @@ async function startServer() {
       return;
     }
 
-    const { question, snapshot, history } = req.body as {
+    const { question, snapshot, history } = (req.body || {}) as {
       question?: string;
       snapshot?: Record<string, unknown>;
       history?: Array<{ role: 'user' | 'assistant'; text: string }>;
@@ -132,11 +143,14 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(import.meta.dirname || '.', 'dist');
+  } else if (fs.existsSync(distIndexPath)) {
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.sendFile(distIndexPath);
+    });
+  } else {
+    app.get('*', (_req, res) => {
+      res.status(503).send('Application build artifacts not found. Run npm run build.');
     });
   }
 
