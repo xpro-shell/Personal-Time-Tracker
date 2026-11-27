@@ -3,7 +3,7 @@ import path from 'path';
 import zlib from 'zlib';
 
 function crc32(buf) {
-  let table = [];
+  const table = [];
   for (let n = 0; n < 256; n++) {
     let c = n;
     for (let k = 0; k < 8; k++) {
@@ -13,11 +13,11 @@ function crc32(buf) {
     table[n] = c;
   }
 
-  let crc = 0 ^ (-1);
+  let crc = 0 ^ -1;
   for (let i = 0; i < buf.length; i++) {
     crc = (crc >>> 8) ^ table[(crc ^ buf[i]) & 0xff];
   }
-  return (crc ^ (-1)) >>> 0;
+  return (crc ^ -1) >>> 0;
 }
 
 function makeChunk(type, data) {
@@ -30,109 +30,237 @@ function makeChunk(type, data) {
   return Buffer.concat([len, typeBuf, data, crcBuf]);
 }
 
-function createPng(width, height, isMaskable = false) {
+function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+// Signed distance to segment AB
+function distToSegment(px, py, ax, ay, bx, by) {
+  const pax = px - ax;
+  const pay = py - ay;
+  const bax = bx - ax;
+  const bay = by - ay;
+  const lenSq = bax * bax + bay * bay;
+  const h = lenSq > 0 ? clamp01((pax * bax + pay * bay) / lenSq) : 0;
+  const dx = pax - bax * h;
+  const dy = pay - bay * h;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+// Signed distance to centered axis-aligned rounded box (half-sizes hx, hy, corner radius r)
+function sdRoundedBox(px, py, cx, cy, hx, hy, r) {
+  const qx = Math.abs(px - cx) - hx + r;
+  const qy = Math.abs(py - cy) - hy + r;
+  const outX = Math.max(qx, 0);
+  const outY = Math.max(qy, 0);
+  return Math.sqrt(outX * outX + outY * outY) + Math.min(Math.max(qx, qy), 0) - r;
+}
+
+// Signed distance to centered diamond (|x| + |y| <= radius)
+function sdDiamond(px, py, cx, cy, radius) {
+  const dx = Math.abs(px - cx);
+  const dy = Math.abs(py - cy);
+  return (dx + dy - radius) * Math.SQRT1_2;
+}
+
+// Point-in-triangle check for hourglass interior fill
+function pointInTriangle(px, py, ax, ay, bx, by, cx, cy) {
+  const d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+  const d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+  const d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+  const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(hasNeg && hasPos);
+}
+
+function blendOver(bgR, bgG, bgB, bgA, fgR, fgG, fgB, alpha) {
+  const a = clamp01(alpha);
+  const inv = 1 - a;
+  return [
+    bgR * inv + fgR * a,
+    bgG * inv + fgG * a,
+    bgB * inv + fgB * a,
+    bgA + (1 - bgA) * a,
+  ];
+}
+
+/**
+ * Renders the BANKgame "Time Core" vector emblem at arbitrary PNG size
+ * matching public/icon.svg and src/components/TimeCoreLogo.tsx.
+ */
+function createTimeCorePng(width, height, options = {}) {
+  const { isMaskable = false, opaqueBackground = false } = options;
   const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-  // IHDR
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; // 8-bit depth
   ihdr[9] = 6; // RGBA color type
-  ihdr[10] = 0; // compression
-  ihdr[11] = 0; // filter
-  ihdr[12] = 0; // interlace
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
   const ihdrChunk = makeChunk('IHDR', ihdr);
 
-  // Raw image data with filter byte (0) per row
   const rowSize = 1 + width * 4;
   const rawData = Buffer.alloc(rowSize * height);
 
-  const cx = width / 2;
-  const cy = height / 2;
-  const outerR = isMaskable ? width * 0.48 : width * 0.44;
-  const innerR = isMaskable ? width * 0.38 : width * 0.36;
+  // Normalized 512x512 coordinate space; maskable icons keep artwork inside safe zone (~76%)
+  const artworkScale = isMaskable ? 0.78 : 1.0;
 
   for (let y = 0; y < height; y++) {
     const rowOffset = y * rowSize;
-    rawData[rowOffset] = 0; // filter None
+    rawData[rowOffset] = 0;
 
     for (let x = 0; x < width; x++) {
       const pxOffset = rowOffset + 1 + x * 4;
-      const dx = x - cx;
-      const dy = y - cy;
-      const dist = Math.sqrt(dx * dx + dy * dy);
 
-      // Background color: #09090b (Dark canvas)
-      let r = 9;
-      let g = 9;
-      let b = 11;
-      let a = 255;
+      // Pixel in 0..512 canvas space
+      const u = ((x + 0.5) / width) * 512;
+      const v = ((y + 0.5) / height) * 512;
+      const aa = 512 / width;
 
-      if (!isMaskable && dist > outerR + 2) {
-        // Outside circle transparent for standard icon
-        a = 0;
-      } else if (dist <= outerR && dist > innerR) {
-        // Outer dark ring (#18181b / #27272a)
-        r = 39;
-        g = 39;
-        b = 42;
-      } else if (dist <= innerR) {
-        // Inner clock face (#141416)
-        r = 20;
-        g = 20;
-        b = 22;
+      // Base container shape (#07080a rounded square or full-bleed maskable)
+      let r = 7;
+      let g = 8;
+      let b = 10;
+      let a = 1;
 
-        // Clock hands (Minimalist white stopwatch hands)
-        // Hour hand pointing to 2 o'clock (~60 deg)
-        // Minute hand pointing to 10 o'clock (~300 deg)
-        const angle = Math.atan2(dy, dx); // -pi to pi
+      if (!isMaskable && !opaqueBackground) {
+        const boxSd = sdRoundedBox(u, v, 256, 256, 250, 250, 114);
+        const mask = 1 - smoothstep(-aa, aa, boxSd);
+        a = mask;
 
-        // Center hub
-        if (dist <= width * 0.04) {
-          r = 255;
-          g = 255;
-          b = 255;
+        // Subtle outer border (#18181b) inside rounded square
+        const borderSd = Math.abs(sdRoundedBox(u, v, 256, 256, 236, 236, 102)) - 2.2;
+        const borderAlpha = (1 - smoothstep(-aa, aa, borderSd)) * 0.9 * mask;
+        [r, g, b, a] = blendOver(r, g, b, a, 28, 30, 36, borderAlpha);
+      }
+
+      if (a > 0.002) {
+        // Map u, v into scaled Time Core artwork coordinates around center (256, 256)
+        const ax = (u - 256) / artworkScale + 256;
+        const ay = (v - 256) / artworkScale + 256;
+        const artAa = aa / artworkScale;
+
+        const dx = ax - 256;
+        const dy = ay - 256;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        // 1. Ambient Core Radial Glow (#34d399 -> #10b981 -> transparent)
+        if (dist < 210) {
+          const t = clamp01(dist / 210);
+          const glowAlpha =
+            t < 0.55
+              ? (0.42 * (1 - t / 0.55) + 0.1 * (t / 0.55)) * a
+              : 0.1 * (1 - (t - 0.55) / 0.45) * a;
+          [r, g, b] = blendOver(r, g, b, 1, 52, 211, 153, glowAlpha);
         }
-        // Clock tick at top (12 o'clock)
-        else if (Math.abs(dx) <= width * 0.015 && dy < 0 && dist >= innerR * 0.75 && dist <= innerR * 0.92) {
-          // Amber tick accent (#f59e0b)
-          r = 245;
-          g = 158;
-          b = 11;
+
+        // 2. Inner faint orbital track (r = 154)
+        const innerRingDist = Math.abs(dist - 154) - 1.5;
+        if (innerRingDist < artAa * 2) {
+          const ringAlpha = (1 - smoothstep(-artAa, artAa, innerRingDist)) * 0.12 * a;
+          [r, g, b] = blendOver(r, g, b, 1, 228, 228, 231, ringAlpha);
         }
-        // Minute Hand pointing to 10:10 (angle ~ -2.4 rad)
-        else if (
-          dist <= innerR * 0.7 &&
-          Math.abs(dx * Math.sin(-2.3) - dy * Math.cos(-2.3)) < width * 0.02 &&
-          dx * Math.cos(-2.3) + dy * Math.sin(-2.3) > 0
-        ) {
-          r = 250;
-          g = 250;
-          b = 250;
+
+        // 3. Outer dashed emerald orbital progression ring (r = 180)
+        const outerRingDist = Math.abs(dist - 180) - 3.0;
+        if (outerRingDist < artAa * 2) {
+          const angle = ((Math.atan2(dy, dx) + Math.PI / 2) + Math.PI * 2) % (Math.PI * 2);
+          // Smooth gap near the top node + clean dashed arc segments
+          const deg = (angle * 180) / Math.PI;
+          const inGap =
+            (deg > 346 || deg < 14) ||
+            (deg > 72 && deg < 88) ||
+            (deg > 170 && deg < 190) ||
+            (deg > 272 && deg < 288);
+          if (!inGap) {
+            const orbitAlpha = (1 - smoothstep(-artAa, artAa, outerRingDist)) * 0.36 * a;
+            [r, g, b] = blendOver(r, g, b, 1, 52, 211, 153, orbitAlpha);
+          }
         }
-        // Hour Hand pointing to 14:00 (angle ~ -0.6 rad)
-        else if (
-          dist <= innerR * 0.5 &&
-          Math.abs(dx * Math.sin(-0.6) - dy * Math.cos(-0.6)) < width * 0.025 &&
-          dx * Math.cos(-0.6) + dy * Math.sin(-0.6) > 0
-        ) {
-          r = 240;
-          g = 240;
-          b = 245;
+
+        // Orbital Progression Node dot at top (256, 76)
+        const nodeDist = Math.sqrt((ax - 256) * (ax - 256) + (ay - 76) * (ay - 76)) - 10;
+        if (nodeDist < artAa * 2) {
+          const nodeAlpha = (1 - smoothstep(-artAa, artAa, nodeDist)) * a;
+          [r, g, b] = blendOver(r, g, b, 1, 110, 231, 183, nodeAlpha);
         }
-        // Crimson Red accent dot (#ef4444) at 6 o'clock (representing desk focus quota / lost time alert)
-        else if (Math.abs(dx) <= width * 0.02 && Math.abs(dy - innerR * 0.7) <= width * 0.02) {
-          r = 239;
-          g = 68;
-          b = 68;
+
+        // 4. Achievement Diamond Frame (points: 256,96 -> 416,256 -> 256,416 -> 96,256)
+        const diamondSd = Math.abs(sdDiamond(ax, ay, 256, 256, 160)) - 4.5;
+        if (diamondSd < artAa * 2) {
+          const diaAlpha = (1 - smoothstep(-artAa, artAa, diamondSd)) * 0.9 * a;
+          [r, g, b] = blendOver(r, g, b, 1, 228, 228, 231, diaAlpha);
+        }
+
+        // Subtle vertical axis ticks matching TimeCoreLogo
+        const topTick = distToSegment(ax, ay, 256, 94, 256, 130) - 2.4;
+        const botTick = distToSegment(ax, ay, 256, 382, 256, 418) - 2.4;
+        const tickDist = Math.min(topTick, botTick);
+        if (tickDist < artAa * 2) {
+          const tickAlpha = (1 - smoothstep(-artAa, artAa, tickDist)) * 0.55 * a;
+          [r, g, b] = blendOver(r, g, b, 1, 52, 211, 153, tickAlpha);
+        }
+
+        // 5. Precision Hourglass Geometry:
+        //    (176,154) -> (336,154) -> (256,256) -> (336,358) -> (176,358) -> (256,256)
+        const insideTopTri = pointInTriangle(ax, ay, 176, 154, 336, 154, 256, 256);
+        const insideBotTri = pointInTriangle(ax, ay, 176, 358, 336, 358, 256, 256);
+        if (insideTopTri || insideBotTri) {
+          [r, g, b] = blendOver(r, g, b, 1, 16, 185, 129, 0.1 * a);
+        }
+
+        const hgDist = Math.min(
+          distToSegment(ax, ay, 176, 154, 336, 154),
+          distToSegment(ax, ay, 336, 154, 176, 358),
+          distToSegment(ax, ay, 176, 358, 336, 358),
+          distToSegment(ax, ay, 336, 358, 176, 154)
+        ) - 5.6;
+        if (hgDist < artAa * 2) {
+          const gradT = clamp01(((ax - 176) + (ay - 154)) / (160 + 204));
+          const hgR = 167 * (1 - gradT) + 5 * gradT;
+          const hgG = 243 * (1 - gradT) + 150 * gradT;
+          const hgB = 208 * (1 - gradT) + 105 * gradT;
+          const hgAlpha = (1 - smoothstep(-artAa, artAa, hgDist)) * a;
+          [r, g, b] = blendOver(r, g, b, 1, hgR, hgG, hgB, hgAlpha);
+        }
+
+        // 6. Center Diamond Chamber (#07090b fill, #6ee7b7 stroke)
+        const coreDiamondSd = sdDiamond(ax, ay, 256, 256, 44);
+        if (coreDiamondSd < artAa * 2) {
+          const chamberFillAlpha = (1 - smoothstep(-artAa, artAa, coreDiamondSd)) * a;
+          [r, g, b] = blendOver(r, g, b, 1, 7, 9, 11, chamberFillAlpha);
+        }
+        const coreDiamondStrokeSd = Math.abs(coreDiamondSd) - 3.8;
+        if (coreDiamondStrokeSd < artAa * 2) {
+          const chamberStrokeAlpha = (1 - smoothstep(-artAa, artAa, coreDiamondStrokeSd)) * a;
+          [r, g, b] = blendOver(r, g, b, 1, 110, 231, 183, chamberStrokeAlpha);
+        }
+
+        // 7. Luminous Emerald Core & Bright Specular Center
+        const coreOrbSd = dist - 15;
+        if (coreOrbSd < artAa * 2) {
+          const orbAlpha = (1 - smoothstep(-artAa, artAa, coreOrbSd)) * a;
+          [r, g, b] = blendOver(r, g, b, 1, 52, 211, 153, orbAlpha);
+        }
+        const coreSpecSd = dist - 6.5;
+        if (coreSpecSd < artAa * 2) {
+          const specAlpha = (1 - smoothstep(-artAa, artAa, coreSpecSd)) * a;
+          [r, g, b] = blendOver(r, g, b, 1, 236, 253, 245, specAlpha);
         }
       }
 
-      rawData[pxOffset] = r;
-      rawData[pxOffset + 1] = g;
-      rawData[pxOffset + 2] = b;
-      rawData[pxOffset + 3] = a;
+      rawData[pxOffset] = Math.round(clamp01(r / 255) * 255);
+      rawData[pxOffset + 1] = Math.round(clamp01(g / 255) * 255);
+      rawData[pxOffset + 2] = Math.round(clamp01(b / 255) * 255);
+      rawData[pxOffset + 3] = Math.round(clamp01(a) * 255);
     }
   }
 
@@ -148,10 +276,15 @@ if (!fs.existsSync(publicDir)) {
   fs.mkdirSync(publicDir, { recursive: true });
 }
 
-// Generate PNG icons
-fs.writeFileSync(path.join(publicDir, 'pwa-192x192.png'), createPng(192, 192, false));
-fs.writeFileSync(path.join(publicDir, 'pwa-512x512.png'), createPng(512, 512, false));
-fs.writeFileSync(path.join(publicDir, 'pwa-maskable-512x512.png'), createPng(512, 512, true));
-fs.writeFileSync(path.join(publicDir, 'apple-touch-icon.png'), createPng(180, 180, false));
+fs.writeFileSync(path.join(publicDir, 'pwa-192x192.png'), createTimeCorePng(192, 192));
+fs.writeFileSync(path.join(publicDir, 'pwa-512x512.png'), createTimeCorePng(512, 512));
+fs.writeFileSync(
+  path.join(publicDir, 'pwa-maskable-512x512.png'),
+  createTimeCorePng(512, 512, { isMaskable: true, opaqueBackground: true })
+);
+fs.writeFileSync(
+  path.join(publicDir, 'apple-touch-icon.png'),
+  createTimeCorePng(180, 180, { opaqueBackground: true })
+);
 
-console.log('PWA PNG icons generated successfully in public/');
+console.log('Time Core PWA PNG icons generated successfully in public/');
