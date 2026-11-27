@@ -74,7 +74,23 @@ The repository allows the `esbuild` install script because Vite needs it to inst
 **🔒 Your Data Is Safe**
 - Updating with `git pull` never touches your logs, carried-forward balances, Vault hours, custom habits or XP.
 
+### v2.6.2 "Streaks, Weekend Catch-Up & Honest Growth" (27 Nov 2026)
 
+**🔥 Streak**
+- Your streak now counts real days. Every day you study at least 30 minutes adds to it, and weekends with no study don't break it.
+- It is calculated from your saved history, so your number may change after you update.
+
+**📅 Study Debt**
+- Studying on Saturday or Sunday now pays back study debt carried from the week. Weekends never add new debt.
+
+**📊 Honest Growth**
+- If an activity had 0 minutes in the previous period, Progress now shows "New" instead of a made-up percentage.
+
+**🛠 Fixes**
+- Study Quota and Break Bank now use your local date after midnight. Before, they could show yesterday's date.
+
+**🔒 Your Data Is Safe**
+- Updating never changes your logs, Vault hours, carried-forward balances, habits or XP.
 
 ## Optional configuration
 
