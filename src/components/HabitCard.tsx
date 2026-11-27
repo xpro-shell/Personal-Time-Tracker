@@ -10,24 +10,38 @@ import {
   Heart,
   Moon,
   Music,
+  Pause,
+  Play,
   RotateCcw,
   Sliders,
   Sparkles,
+  Square,
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
-import { CustomHabit, TimeEntry } from '../types/tracker';
 import { isEntryOnLocalDate } from '../lib/sessionRollover';
+import { CustomHabit, TimeEntry } from '../types/tracker';
 
 interface HabitCardProps {
   habit: CustomHabit;
   todayEntries: TimeEntry[];
-  onToggleHabit: (habit: CustomHabit, options?: {
-    startTimeIso?: string;
-    endTimeIso?: string;
-    durationMinutes?: number;
-    replaceExisting?: boolean;
-  }) => void;
+  isHabitActive?: boolean;
+  isSessionPaused?: boolean;
+  activeHabitDurationSeconds?: number;
+  onStartHabitTimer: (habit: CustomHabit) => void;
+  onPauseSession?: () => void;
+  onResumeSession?: () => void;
+  onStopSession?: () => void;
+  onLogCustomHabit: (
+    habit: CustomHabit,
+    options: {
+      startTimeIso?: string;
+      endTimeIso?: string;
+      durationMinutes?: number;
+      replaceExisting?: boolean;
+    }
+  ) => void;
+  onUndoEntry?: (entryId: string) => void;
   onEditHabit: (habit: CustomHabit) => void;
   onOpenProgress?: (habit: CustomHabit) => void;
   selectedDate: string;
@@ -56,39 +70,50 @@ function calculateDiffMinutes(startTimeStr: string, endTimeStr: string): number 
   return diff;
 }
 
+function formatTimer(totalSecs: number): string {
+  const h = Math.floor(totalSecs / 3600);
+  const m = Math.floor((totalSecs % 3600) / 60);
+  const s = totalSecs % 60;
+  return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+}
+
 export const HabitCard: React.FC<HabitCardProps> = ({
   habit,
   todayEntries,
-  onToggleHabit,
+  isHabitActive = false,
+  isSessionPaused = false,
+  activeHabitDurationSeconds = 0,
+  onStartHabitTimer,
+  onPauseSession,
+  onResumeSession,
+  onStopSession,
+  onLogCustomHabit,
+  onUndoEntry,
   onEditHabit,
   onOpenProgress,
   selectedDate,
 }) => {
-  // Find logged entry for today matching this habit
-  const loggedEntry = todayEntries.find(
+  // Find logged entries for today matching this habit
+  const matchingEntries = todayEntries.filter(
     (e) =>
       (e.habitId === habit.id ||
         e.type === habit.entryType ||
         e.topic?.toLowerCase().includes(habit.shortcode.toLowerCase())) &&
       isEntryOnLocalDate(e, selectedDate)
   );
-
+  const loggedEntry = matchingEntries.length > 0 ? matchingEntries[matchingEntries.length - 1] : undefined;
   const isTicked = !!loggedEntry;
-  const completedMinutes = todayEntries
-    .filter(
-      (e) =>
-        (e.habitId === habit.id ||
-          e.type === habit.entryType ||
-          e.topic?.toLowerCase().includes(habit.shortcode.toLowerCase())) &&
-        isEntryOnLocalDate(e, selectedDate)
-    )
-    .reduce((sum, e) => sum + (e.durationMinutes || 0), 0);
+
+  const loggedMinutes = matchingEntries.reduce((sum, e) => sum + (e.durationMinutes || 0), 0);
+  const liveMinutes = isHabitActive ? Math.floor(activeHabitDurationSeconds / 60) : 0;
+  const completedMinutes = loggedMinutes + liveMinutes;
 
   const safeDefaultHours = habit.defaultDurationHours || 1;
   const safeDailyTargetMinutes = Math.max(
     15,
     habit.dailyTargetMinutes || Math.round(safeDefaultHours * 60) || 60
   );
+  const targetHoursLabel = Math.round((safeDailyTargetMinutes / 60) * 10) / 10;
 
   // Custom Time Window state
   const [showCustomTime, setShowCustomTime] = useState(false);
@@ -116,21 +141,6 @@ export const HabitCard: React.FC<HabitCardProps> = ({
     setDurationHours(Math.round((diff / 60) * 10) / 10);
   };
 
-  const handleQuickTick = () => {
-    if (!isTicked) {
-      playEarnedChime();
-      confetti({
-        particleCount: 38,
-        spread: 55,
-        origin: { y: 0.72 },
-        colors: ['#a855f7', '#34d399', '#fbbf24', '#60a5fa', '#ffffff'],
-      });
-    } else {
-      playDeskClick();
-    }
-    onToggleHabit(habit);
-  };
-
   const handleConfirmCustom = () => {
     playEarnedChime();
     confetti({
@@ -153,7 +163,7 @@ export const HabitCard: React.FC<HabitCardProps> = ({
 
     const totalDurationMins = Math.round(durationHours * 60);
 
-    onToggleHabit(habit, {
+    onLogCustomHabit(habit, {
       startTimeIso: startObj.toISOString(),
       endTimeIso: endObj.toISOString(),
       durationMinutes: totalDurationMins,
@@ -175,72 +185,93 @@ export const HabitCard: React.FC<HabitCardProps> = ({
   }> = {
     purple: {
       cardBg: 'bg-gradient-to-br from-[#1b1128] via-[#121216] to-[#15101e]',
-      border: isTicked ? 'border-purple-400/70 shadow-[0_0_30px_-8px_rgba(168,85,247,0.45)]' : 'border-purple-500/25 hover:border-purple-400/55',
+      border:
+        isHabitActive || isTicked
+          ? 'border-purple-400/70 shadow-[0_0_30px_-8px_rgba(168,85,247,0.45)]'
+          : 'border-purple-500/25 hover:border-purple-400/55',
       iconBox: 'bg-purple-500/15 border-purple-500/35',
       accentText: 'text-purple-400',
       glowHex: '#a855f7',
       btnActive: 'bg-purple-500/20 border-purple-400/75 text-purple-100',
-      btnDefault: 'bg-purple-500/10 border-purple-500/30 text-purple-100 hover:border-purple-400 hover:bg-purple-500/20',
+      btnDefault: 'bg-purple-500/15 border-purple-500/35 text-purple-100 hover:border-purple-400 hover:bg-purple-500/25',
       progressFill: 'bg-gradient-to-r from-purple-500 via-fuchsia-400 to-purple-300',
     },
     bronze: {
       cardBg: 'bg-gradient-to-br from-[#21150f] via-[#121215] to-[#17120e]',
-      border: isTicked ? 'border-orange-400/70 shadow-[0_0_30px_-8px_rgba(251,146,60,0.45)]' : 'border-orange-500/25 hover:border-orange-400/55',
+      border:
+        isHabitActive || isTicked
+          ? 'border-orange-400/70 shadow-[0_0_30px_-8px_rgba(251,146,60,0.45)]'
+          : 'border-orange-500/25 hover:border-orange-400/55',
       iconBox: 'bg-orange-500/15 border-orange-500/35',
       accentText: 'text-orange-400',
       glowHex: '#fb923c',
       btnActive: 'bg-orange-500/20 border-orange-400/75 text-orange-100',
-      btnDefault: 'bg-orange-500/10 border-orange-500/30 text-orange-100 hover:border-orange-400 hover:bg-orange-500/20',
+      btnDefault: 'bg-orange-500/15 border-orange-500/35 text-orange-100 hover:border-orange-400 hover:bg-orange-500/25',
       progressFill: 'bg-gradient-to-r from-orange-500 via-amber-400 to-orange-300',
     },
     amber: {
       cardBg: 'bg-gradient-to-br from-[#1f170c] via-[#121215] to-[#17130d]',
-      border: isTicked ? 'border-amber-400/70 shadow-[0_0_30px_-8px_rgba(245,158,11,0.45)]' : 'border-amber-500/25 hover:border-amber-400/55',
+      border:
+        isHabitActive || isTicked
+          ? 'border-amber-400/70 shadow-[0_0_30px_-8px_rgba(245,158,11,0.45)]'
+          : 'border-amber-500/25 hover:border-amber-400/55',
       iconBox: 'bg-amber-500/15 border-amber-500/35',
       accentText: 'text-amber-400',
       glowHex: '#f59e0b',
       btnActive: 'bg-amber-500/20 border-amber-400/75 text-amber-100',
-      btnDefault: 'bg-amber-500/10 border-amber-500/30 text-amber-100 hover:border-amber-400 hover:bg-amber-500/20',
+      btnDefault: 'bg-amber-500/15 border-amber-500/35 text-amber-100 hover:border-amber-400 hover:bg-amber-500/25',
       progressFill: 'bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300',
     },
     emerald: {
       cardBg: 'bg-gradient-to-br from-[#0e211a] via-[#121215] to-[#0f1714]',
-      border: isTicked ? 'border-emerald-400/75 shadow-[0_0_30px_-8px_rgba(16,185,129,0.45)]' : 'border-emerald-500/25 hover:border-emerald-400/55',
+      border:
+        isHabitActive || isTicked
+          ? 'border-emerald-400/75 shadow-[0_0_30px_-8px_rgba(16,185,129,0.45)]'
+          : 'border-emerald-500/25 hover:border-emerald-400/55',
       iconBox: 'bg-emerald-500/15 border-emerald-500/35',
       accentText: 'text-emerald-400',
       glowHex: '#10b981',
       btnActive: 'bg-emerald-500/20 border-emerald-400/75 text-emerald-100',
-      btnDefault: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-100 hover:border-emerald-400 hover:bg-emerald-500/20',
+      btnDefault: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-100 hover:border-emerald-400 hover:bg-emerald-500/25',
       progressFill: 'bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300',
     },
     blue: {
       cardBg: 'bg-gradient-to-br from-[#0f192b] via-[#121216] to-[#101520]',
-      border: isTicked ? 'border-sky-400/70 shadow-[0_0_30px_-8px_rgba(56,189,248,0.45)]' : 'border-sky-500/25 hover:border-sky-400/55',
+      border:
+        isHabitActive || isTicked
+          ? 'border-sky-400/70 shadow-[0_0_30px_-8px_rgba(56,189,248,0.45)]'
+          : 'border-sky-500/25 hover:border-sky-400/55',
       iconBox: 'bg-sky-500/15 border-sky-500/35',
       accentText: 'text-sky-400',
       glowHex: '#38bdf8',
       btnActive: 'bg-sky-500/20 border-sky-400/75 text-sky-100',
-      btnDefault: 'bg-sky-500/10 border-sky-500/30 text-sky-100 hover:border-sky-400 hover:bg-sky-500/20',
+      btnDefault: 'bg-sky-500/15 border-sky-500/35 text-sky-100 hover:border-sky-400 hover:bg-sky-500/25',
       progressFill: 'bg-gradient-to-r from-blue-500 via-sky-400 to-cyan-300',
     },
     rose: {
       cardBg: 'bg-gradient-to-br from-[#231018] via-[#121215] to-[#1a1015]',
-      border: isTicked ? 'border-rose-400/70 shadow-[0_0_30px_-8px_rgba(244,63,94,0.45)]' : 'border-rose-500/25 hover:border-rose-400/55',
+      border:
+        isHabitActive || isTicked
+          ? 'border-rose-400/70 shadow-[0_0_30px_-8px_rgba(244,63,94,0.45)]'
+          : 'border-rose-500/25 hover:border-rose-400/55',
       iconBox: 'bg-rose-500/15 border-rose-500/35',
       accentText: 'text-rose-400',
       glowHex: '#f43f5e',
       btnActive: 'bg-rose-500/20 border-rose-400/75 text-rose-100',
-      btnDefault: 'bg-rose-500/10 border-rose-500/30 text-rose-100 hover:border-rose-400 hover:bg-rose-500/20',
+      btnDefault: 'bg-rose-500/15 border-rose-500/35 text-rose-100 hover:border-rose-400 hover:bg-rose-500/25',
       progressFill: 'bg-gradient-to-r from-rose-500 via-pink-400 to-rose-300',
     },
     indigo: {
       cardBg: 'bg-gradient-to-br from-[#12152c] via-[#121216] to-[#141222]',
-      border: isTicked ? 'border-indigo-400/70 shadow-[0_0_30px_-8px_rgba(99,102,241,0.45)]' : 'border-indigo-500/25 hover:border-indigo-400/55',
+      border:
+        isHabitActive || isTicked
+          ? 'border-indigo-400/70 shadow-[0_0_30px_-8px_rgba(99,102,241,0.45)]'
+          : 'border-indigo-500/25 hover:border-indigo-400/55',
       iconBox: 'bg-indigo-500/15 border-indigo-500/35',
       accentText: 'text-indigo-400',
       glowHex: '#6366f1',
       btnActive: 'bg-indigo-500/20 border-indigo-400/75 text-indigo-100',
-      btnDefault: 'bg-indigo-500/10 border-indigo-500/30 text-indigo-100 hover:border-indigo-400 hover:bg-indigo-500/20',
+      btnDefault: 'bg-indigo-500/15 border-indigo-500/35 text-indigo-100 hover:border-indigo-400 hover:bg-indigo-500/25',
       progressFill: 'bg-gradient-to-r from-indigo-500 via-violet-400 to-indigo-300',
     },
   };
@@ -274,9 +305,9 @@ export const HabitCard: React.FC<HabitCardProps> = ({
       />
 
       {/* Top Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-zinc-800/70 relative">
-        <div className="flex items-center gap-2.5">
-          <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shadow-sm ${colorStyles.iconBox}`}>
+      <div className="flex items-center justify-between pb-3 border-b border-zinc-800/70 relative gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shadow-sm shrink-0 ${colorStyles.iconBox}`}>
             {habit.iconType === 'music' && <Music className={`w-4 h-4 ${colorStyles.accentText}`} />}
             {habit.iconType === 'dumbbell' && <Dumbbell className={`w-4 h-4 ${colorStyles.accentText}`} />}
             {habit.iconType === 'book' && <Book className={`w-4 h-4 ${colorStyles.accentText}`} />}
@@ -286,17 +317,17 @@ export const HabitCard: React.FC<HabitCardProps> = ({
             {habit.iconType === 'heart' && <Heart className={`w-4 h-4 ${colorStyles.accentText}`} />}
             {habit.iconType === 'moon' && <Moon className={`w-4 h-4 ${colorStyles.accentText}`} />}
           </div>
-          <div>
-            <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
-              <span>{habit.name}</span>
+          <div className="min-w-0">
+            <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white truncate">
+              {habit.name}
             </h3>
-            <span className="label-scandi text-zinc-400 block mt-0.5">
-              Shortcode · <code className={`font-mono normal-case tracking-normal font-semibold ${colorStyles.accentText}`}>{habit.shortcode}</code>
+            <span className="label-scandi text-zinc-400 block mt-0.5 truncate">
+              Daily Target · <span className={colorStyles.accentText}>{targetHoursLabel}h</span>
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           {onOpenProgress && (
             <button
               type="button"
@@ -312,6 +343,7 @@ export const HabitCard: React.FC<HabitCardProps> = ({
             </button>
           )}
           <button
+            type="button"
             onClick={() => onEditHabit(habit)}
             className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800/80 rounded-lg transition-colors cursor-pointer"
             title="Edit Habit Configuration"
@@ -321,9 +353,28 @@ export const HabitCard: React.FC<HabitCardProps> = ({
         </div>
       </div>
 
+      {/* Live Timer Readout when active */}
+      {isHabitActive && (
+        <div className="mt-3 p-3 rounded-xl bg-zinc-950/85 border border-zinc-800/90 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isSessionPaused ? 'bg-amber-400' : 'bg-purple-400 animate-pulse'
+              }`}
+            />
+            <span className={`label-scandi ${isSessionPaused ? 'text-amber-300' : colorStyles.accentText}`}>
+              {isSessionPaused ? 'Timer Paused' : 'Live Timer Active'}
+            </span>
+          </div>
+          <span className="text-lg font-mono font-bold text-white tabular-nums">
+            {formatTimer(activeHabitDurationSeconds)}
+          </span>
+        </div>
+      )}
+
       {/* Quota Progress Bar */}
-      <div className="my-4 relative">
-        <div className="flex items-center justify-between text-xs font-mono mb-1.5">
+      <div className="my-4 relative space-y-2">
+        <div className="flex items-center justify-between text-xs font-mono">
           <span className="label-scandi text-zinc-400">Daily Quota</span>
           <span className="text-zinc-100 tabular-nums font-semibold">
             {formatHm(completedMinutes)} / {formatHm(safeDailyTargetMinutes)} ({progressPercent}%)
@@ -335,37 +386,93 @@ export const HabitCard: React.FC<HabitCardProps> = ({
             style={{ width: `${progressPercent}%` }}
           />
         </div>
+
+        {/* Latest logged entry status + optional undo */}
+        {isTicked && loggedEntry && (
+          <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] font-mono text-zinc-400">
+            <span className="flex items-center gap-1.5 text-zinc-300 truncate">
+              <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${colorStyles.accentText}`} />
+              <span className="truncate">
+                Logged ({existingTimeWindow || `${Math.round(((loggedEntry.durationMinutes || 0) / 60) * 10) / 10}h`})
+              </span>
+            </span>
+            {onUndoEntry && (
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  onUndoEntry(loggedEntry.id);
+                }}
+                className="flex items-center gap-1 text-zinc-400 hover:text-red-400 transition-colors cursor-pointer shrink-0"
+                title="Undo latest logged entry"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Undo</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Main Action Bar */}
+      {/* Main Action Bar: Live Timer Controls + Clock Manual Log */}
       <div className="flex items-center gap-2 relative">
-        <button
-          type="button"
-          onClick={handleQuickTick}
-          className={`interactive-press flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-medium rounded-xl border transition-all cursor-pointer group ${
-            isTicked
-              ? `${colorStyles.btnActive} hover:bg-red-950/70 hover:border-red-500 hover:text-red-200`
-              : `${colorStyles.btnDefault}`
-          }`}
-          title={
-            isTicked
-              ? `Logged today (${existingTimeWindow}). Tap to Undo.`
-              : `Tap to track: automatically tracks +${habit.defaultDurationHours}h from current time`
-          }
-        >
-          {isTicked ? (
-            <>
-              <CheckCircle2 className={`w-4 h-4 ${colorStyles.accentText} group-hover:hidden`} />
-              <RotateCcw className="w-4 h-4 text-red-400 hidden group-hover:inline" />
-              <span className="group-hover:hidden">Logged ({existingTimeWindow || `${habit.defaultDurationHours}h`})</span>
-              <span className="hidden group-hover:inline">Undo / Remove Entry</span>
-            </>
-          ) : (
-            <>
-              <span className="font-semibold">Track (Auto +{habit.defaultDurationHours}h)</span>
-            </>
-          )}
-        </button>
+        {isHabitActive ? (
+          <div className="flex-1 flex items-center gap-2">
+            {onPauseSession && onResumeSession && (
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  if (isSessionPaused) onResumeSession();
+                  else onPauseSession();
+                }}
+                className={`interactive-press flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+                  isSessionPaused
+                    ? 'bg-emerald-400 text-zinc-950 border-emerald-300'
+                    : 'bg-amber-500/20 text-amber-100 border-amber-400/55 hover:bg-amber-500/30'
+                }`}
+              >
+                {isSessionPaused ? (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Resume</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-3.5 h-3.5" />
+                    <span>Pause</span>
+                  </>
+                )}
+              </button>
+            )}
+            {onStopSession && (
+              <button
+                type="button"
+                onClick={() => {
+                  playEarnedChime();
+                  onStopSession();
+                }}
+                className="interactive-press flex-1 flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-bold text-white bg-gradient-to-r from-red-600 to-rose-600 hover:brightness-110 rounded-xl transition-all shadow-[0_0_16px_-4px_rgba(220,38,38,0.55)] cursor-pointer"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>Stop &amp; Save</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              playDeskClick();
+              onStartHabitTimer(habit);
+            }}
+            className={`interactive-press flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${colorStyles.btnDefault}`}
+            title={`Start live timer for ${habit.name}`}
+          >
+            <Play className={`w-3.5 h-3.5 fill-current ${colorStyles.accentText}`} />
+            <span>Start Timer</span>
+          </button>
+        )}
 
         {/* Custom manual / past time selector toggle */}
         <button
@@ -379,7 +486,7 @@ export const HabitCard: React.FC<HabitCardProps> = ({
               ? 'bg-emerald-400 text-zinc-950 border-emerald-300 font-bold px-3'
               : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:text-white hover:border-zinc-600 hover:px-3'
           }`}
-          title="Forgot to tap on time? Log custom start/end window"
+          title="Forgot to start timer? Log custom start/end window"
           aria-label={`Log custom time for ${habit.name}`}
         >
           <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -403,7 +510,7 @@ export const HabitCard: React.FC<HabitCardProps> = ({
               Manual Time Measurement
             </span>
             <span className="text-[11px] font-mono text-zinc-400">
-              Auto-extending duration
+              Custom window
             </span>
           </div>
 
@@ -427,7 +534,7 @@ export const HabitCard: React.FC<HabitCardProps> = ({
               <input
                 type="number"
                 step="0.5"
-                min="0.5"
+                min="0.25"
                 max="12"
                 value={durationHours}
                 onChange={(e) => handleDurationChange(parseFloat(e.target.value) || 1)}

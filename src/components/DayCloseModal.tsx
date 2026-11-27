@@ -141,7 +141,7 @@ export const DayCloseModal: React.FC<DayCloseModalProps> = ({
               <span>All Daily Quotas & Habits Completed</span>
             </div>
             <p className="text-xs font-sans text-zinc-200 leading-relaxed">
-              Exceptional discipline today! Every task, study hour, sleep log, and habit target is checked off. Unused break hours bank cleanly into your Earned Reserve.
+              Exceptional discipline today! Every task, study hour, sleep log, and habit target is checked off. Your 2h break quota resets fresh tomorrow.
             </p>
           </div>
         ) : (
@@ -184,7 +184,7 @@ export const DayCloseModal: React.FC<DayCloseModalProps> = ({
             </div>
             {breakSurplusMinutes > 0 ? (
               <span className="text-emerald-400 block mt-1">
-                Saved: +{formatHm(breakSurplusMinutes)}
+                Unused: {formatHm(breakSurplusMinutes)} (resets daily)
               </span>
             ) : (
               <span className="text-red-400 block mt-1">Quota Exhausted</span>

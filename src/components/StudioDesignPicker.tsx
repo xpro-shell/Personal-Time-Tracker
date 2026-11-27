@@ -285,36 +285,16 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
   }, [isOpen]);
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-2 pl-3 border-l border-zinc-800 shrink-0">
-      {/* Quick Studio Light Swatches (Smooth Colour Shifting) */}
-      <div className="flex items-center gap-1.5" role="group" aria-label="Studio Design Theme">
-        {STUDIO_THEMES.map((theme) => {
-          const pairedFont = STUDIO_TEXT_STYLES.find((s) => s.id === theme.pairedTextStyle);
-          return (
-            <button
-              key={theme.id}
-              type="button"
-              onClick={() => onSelectTheme(theme.id)}
-              title={`${theme.name} — ${theme.personality} (${pairedFont?.name || ''})`}
-              aria-label={`Switch theme: ${theme.name}`}
-              className={`interactive-press w-3.5 h-3.5 rounded-full transition-all duration-500 cursor-pointer ${theme.dotClass} ${
-                currentTheme === theme.id
-                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[#101014] scale-115 opacity-100'
-                  : 'opacity-55 hover:opacity-95 hover:scale-110'
-              }`}
-            />
-          );
-        })}
-      </div>
-
-      {/* Bundled Studio Light / Design & Royal+Crazy Text Style Trigger Button */}
+    <div ref={containerRef} className="relative flex items-center pl-2.5 border-l border-zinc-800/90 shrink-0">
+      {/* Compact Single Studio Light / Design & Typography Trigger (all themes & swatches live inside popover) */}
       <button
         type="button"
         onClick={() => setIsOpen((v) => !v)}
-        className="interactive-press flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 hover:border-zinc-500 text-[11px] font-sans text-zinc-200 transition-all duration-300 cursor-pointer whitespace-nowrap"
+        className="interactive-press flex items-center gap-2 px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 hover:border-zinc-500 text-[11px] font-sans text-zinc-200 transition-all duration-300 cursor-pointer whitespace-nowrap"
         title={`Studio Light & Fonts — ${activeDef.name} · ${activeTextDef.name}`}
       >
-        <Palette className="w-3.5 h-3.5 text-zinc-300" />
+        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeDef.dotClass}`} aria-hidden="true" />
+        <Palette className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
         <span className="hidden md:inline font-medium">{activeDef.name}</span>
         <span className="hidden xl:inline text-zinc-500">·</span>
         <span
@@ -323,7 +303,7 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
         >
           {activeTextDef.name}
         </span>
-        <span className="md:hidden font-medium">Designs</span>
+        <span className="md:hidden font-medium">Studio</span>
       </button>
 
       {/* Rich Theme, Background & Bundled Royal/Crazy Font Gallery Popover */}

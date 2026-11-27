@@ -16,7 +16,6 @@ interface StudyQuotaCardProps {
   onPauseSession?: () => void;
   onResumeSession?: () => void;
   onStopSession: () => void;
-  onShortcodeSubmit: (command: string) => void;
   onLogPastStudy?: (options: {
     type: EntryType;
     topic: string;
@@ -69,12 +68,10 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
   onPauseSession,
   onResumeSession,
   onStopSession,
-  onShortcodeSubmit,
   onLogPastStudy,
   onOpenProgress,
 }) => {
   const [studyTopicInput, setStudyTopicInput] = useState('');
-  const [commandInput, setCommandInput] = useState('');
 
   // Manual past-study state
   const [showManualModal, setShowManualModal] = useState(false);
@@ -107,14 +104,6 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
     playDeskClick();
     onStartStudy(studyTopicInput.trim() || 'General Study');
     setStudyTopicInput('');
-  };
-
-  const handleShortcodeFormSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!commandInput.trim()) return;
-    playDeskClick();
-    onShortcodeSubmit(commandInput.trim());
-    setCommandInput('');
   };
 
   const handleOpenManualStudy = () => {
@@ -507,29 +496,6 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
             </button>
           )}
         </div>
-
-        {/* Quick Shortcode Bar */}
-        <form onSubmit={handleShortcodeFormSubmit}>
-          <label htmlFor="study-shortcode-input" className="block label-scandi text-zinc-400 mb-1.5">
-            Quick Shortcode Bar <span className="font-mono normal-case tracking-normal text-zinc-500">(S on topic, s 45m, b 20m, bon, riyaz 3, undo)</span>
-          </label>
-          <div className="relative">
-            <input
-              id="study-shortcode-input"
-              type="text"
-              value={commandInput}
-              onChange={(e) => setCommandInput(e.target.value)}
-              placeholder="Type shortcode & press Enter..."
-              className="w-full px-3 py-2 pr-16 text-xs font-mono bg-zinc-950/90 border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/30"
-            />
-            <button
-              type="submit"
-              className="interactive-press absolute right-1.5 top-1.5 px-2 py-1 text-[11px] font-mono font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded hover:border-emerald-400 hover:bg-emerald-500/20 transition-all cursor-pointer"
-            >
-              Enter ↵
-            </button>
-          </div>
-        </form>
       </div>
     </div>
   );

@@ -1,5 +1,26 @@
-import { BarChart2, Calendar, Command, LogIn, LogOut, Pause, Play, Plus, RotateCcw, Sparkles, Square, StickyNote, Timer } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart2,
+  Calendar,
+  Clock,
+  Command,
+  LogIn,
+  LogOut,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Scissors,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  StickyNote,
+  Timer,
+  Wrench,
+  X,
+} from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { playDeskClick } from '../lib/audioAlert';
 import { formatLocalYMD, getSessionAssignedDate } from '../lib/sessionRollover';
 import { ActiveSession, TimeEntry } from '../types/tracker';
@@ -15,6 +36,8 @@ interface DeskQuickLoggerProps {
   onDayBoundary: (action: 'start' | 'stop') => void;
   isDeskLoggedIn: boolean;
   deskLoginTimestamp: string | null;
+  deskPausedAt?: string | null;
+  deskAccumulatedPausedMs?: number;
   deskElapsedSeconds: number;
   isDeskTimerPaused: boolean;
   onToggleDeskTimerPause: () => void;
@@ -29,6 +52,28 @@ interface DeskQuickLoggerProps {
   level?: number;
   totalXp?: number;
   currentStreak?: number;
+  onTrimDeskMinutes?: (minutes: number) => void;
+  onAdjustDeskStartTime?: (newStartIso: string) => void;
+  onCheckoutDeskAtCustomTime?: (endIso: string) => void;
+  deskGuardMaxHours?: number;
+  onChangeDeskGuardMaxHours?: (hours: number) => void;
+  idleJumpDetectedMinutes?: number | null;
+  deskWarningDismissed?: boolean;
+  onDismissIdleWarning?: () => void;
+}
+
+type FixTabId = 'start' | 'end' | 'away';
+
+function toLocalHHMM(d: Date): string {
+  return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+}
+
+function formatDurationReadable(totalSecs: number): string {
+  const safe = Math.max(0, Math.floor(totalSecs));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  return `${h}h ${m.toString().padStart(2, '0')}m ${s.toString().padStart(2, '0')}s`;
 }
 
 export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
@@ -41,6 +86,8 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   onDayBoundary,
   isDeskLoggedIn,
   deskLoginTimestamp,
+  deskPausedAt = null,
+  deskAccumulatedPausedMs = 0,
   deskElapsedSeconds,
   isDeskTimerPaused,
   onToggleDeskTimerPause,
@@ -55,14 +102,81 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   level = 1,
   totalXp = 0,
   currentStreak = 1,
+  onTrimDeskMinutes,
+  onAdjustDeskStartTime,
+  onCheckoutDeskAtCustomTime,
+  deskGuardMaxHours = 12,
+  onChangeDeskGuardMaxHours,
+  idleJumpDetectedMinutes = null,
+  deskWarningDismissed = false,
+  onDismissIdleWarning,
 }) => {
   const [noteInput, setNoteInput] = useState('');
   const [nowClock, setNowClock] = useState(() => new Date());
+
+  // Compact "Fix Session" Modal State
+  const [isFixModalOpen, setIsFixModalOpen] = useState(false);
+  const [activeFixTab, setActiveFixTab] = useState<FixTabId>('start');
+  const [showSafeguards, setShowSafeguards] = useState(false);
+
+  // Option A: Correct Start Time (editable date + time)
+  const [editStartDate, setEditStartDate] = useState(() => formatLocalYMD(new Date()));
+  const [editStartTime, setEditStartTime] = useState('09:00');
+
+  // Option B: End Session at a Past Time (editable date + time)
+  const [checkoutDate, setCheckoutDate] = useState(() => formatLocalYMD(new Date()));
+  const [checkoutTime, setCheckoutTime] = useState('18:00');
+
+  // Option C: Remove Away Time (selected preset or custom minutes)
+  const [awayMinutesInput, setAwayMinutesInput] = useState('30');
+
+  const [fixFeedback, setFixFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowClock(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Pre-fill modal inputs once when Fix Session opens (never on every 1s timer tick)
+  const openFixModal = (initialTab: FixTabId = 'start', expandSafeguards = false) => {
+    setFixFeedback(null);
+    setActiveFixTab(initialTab);
+    setShowSafeguards(expandSafeguards);
+    if (deskLoginTimestamp) {
+      const loginDate = new Date(deskLoginTimestamp);
+      if (!isNaN(loginDate.getTime())) {
+        const loginYmd = formatLocalYMD(loginDate);
+        const todayYmd = formatLocalYMD(new Date());
+        setEditStartDate(loginYmd);
+        setEditStartTime(toLocalHHMM(loginDate));
+        setCheckoutDate(loginYmd);
+        if (loginYmd < todayYmd) {
+          const suggestedEnd = new Date(
+            Math.min(
+              loginDate.getTime() + 8 * 3600000,
+              new Date(`${loginYmd}T23:45:00`).getTime()
+            )
+          );
+          setCheckoutTime(toLocalHHMM(suggestedEnd));
+        } else {
+          setCheckoutTime(toLocalHHMM(new Date()));
+        }
+      }
+    }
+    const maxAwayMins = Math.floor(deskElapsedSeconds / 60);
+    setAwayMinutesInput(maxAwayMins >= 30 ? '30' : String(Math.max(0, maxAwayMins)));
+    setIsFixModalOpen(true);
+  };
+
+  // Close Fix Session modal on Escape key
+  useEffect(() => {
+    if (!isFixModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFixModalOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isFixModalOpen]);
 
   const sessionAssignedDate = activeSession ? getSessionAssignedDate(activeSession) : null;
   const isExtendedPastMidnight =
@@ -76,10 +190,12 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
     onAddSessionNote(trimmed);
     setNoteInput('');
   };
+
   const formatTimer = (totalSecs: number) => {
-    const h = Math.floor(totalSecs / 3600);
-    const m = Math.floor((totalSecs % 3600) / 60);
-    const s = totalSecs % 60;
+    const safe = Math.max(0, Math.floor(totalSecs));
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    const s = safe % 60;
     return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
@@ -103,14 +219,31 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
     hour12: true,
   });
 
-  const loginTimeFormatted =
+  const loginDateObj =
     isDeskLoggedIn && deskLoginTimestamp && !isNaN(new Date(deskLoginTimestamp).getTime())
-      ? new Date(deskLoginTimestamp).toLocaleTimeString('en-US', {
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: true,
-        })
-      : '--:--';
+      ? new Date(deskLoginTimestamp)
+      : null;
+
+  const loginTimeFormatted = loginDateObj
+    ? loginDateObj.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      })
+    : '--:--';
+
+  const loginDateTimeReadable = loginDateObj
+    ? `${loginDateObj.toLocaleDateString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })} · ${loginDateObj.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      })}`
+    : 'Not active';
 
   const cosmicQuotes = [
     'Every moment creates your next chapter.',
@@ -121,11 +254,149 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   const cosmicLine = cosmicQuotes[nowClock.getDate() % cosmicQuotes.length];
 
   const isBreakSession = activeSession?.type === 'break';
+  const isHabitSession = activeSession?.type === 'music' || activeSession?.type === 'habit';
+  const isSleepSession = activeSession?.type === 'sleep';
+  const activeSessionLabel = isHabitSession ? 'Habit' : activeSession?.type || '';
   const cycleMinutes = isBreakSession ? 30 : 60;
   const orbitPct = Math.min(1, ((activeSessionSeconds % (cycleMinutes * 60)) || 0) / (cycleMinutes * 60));
   const orbitRadius = 32;
   const orbitCircumference = 2 * Math.PI * orbitRadius;
   const orbitDashOffset = orbitCircumference * (1 - orbitPct);
+
+  const exceedsGuardLimit =
+    isDeskLoggedIn && deskGuardMaxHours > 0 && deskElapsedSeconds >= deskGuardMaxHours * 3600;
+  const hasIdleJump = isDeskLoggedIn && !!idleJumpDetectedMinutes && idleJumpDetectedMinutes > 0;
+  const showDeskGuardWarning = (exceedsGuardLimit || hasIdleJump) && !deskWarningDismissed;
+
+  // --- Fix Session Modal Live Previews & Validation ---
+  const parseLocalDateTime = (dateStr: string, timeStr: string): Date | null => {
+    if (!dateStr || !timeStr) return null;
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const [hh, mm] = timeStr.split(':').map(Number);
+    if (!y || !m || !d || !Number.isFinite(hh) || !Number.isFinite(mm)) return null;
+    const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+    return isNaN(dt.getTime()) ? null : dt;
+  };
+
+  // Preview A: Correct Start Time
+  const pausedEndMs =
+    isDeskTimerPaused && deskPausedAt && !isNaN(new Date(deskPausedAt).getTime())
+      ? new Date(deskPausedAt).getTime()
+      : null;
+  const effectivePreviewEndMs = pausedEndMs ?? nowClock.getTime();
+  const candidateStartDateObj = parseLocalDateTime(editStartDate, editStartTime);
+  const candidateStartValid =
+    !!candidateStartDateObj && candidateStartDateObj.getTime() <= effectivePreviewEndMs;
+  const previewStartElapsedSecs =
+    candidateStartDateObj && candidateStartValid
+      ? Math.max(
+          0,
+          Math.floor(
+            (effectivePreviewEndMs -
+              candidateStartDateObj.getTime() -
+              (deskAccumulatedPausedMs > Math.max(0, effectivePreviewEndMs - candidateStartDateObj.getTime())
+                ? 0
+                : deskAccumulatedPausedMs)) /
+              1000
+          )
+        )
+      : null;
+
+  // Preview B: End Session at a Past Time
+  const candidateEndDateObj = parseLocalDateTime(checkoutDate, checkoutTime);
+  const loginMs = loginDateObj ? loginDateObj.getTime() : NaN;
+  const candidateEndError = (() => {
+    if (!candidateEndDateObj) return 'Select a valid leave date and time.';
+    if (Number.isFinite(loginMs) && candidateEndDateObj.getTime() <= loginMs) {
+      return 'End time must be after your Desk start time.';
+    }
+    if (candidateEndDateObj.getTime() > nowClock.getTime()) {
+      return 'End time cannot be in the future.';
+    }
+    return null;
+  })();
+  const previewFinalCheckoutSecs =
+    candidateEndDateObj && !candidateEndError && Number.isFinite(loginMs)
+      ? Math.max(
+          0,
+          Math.floor(
+            (candidateEndDateObj.getTime() -
+              loginMs -
+              Math.min(deskAccumulatedPausedMs, Math.max(0, candidateEndDateObj.getTime() - loginMs))) /
+              1000
+          )
+        )
+      : null;
+
+  // Preview C: Remove Away Time
+  const parsedAwayMins = Math.max(0, Math.floor(Number(awayMinutesInput) || 0));
+  const maxTrimmableMins = Math.floor(deskElapsedSeconds / 60);
+  const awayExceedsSession = parsedAwayMins * 60 > deskElapsedSeconds;
+  const previewAfterAwaySecs =
+    parsedAwayMins > 0 && !awayExceedsSession
+      ? Math.max(0, deskElapsedSeconds - parsedAwayMins * 60)
+      : null;
+
+  const handleSaveStartTime = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAdjustDeskStartTime || !candidateStartDateObj) {
+      setFixFeedback({ kind: 'err', text: 'Please select a valid start date and time.' });
+      return;
+    }
+    const maxStartMs =
+      isDeskTimerPaused && deskPausedAt && !isNaN(new Date(deskPausedAt).getTime())
+        ? new Date(deskPausedAt).getTime()
+        : Date.now();
+    if (candidateStartDateObj.getTime() > maxStartMs) {
+      setFixFeedback({
+        kind: 'err',
+        text: isDeskTimerPaused
+          ? 'Start time cannot be after the time you paused.'
+          : 'Start time cannot be in the future.',
+      });
+      return;
+    }
+    playDeskClick();
+    onAdjustDeskStartTime(candidateStartDateObj.toISOString());
+    setFixFeedback({
+      kind: 'ok',
+      text: `Desk start updated to ${editStartDate} ${editStartTime}. Elapsed recalculated.`,
+    });
+  };
+
+  const handleConfirmPastCheckout = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCheckoutDeskAtCustomTime || !candidateEndDateObj || candidateEndError) {
+      setFixFeedback({ kind: 'err', text: candidateEndError || 'Invalid logout time.' });
+      return;
+    }
+    playDeskClick();
+    onCheckoutDeskAtCustomTime(candidateEndDateObj.toISOString());
+    setIsFixModalOpen(false);
+  };
+
+  const handleApplyAwayRemoval = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onTrimDeskMinutes) return;
+    if (parsedAwayMins <= 0) {
+      setFixFeedback({ kind: 'err', text: 'Enter at least 1 minute of away time to remove.' });
+      return;
+    }
+    if (awayExceedsSession) {
+      setFixFeedback({
+        kind: 'err',
+        text: `Cannot remove ${parsedAwayMins}m — current session only has ${maxTrimmableMins}m.`,
+      });
+      return;
+    }
+    playDeskClick();
+    onTrimDeskMinutes(parsedAwayMins);
+    setFixFeedback({
+      kind: 'ok',
+      text: `Removed ${parsedAwayMins}m of away time cleanly.`,
+    });
+    setAwayMinutesInput('0');
+  };
 
   return (
     <div
@@ -285,7 +556,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center sm:justify-end gap-3">
+        <div className="flex items-center sm:justify-end gap-2.5">
           <div className="sm:text-right">
             <span className="label-scandi text-zinc-400 flex sm:justify-end items-center gap-1.5">
               <Timer className={`w-3 h-3 ${isCosmicTheme ? 'text-cyan-400' : 'text-emerald-400'}`} />
@@ -339,6 +610,27 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
             </button>
           )}
 
+          {/* Compact "Fix Session" Modal Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              playDeskClick();
+              openFixModal('start', !isDeskLoggedIn);
+            }}
+            className={`relative flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono rounded-lg border transition-colors cursor-pointer shrink-0 ${
+              showDeskGuardWarning
+                ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
+                : 'bg-zinc-900/80 border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700'
+            }`}
+            title="Fix Desk Session: correct start time, end at past time, remove away time, or set Desk Safeguards"
+          >
+            <Wrench className="w-3.5 h-3.5" />
+            <span>Fix Session</span>
+            {showDeskGuardWarning && (
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+            )}
+          </button>
+
           {onOpenDeskProgress && (
             <button
               type="button"
@@ -356,12 +648,55 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
         </div>
       </div>
 
+      {/* Passive Long-Session Safeguard Notification Banner (never auto-modifies time) */}
+      {showDeskGuardWarning && (
+        <div className="relative z-10 p-3.5 rounded-xl bg-amber-950/35 border border-amber-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2 font-mono font-semibold text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                {hasIdleJump
+                  ? `Desk session stayed open during ~${Math.floor((idleJumpDetectedMinutes || 0) / 60)}h ${(idleJumpDetectedMinutes || 0) % 60}m idle gap`
+                  : `Desk session has been running for a long time (${formatTimer(deskElapsedSeconds)})`}
+              </span>
+            </div>
+            <p className="text-zinc-300 font-sans">
+              No time was changed automatically. Use <strong className="text-amber-200">Fix Session</strong> if you forgot to pause or log out.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                playDeskClick();
+                openFixModal('away', false);
+              }}
+              className="interactive-press px-3 py-1.5 text-xs font-bold text-zinc-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Fix Session
+            </button>
+            {onDismissIdleWarning && (
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  onDismissIdleWarning();
+                }}
+                className="px-2.5 py-1.5 text-xs font-mono text-zinc-400 hover:text-zinc-200 bg-zinc-900/80 border border-zinc-800 rounded-lg cursor-pointer"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Post-Midnight Open Desk Continuity Banner + Explicit Reset to Today */}
       {isDeskLoggedIn &&
         openDeskOriginDate &&
         currentSystemDate &&
         openDeskOriginDate < currentSystemDate && (
-          <div className="p-3.5 rounded-xl bg-cyan-950/35 border border-cyan-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="relative z-10 p-3.5 rounded-xl bg-cyan-950/35 border border-cyan-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="space-y-0.5">
               <div className="flex items-center gap-2 font-mono font-semibold text-cyan-200">
                 <Calendar className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
@@ -370,7 +705,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                 </span>
               </div>
               <p className="text-zinc-300 font-sans">
-                Quotas &amp; entries stay on <strong className="text-white">{openDeskOriginDate}</strong> so you can finish remaining minutes. Ready for the new day?
+                Quotas &amp; entries stay on <strong className="text-white">{openDeskOriginDate}</strong>. Forgot to log out yesterday? Click <strong className="text-amber-300">Fix Session</strong> to end at your actual leave time, or reset cleanly to Today.
               </p>
             </div>
             {onResetOpenDeskToToday && (
@@ -440,6 +775,8 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                           ? '#fbbf24'
                           : isBreakSession
                           ? '#f59e0b'
+                          : isHabitSession
+                          ? '#c084fc'
                           : '#22d3ee'
                       }
                       strokeWidth="3.5"
@@ -467,12 +804,14 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                       className={`block w-2 h-2 rounded-full mx-auto ${
                         isBreakSession
                           ? 'bg-amber-300 shadow-[0_0_8px_#fbbf24]'
+                          : isHabitSession
+                          ? 'bg-purple-300 shadow-[0_0_8px_#c084fc]'
                           : 'bg-cyan-300 shadow-[0_0_8px_#22d3ee]'
                       }`}
                     />
                   </div>
                   <span className="absolute text-[10px] font-mono font-semibold text-slate-200 tracking-wider uppercase">
-                    {isBreakSession ? 'BRK' : 'ORB'}
+                    {isBreakSession ? 'BRK' : isHabitSession ? 'HBT' : isSleepSession ? 'SLP' : 'ORB'}
                   </span>
                 </div>
               )}
@@ -487,6 +826,8 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                         ? 'bg-cyan-300 animate-pulse shadow-[0_0_8px_#22d3ee]'
                         : isBreakSession
                         ? 'bg-amber-400 animate-pulse shadow-[0_0_8px_#fbbf24]'
+                        : isHabitSession
+                        ? 'bg-purple-400 animate-pulse shadow-[0_0_8px_#c084fc]'
                         : 'bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]'
                     }`}
                   />
@@ -498,10 +839,12 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                         ? 'text-amber-300'
                         : isCosmicTheme
                         ? 'text-cyan-300'
+                        : isHabitSession
+                        ? 'text-purple-300'
                         : 'text-emerald-300'
                     }`}
                   >
-                    {activeSession.isPaused ? `Paused ${activeSession.type}` : `Active ${activeSession.type}`}
+                    {activeSession.isPaused ? `Paused ${activeSessionLabel}` : `Active ${activeSessionLabel}`}
                   </span>
                   <span className="text-zinc-600" aria-hidden="true">·</span>
                   <span className="text-sm font-sans font-semibold text-white">
@@ -638,6 +981,386 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
           </span>
           <span className="label-scandi text-zinc-500">Standby</span>
         </div>
+      )}
+
+      {/* Compact "Fix Session" Modal (portaled outside .studio-card to avoid overflow-hidden / transform / backdrop-filter clipping) */}
+      {isFixModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fix-desk-session-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsFixModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[#111216] border border-zinc-800 rounded-2xl p-5 shadow-2xl relative space-y-4">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-amber-400" />
+                  <h2
+                    id="fix-desk-session-title"
+                    className="font-display text-lg font-bold tracking-tight text-white"
+                  >
+                    Fix Session
+                  </h2>
+                </div>
+                <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                  {isDeskLoggedIn
+                    ? `Current elapsed: ${formatTimer(deskElapsedSeconds)} · Started ${loginDateTimeReadable}`
+                    : 'Desk is currently signed out'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  setIsFixModalOpen(false);
+                }}
+                className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800/80 rounded-lg transition-colors cursor-pointer"
+                aria-label="Close Fix Session modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {fixFeedback && (
+              <div
+                className={`px-3 py-2 rounded-lg text-xs font-mono border ${
+                  fixFeedback.kind === 'ok'
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+                    : 'bg-red-950/40 border-red-500/40 text-red-200'
+                }`}
+              >
+                {fixFeedback.text}
+              </div>
+            )}
+
+            {isDeskLoggedIn ? (
+              <>
+                {/* 3 Focused Correction Option Tabs */}
+                <div
+                  className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-zinc-950 border border-zinc-800/90"
+                  role="tablist"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeFixTab === 'start'}
+                    onClick={() => {
+                      playDeskClick();
+                      setFixFeedback(null);
+                      setActiveFixTab('start');
+                    }}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      activeFixTab === 'start'
+                        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                        : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                    }`}
+                  >
+                    Start Time
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeFixTab === 'end'}
+                    onClick={() => {
+                      playDeskClick();
+                      setFixFeedback(null);
+                      setActiveFixTab('end');
+                    }}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      activeFixTab === 'end'
+                        ? 'bg-rose-500/20 text-rose-200 border border-rose-400/50'
+                        : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                    }`}
+                  >
+                    End Past Time
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeFixTab === 'away'}
+                    onClick={() => {
+                      playDeskClick();
+                      setFixFeedback(null);
+                      setActiveFixTab('away');
+                    }}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      activeFixTab === 'away'
+                        ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                        : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                    }`}
+                  >
+                    Away Time
+                  </button>
+                </div>
+
+                {/* Option A: Correct Start Time */}
+                {activeFixTab === 'start' && (
+                  <form onSubmit={handleSaveStartTime} className="space-y-3 text-xs">
+                    <div className="p-2.5 rounded-lg bg-zinc-950/80 border border-zinc-800/80 flex items-center justify-between gap-2">
+                      <span className="text-zinc-400 font-sans">Recorded start</span>
+                      <span className="font-mono text-zinc-200">{loginDateTimeReadable}</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-mono text-zinc-400 block">Start Date</span>
+                        <input
+                          type="date"
+                          value={editStartDate}
+                          onChange={(e) => {
+                            setEditStartDate(e.target.value);
+                            setFixFeedback(null);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 font-mono text-xs focus:outline-none focus:border-cyan-400"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-mono text-zinc-400 block">Start Time</span>
+                        <input
+                          type="time"
+                          value={editStartTime}
+                          onChange={(e) => {
+                            setEditStartTime(e.target.value);
+                            setFixFeedback(null);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 font-mono text-xs focus:outline-none focus:border-cyan-400"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-zinc-900/70 border border-zinc-800 flex items-center justify-between">
+                      <span className="text-zinc-400 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Recalculated elapsed</span>
+                      </span>
+                      <span className="font-mono font-bold text-cyan-200 tabular-nums">
+                        {previewStartElapsedSecs !== null
+                          ? formatDurationReadable(previewStartElapsedSecs)
+                          : 'Invalid (future time)'}
+                      </span>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!candidateStartValid}
+                      className="w-full py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-bold text-xs cursor-pointer transition-colors"
+                    >
+                      Save Start Time
+                    </button>
+                  </form>
+                )}
+
+                {/* Option B: End Session at a Past Time */}
+                {activeFixTab === 'end' && (
+                  <form onSubmit={handleConfirmPastCheckout} className="space-y-3 text-xs">
+                    <p className="text-[11px] font-sans text-zinc-400">
+                      Ends only the active Desk session at your chosen past timestamp without affecting Study or Break records.
+                    </p>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-mono text-zinc-400 block">Left Desk Date</span>
+                        <input
+                          type="date"
+                          value={checkoutDate}
+                          onChange={(e) => {
+                            setCheckoutDate(e.target.value);
+                            setFixFeedback(null);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 font-mono text-xs focus:outline-none focus:border-rose-400"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-mono text-zinc-400 block">Left Desk Time</span>
+                        <input
+                          type="time"
+                          value={checkoutTime}
+                          onChange={(e) => {
+                            setCheckoutTime(e.target.value);
+                            setFixFeedback(null);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 font-mono text-xs focus:outline-none focus:border-rose-400"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-zinc-900/70 border border-zinc-800 flex items-center justify-between">
+                      <span className="text-zinc-400 flex items-center gap-1.5">
+                        <LogOut className="w-3.5 h-3.5 text-rose-400" />
+                        <span>Final desk duration</span>
+                      </span>
+                      <span className="font-mono font-bold text-rose-200 tabular-nums">
+                        {previewFinalCheckoutSecs !== null
+                          ? formatDurationReadable(previewFinalCheckoutSecs)
+                          : candidateEndError || 'Invalid'}
+                      </span>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!!candidateEndError}
+                      className="w-full py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs cursor-pointer transition-colors"
+                    >
+                      End Desk Session at This Time
+                    </button>
+                  </form>
+                )}
+
+                {/* Option C: Remove Away Time */}
+                {activeFixTab === 'away' && (
+                  <form onSubmit={handleApplyAwayRemoval} className="space-y-3 text-xs">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: '30m', mins: 30 },
+                        { label: '1h', mins: 60 },
+                        { label: '2h', mins: 120 },
+                        { label: '4h', mins: 240 },
+                      ].map((preset) => {
+                        const disabled = preset.mins * 60 > deskElapsedSeconds;
+                        const selected = parsedAwayMins === preset.mins;
+                        return (
+                          <button
+                            key={preset.mins}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => {
+                              playDeskClick();
+                              setFixFeedback(null);
+                              setAwayMinutesInput(String(preset.mins));
+                            }}
+                            className={`px-3 py-1.5 rounded-lg font-mono text-xs border transition-colors ${
+                              disabled
+                                ? 'bg-zinc-950/40 border-zinc-800/50 text-zinc-600 cursor-not-allowed'
+                                : selected
+                                ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-bold cursor-pointer'
+                                : 'bg-zinc-950 border-zinc-800 text-amber-200 hover:border-amber-400/60 cursor-pointer'
+                            }`}
+                          >
+                            -{preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <label className="text-[11px] font-mono text-zinc-400 shrink-0" htmlFor="away-custom-mins">
+                        Custom minutes:
+                      </label>
+                      <input
+                        id="away-custom-mins"
+                        type="number"
+                        min={1}
+                        max={Math.max(1, maxTrimmableMins)}
+                        value={awayMinutesInput}
+                        onChange={(e) => {
+                          setAwayMinutesInput(e.target.value);
+                          setFixFeedback(null);
+                        }}
+                        className="w-24 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 font-mono text-xs focus:outline-none focus:border-amber-400"
+                      />
+                      <span className="text-[11px] font-mono text-zinc-500">
+                        max {maxTrimmableMins}m
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-zinc-900/70 border border-zinc-800 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <span>Current desk time</span>
+                        <span className="font-mono tabular-nums">{formatTimer(deskElapsedSeconds)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-zinc-300 flex items-center gap-1.5">
+                          <Scissors className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Resulting adjusted time</span>
+                        </span>
+                        <span
+                          className={`font-mono font-bold tabular-nums ${
+                            awayExceedsSession ? 'text-red-300' : 'text-amber-200'
+                          }`}
+                        >
+                          {awayExceedsSession
+                            ? 'Exceeds session time'
+                            : previewAfterAwaySecs !== null
+                            ? formatTimer(previewAfterAwaySecs)
+                            : formatTimer(deskElapsedSeconds)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={parsedAwayMins <= 0 || awayExceedsSession}
+                      className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-bold text-xs cursor-pointer transition-colors"
+                    >
+                      Remove {parsedAwayMins > 0 ? `${parsedAwayMins}m ` : ''}Away Time
+                    </button>
+                  </form>
+                )}
+              </>
+            ) : (
+              <p className="text-xs font-sans text-zinc-400 p-3 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                Start a Desk session with <strong className="text-emerald-300">Day Login</strong> first to adjust start time, end at a past time, or remove away time.
+              </p>
+            )}
+
+            {/* Optional Compact Desk Safeguards Section */}
+            <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  setShowSafeguards((prev) => !prev);
+                }}
+                className="w-full flex items-center justify-between text-xs font-mono text-zinc-300 hover:text-white cursor-pointer"
+                aria-expanded={showSafeguards}
+              >
+                <span className="flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Desk Safeguards</span>
+                </span>
+                <span className="text-[11px] text-amber-300">
+                  Auto-warn: {deskGuardMaxHours === 0 ? 'Off' : `${deskGuardMaxHours}h`}
+                </span>
+              </button>
+
+              {showSafeguards && (
+                <div className="p-3 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono text-zinc-400">Auto-warn after:</span>
+                    <div className="flex items-center gap-1.5">
+                      {[8, 10, 12, 14, 0].map((hrs) => (
+                        <button
+                          key={hrs}
+                          type="button"
+                          onClick={() => {
+                            playDeskClick();
+                            onChangeDeskGuardMaxHours?.(hrs);
+                          }}
+                          className={`px-2 py-0.5 rounded text-[11px] font-mono border cursor-pointer transition-colors ${
+                            deskGuardMaxHours === hrs
+                              ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-bold'
+                              : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {hrs === 0 ? 'Off' : `${hrs}h`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-[11px] font-sans text-zinc-500">
+                    Notifies you when your desk session runs long. Never logs you out or modifies recorded time automatically.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </div>
   );

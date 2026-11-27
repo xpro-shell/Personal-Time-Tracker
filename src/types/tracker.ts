@@ -95,6 +95,7 @@ export interface GapItem {
 export interface ActiveSession {
   type: EntryType;
   topic?: string;
+  habitId?: string;
   startTime: string;
   assignedDate?: string; // Original YYYY-MM-DD date when session started
   notes?: SessionNote[]; // Notes created while session is running

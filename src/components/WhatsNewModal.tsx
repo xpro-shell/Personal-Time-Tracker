@@ -8,20 +8,24 @@ import {
   ChevronDown,
   Clock,
   Coffee,
+  DatabaseBackup,
+  Gamepad2,
   MoonStar,
   Orbit,
   Palette,
+  PanelLeftOpen,
+  Rocket,
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  Wrench,
   X,
-  Zap,
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
-export const CURRENT_APP_VERSION = '2.6.0';
-export const RELEASE_CODENAME = 'COSMIC — Beyond Time';
+export const CURRENT_APP_VERSION = '2.6.1';
+export const RELEASE_CODENAME = 'Desk Guard, Live Habit Timers & Clean UX';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -31,43 +35,82 @@ interface WhatsNewModalProps {
 
 const RELEASE_HIGHLIGHTS = [
   {
-    icon: Orbit,
-    accent: 'text-violet-300',
-    title: 'COSMIC — Beyond Time in Studio Light',
-    detail:
-      'Open Studio Light in the Desk Flow bar to preview and activate COSMIC — Beyond Time: a deep-space observatory backdrop with fine stars, violet-blue nebula clouds, distant galaxies, and 1-click switching back anytime.',
-  },
-  {
-    icon: Sparkles,
-    accent: 'text-cyan-300',
-    title: '3D Black Hole Hero Observatory',
-    detail:
-      'Features a tranquil slow-rotating 3D black hole with gravitational lensing & accretion rings beside your welcome banner, live desk status indicator, and current clock.',
-  },
-  {
     icon: Clock,
-    accent: 'text-indigo-300',
-    title: 'Observatory Orbital Timer & Cosmic Glass UI',
+    accent: 'text-purple-300',
+    title: 'Live Timer for Riyaz & All Habits (No Auto +3h)',
     detail:
-      'Active Study and Break timers gain an orbital ring around crisp tabular countdown digits, paired with translucent observatory glass panels across every tab.',
+      'Removed automatic +3h ticks on Riyaz and habits. Tap "Start Timer" to track practice live with Pause/Resume/Stop, or use the Clock icon anytime to log a custom window.',
   },
   {
-    icon: ShieldCheck,
-    accent: 'text-teal-400',
-    title: 'All Calculations & Logs Preserved',
+    icon: Wrench,
+    accent: 'text-amber-300',
+    title: 'Desk Guard & Forgot-to-Logout Recovery',
     detail:
-      'Study/break quotas, carry-forward logic, midnight rollover, active sessions, notes, and local storage records remain completely untouched.',
+      'Open Desk Guard inside 01 Command Center to trim blank away hours (-30m to -4h or custom), fix your Desk start time, end a forgotten Desk timer at its real past time, and set custom auto-warn hours.',
+  },
+  {
+    icon: Coffee,
+    accent: 'text-emerald-300',
+    title: 'Clean Daily 2h Break Reset (No Auto Carry-Forward)',
+    detail:
+      'Fixed uncompleted 2-hour Break Bank minutes carrying over into the next day — Break Bank now resets cleanly to a fresh 2h every day.',
+  },
+  {
+    icon: PanelLeftOpen,
+    accent: 'text-cyan-300',
+    title: 'Cleaner Desk Flow, Drawer Hover Toggle & Zero Shortcode Clutter',
+    detail:
+      'Removed Quick Shortcode bars everywhere, kept Studio Light compact so it never covers 06. Progress, and added an ON/OFF toggle inside the Life drawer to choose hover/swipe open vs click-only.',
+  },
+];
+
+const COMING_SOON_ITEMS = [
+  {
+    icon: Bot,
+    accent: 'text-cyan-300',
+    title: 'More Intelligent & Accurate AI',
+    detail: 'Deeper trend forecasting, sharper focus insights, and personalized daily coaching.',
+  },
+  {
+    icon: Gamepad2,
+    accent: 'text-purple-300',
+    title: 'New Games to Achieve Goals',
+    detail: 'Interactive goal quests and challenge mechanics to make hitting daily targets fun.',
+  },
+  {
+    icon: Palette,
+    accent: 'text-emerald-300',
+    title: 'New Studio & Progress Templates',
+    detail: 'Fresh atmospheric workspace themes and visual graph layouts in Studio Light & Progress.',
+  },
+  {
+    icon: DatabaseBackup,
+    accent: 'text-amber-300',
+    title: 'Lifetime Data Export & Save',
+    detail: 'One-click portable lifetime archives & backups so your history stays safe forever.',
   },
 ];
 
 const EARLIER_RELEASES = [
+  {
+    version: 'v2.6.0 · COSMIC — Beyond Time',
+    items: [
+      {
+        icon: Orbit,
+        accent: 'text-violet-300',
+        title: 'COSMIC — Beyond Time & 3D Black Hole Observatory',
+        detail:
+          'Deep-space Studio Light template featuring a slow-rotating 3D black hole, observatory orbital timer rings, and refined date navigation.',
+      },
+    ],
+  },
   {
     version: 'v2.5.5 · Event Horizon Cosmos & Luminous Studio',
     items: [
       {
         icon: Orbit,
         accent: 'text-cyan-300',
-        title: 'Event Horizon (Universe) Chart Template',
+        title: 'Event Horizon (Universe) Chart Styling',
         detail:
           'Animated Black Hole, orbital accretion rings, and starfield depth inside Progress & Graphs.',
       },
@@ -93,14 +136,7 @@ const EARLIER_RELEASES = [
         accent: 'text-teal-400',
         title: 'Inline Past Loggers Inside Study Quota & Break Bank',
         detail:
-          'Log Study Focus, Content Creation, or Break sessions with synced Start/End times, quick duration chips, notes, and automatic debt/Vault clearance.',
-      },
-      {
-        icon: Zap,
-        accent: 'text-cyan-400',
-        title: 'Quick Shortcode Retroactive Logging',
-        detail:
-          'Type shortcuts like "s 45m", "study DSA 1.5h", "b 20m", "c 1h", or "desk 2h" inside the Quick Shortcode Bar to instantly record completed blocks.',
+          'Log past Study Focus or Break sessions with synced Start/End times, quick duration chips, notes, and automatic debt/Vault clearance.',
       },
       {
         icon: Coffee,
@@ -231,7 +267,41 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
           })}
         </div>
 
-        {/* Collapsible Earlier Release Notes (v2.5.0 & v2.4.0) */}
+        {/* Next Big Update · Coming Soon Showcase */}
+        <div className="p-4 rounded-xl border border-violet-400/35 bg-gradient-to-br from-violet-950/35 via-[#0d0f1a] to-cyan-950/25 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-mono font-bold text-violet-200 uppercase tracking-wider">
+              <Rocket className="w-3.5 h-3.5 text-cyan-300" />
+              <span>Coming Soon · Next Big Update</span>
+            </div>
+            <span className="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-[10px] font-mono text-violet-200">
+              In Development
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {COMING_SOON_ITEMS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="p-2.5 rounded-lg bg-zinc-950/70 border border-zinc-800/80 flex items-start gap-2.5"
+                >
+                  <Icon className={`w-4 h-4 ${item.accent} shrink-0 mt-0.5`} />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs font-semibold text-zinc-100 leading-snug">
+                      {item.title}
+                    </div>
+                    <div className="text-[11px] font-sans text-zinc-400 leading-snug">
+                      {item.detail}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Collapsible Earlier Release Notes */}
         <div className="border border-zinc-800/70 rounded-xl bg-[#0b0c10]/70 overflow-hidden">
           <button
             type="button"
@@ -241,7 +311,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
             }}
             className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
           >
-            <span>Earlier Releases (v2.5.1, v2.5.0 &amp; v2.4.0)</span>
+            <span>Earlier Releases (v2.6.0, v2.5.x &amp; v2.4.0)</span>
             <ChevronDown
               className={`w-3.5 h-3.5 transition-transform duration-200 ${
                 showPrevious ? 'rotate-180' : ''
@@ -275,8 +345,9 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
 
         {/* Footer CTA */}
         <div className="flex items-center justify-between gap-3 pt-1">
-          <span className="text-[11px] font-mono text-zinc-500">
-            Re-open anytime from top bar or Reset: 00:00
+          <span className="text-[11px] font-mono text-zinc-500 flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Re-open anytime from top bar or Reset: 00:00</span>
           </span>
           <button
             type="button"

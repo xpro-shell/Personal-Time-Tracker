@@ -23,6 +23,8 @@ export const UI_PREF_KEYS = [
   'ptt_studio_theme_v1',
   'ptt_studio_text_style_v1',
   'ptt_progress_template_v1',
+  'ptt_life_hover_open_v1',
+  'ptt_desk_guard_hours_v1',
 ] as const;
 
 function openDatabase(): Promise<IDBDatabase> {

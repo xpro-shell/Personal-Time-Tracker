@@ -34,6 +34,7 @@ export function normalizeActiveSession(session: ActiveSession | null | undefined
   if (!session) return null;
   return {
     ...session,
+    ...(session.habitId ? { habitId: session.habitId } : {}),
     assignedDate: getSessionAssignedDate(session),
     notes: Array.isArray(session.notes) ? session.notes : [],
     isPaused: Boolean(session.isPaused),
@@ -148,6 +149,7 @@ export function buildCompletedEntryFromSession(
     type: session.type,
     action: 'stop',
     topic: session.topic,
+    ...(session.habitId ? { habitId: session.habitId } : {}),
     startTime: session.startTime,
     endTime: nowIso,
     durationMinutes: elapsedMins,
@@ -352,7 +354,8 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
     reconciledDates.includes(fromDate) || vaultEntries.some((v) => v.date === fromDate);
 
   let nextStudyDeficit = studyDeficitCarryForwardMinutes;
-  let nextBankedCarryForward = bankedCarryForwardMinutes;
+  // Daily 2-hour Break Bank resets fresh each calendar day and never auto-carries forward
+  const nextBankedCarryForward = 0;
   const nextCarriedDates = [...carriedDates];
 
   if (!alreadyManuallyReconciled) {
@@ -385,11 +388,6 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
         const effectiveTarget = BASE_STUDY_TARGET_MINUTES + Math.max(0, studyDeficitCarryForwardMinutes);
         nextStudyDeficit = Math.max(0, effectiveTarget - studyCompleted);
         nextCarriedDates.push(fromDate);
-      }
-
-      if (studyCompleted > 0 || breakUsed > 0) {
-        const unusedBreak = Math.max(0, BASE_BREAK_QUOTA_MINUTES - breakUsed);
-        nextBankedCarryForward = bankedCarryForwardMinutes + unusedBreak;
       }
     }
   }

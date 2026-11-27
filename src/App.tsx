@@ -112,6 +112,29 @@ const DEFAULT_TUTORIAL_PREFS: TutorialPrefs = {
   claimedBonus: false,
 };
 
+function computeDeskElapsedSeconds(
+  isLoggedIn: boolean,
+  loginTs: string | null,
+  isPaused: boolean,
+  pausedAt: string | null,
+  accumulatedPausedMs: number,
+  nowMs = Date.now()
+): number {
+  if (!isLoggedIn || !loginTs) return 0;
+  const loginMs = new Date(loginTs).getTime();
+  if (!Number.isFinite(loginMs)) return 0;
+  const safePausedAcc =
+    typeof accumulatedPausedMs === 'number' && Number.isFinite(accumulatedPausedMs) && accumulatedPausedMs > 0
+      ? accumulatedPausedMs
+      : 0;
+  let endMs = nowMs;
+  if (isPaused) {
+    const pausedMs = pausedAt ? new Date(pausedAt).getTime() : NaN;
+    endMs = Number.isFinite(pausedMs) ? Math.max(loginMs, pausedMs) : nowMs;
+  }
+  return Math.max(0, Math.floor((endMs - loginMs - safePausedAcc) / 1000));
+}
+
 export default function App() {
   const { profile, addXp } = useLocalProfile();
 
@@ -184,13 +207,19 @@ export default function App() {
   const [deskAccumulatedPausedMs, setDeskAccumulatedPausedMs] = useState<number>(
     initialAppState.deskAccumulatedPausedMs || 0
   );
-  const [deskElapsedSeconds, setDeskElapsedSeconds] = useState<number>(0);
+  const [deskElapsedSeconds, setDeskElapsedSeconds] = useState<number>(() =>
+    computeDeskElapsedSeconds(
+      typeof initialAppState.isDeskLoggedIn === 'boolean' ? initialAppState.isDeskLoggedIn : true,
+      initialAppState.deskLoginTimestamp || (initialAppState.isDeskLoggedIn ? new Date().toISOString() : null),
+      !!initialAppState.isDeskTimerPaused,
+      initialAppState.deskPausedAt || null,
+      initialAppState.deskAccumulatedPausedMs || 0
+    )
+  );
   const [studyDeficitCarryForwardMinutes, setStudyDeficitCarryForwardMinutes] = useState<number>(
     initialAppState.studyDeficitCarryForwardMinutes
   );
-  const [bankedCarryForwardMinutes, setBankedCarryForwardMinutes] = useState<number>(
-    initialAppState.bankedCarryForwardMinutes
-  );
+  const [bankedCarryForwardMinutes, setBankedCarryForwardMinutes] = useState<number>(0);
   const [carriedDates, setCarriedDates] = useState<string[]>(initialAppState.carriedDates || []);
 
   // Offline Collections stored in IndexedDB + LocalStorage
@@ -322,6 +351,34 @@ export default function App() {
   const effectiveStudioFont =
     studioTextStyle === 'auto' ? THEME_DEFAULT_TEXT_STYLE[studioTheme] : studioTextStyle;
 
+  // Desk Guard: max-shift auto warning threshold (hours; 0 = Off) & unattended sleep/away detection
+  const [deskGuardMaxHours, setDeskGuardMaxHours] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('ptt_desk_guard_hours_v1');
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if (parsed === 0 || parsed === 8 || parsed === 10 || parsed === 12 || parsed === 14) {
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore storage failure
+    }
+    return 12;
+  });
+  const [idleJumpDetectedMinutes, setIdleJumpDetectedMinutes] = useState<number | null>(null);
+  const [deskWarningDismissed, setDeskWarningDismissed] = useState<boolean>(false);
+  const lastDeskWallTickRef = useRef<number>(Date.now());
+
+  const handleChangeDeskGuardMaxHours = (hours: number) => {
+    setDeskGuardMaxHours(hours);
+    try {
+      localStorage.setItem('ptt_desk_guard_hours_v1', String(hours));
+    } catch {
+      // ignore storage failure
+    }
+  };
+
   // Remade Activity Progress Studio state & Template bar preference
   const [progressActivityFilter, setProgressActivityFilter] = useState<ActivityFilterId>('all');
   const [progressModalActivity, setProgressModalActivity] = useState<ActivityFilterId | null>(null);
@@ -437,10 +494,13 @@ export default function App() {
                 loadedAppState.deskLoginTimestamp ||
                 (loadedIsDeskLoggedIn ? new Date().toISOString() : null);
               const loadedIsDeskTimerPaused = !!loadedAppState.isDeskTimerPaused;
-              const loadedDeskPausedAt = loadedAppState.deskPausedAt || null;
+              const loadedDeskPausedAt =
+                loadedIsDeskTimerPaused && !loadedAppState.deskPausedAt
+                  ? new Date().toISOString()
+                  : loadedAppState.deskPausedAt || null;
               const loadedDeskAccumulatedPausedMs = loadedAppState.deskAccumulatedPausedMs || 0;
               const loadedStudyDeficit = loadedAppState.studyDeficitCarryForwardMinutes || 0;
-              const loadedBankedCarry = loadedAppState.bankedCarryForwardMinutes || 0;
+              const loadedBankedCarry = 0;
               const loadedCarriedDates = loadedAppState.carriedDates || [];
               const loadedRolledOverDates = loadedAppState.rolledOverDates || [];
               const loadedReconciledDates = loadedAppState.reconciledDates || [];
@@ -522,7 +582,7 @@ export default function App() {
                     setDeskPausedAt(rollover.nextDeskPausedAt);
                     setDeskAccumulatedPausedMs(rollover.nextDeskAccumulatedPausedMs);
                     setStudyDeficitCarryForwardMinutes(rollover.nextStudyDeficitCarryForwardMinutes);
-                    setBankedCarryForwardMinutes(rollover.nextBankedCarryForwardMinutes);
+                    setBankedCarryForwardMinutes(0);
                     setCarriedDates(rollover.nextCarriedDates);
                     setRolledOverDates(rollover.nextRolledOverDates);
                     setReconciledDates(loadedReconciledDates);
@@ -555,6 +615,13 @@ export default function App() {
               if (f) setStudioTextStyle(f);
               const p = localStorage.getItem('ptt_progress_template_v1') as ProgressTemplateId | null;
               if (p) setProgressTemplate(p);
+              const dg = localStorage.getItem('ptt_desk_guard_hours_v1');
+              if (dg !== null) {
+                const parsedDg = Number(dg);
+                if (parsedDg === 0 || parsedDg === 8 || parsedDg === 10 || parsedDg === 12 || parsedDg === 14) {
+                  setDeskGuardMaxHours(parsedDg);
+                }
+              }
             } catch {
               // ignore storage read error
             }
@@ -657,25 +724,46 @@ export default function App() {
     mountedRef.current = true;
   }, []);
 
-  // Active Desk Elapsed timer (respects pause/resume and survives reload)
+  // Active Desk Elapsed timer: timestamp-driven 1s live counter (never drifts, single clean interval)
   useEffect(() => {
-    if (!isDeskLoggedIn || !deskLoginTimestamp) {
-      setDeskElapsedSeconds(0);
-      return;
-    }
-    const loginMs = new Date(deskLoginTimestamp).getTime();
-    if (isNaN(loginMs)) {
-      setDeskElapsedSeconds(0);
-      return;
-    }
-    const computeDeskSecs = () => {
-      const endMs = isDeskTimerPaused && deskPausedAt ? new Date(deskPausedAt).getTime() : Date.now();
-      return Math.max(0, Math.floor((endMs - loginMs - deskAccumulatedPausedMs) / 1000));
+    lastDeskWallTickRef.current = Date.now();
+    const syncElapsed = () => {
+      const nowMs = Date.now();
+      const wallGapMs = nowMs - lastDeskWallTickRef.current;
+      lastDeskWallTickRef.current = nowMs;
+      if (isDeskLoggedIn && !isDeskTimerPaused && wallGapMs >= 2 * 3600 * 1000) {
+        const gapMins = Math.round(wallGapMs / 60000);
+        setIdleJumpDetectedMinutes((prev) => Math.max(prev || 0, gapMins));
+        setDeskWarningDismissed(false);
+      }
+      setDeskElapsedSeconds(
+        computeDeskElapsedSeconds(
+          isDeskLoggedIn,
+          deskLoginTimestamp,
+          isDeskTimerPaused,
+          deskPausedAt,
+          deskAccumulatedPausedMs,
+          nowMs
+        )
+      );
     };
-    setDeskElapsedSeconds(computeDeskSecs());
-    if (isDeskTimerPaused) return;
-    const interval = setInterval(() => setDeskElapsedSeconds(computeDeskSecs()), 1000);
-    return () => clearInterval(interval);
+
+    syncElapsed();
+    if (!isDeskLoggedIn || !deskLoginTimestamp || isDeskTimerPaused) {
+      return;
+    }
+
+    const interval = window.setInterval(syncElapsed, 1000);
+    const onWakeCheck = () => {
+      if (document.visibilityState === 'visible') syncElapsed();
+    };
+    window.addEventListener('focus', syncElapsed);
+    document.addEventListener('visibilitychange', onWakeCheck);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncElapsed);
+      document.removeEventListener('visibilitychange', onWakeCheck);
+    };
   }, [isDeskLoggedIn, deskLoginTimestamp, isDeskTimerPaused, deskPausedAt, deskAccumulatedPausedMs]);
 
   // Active session timer ticker based on real timestamp delta minus paused duration
@@ -757,7 +845,7 @@ export default function App() {
   // previous-day Desk Timer is running.
   useEffect(() => {
     if (!isHydrated) return;
-    if (activeSession) return;
+    if (activeSession || isDayCloseOpen) return;
     if (openDeskOriginDate) {
       if (activeDate !== openDeskOriginDate) {
         setActiveDate(openDeskOriginDate);
@@ -799,7 +887,7 @@ export default function App() {
       setDeskAccumulatedPausedMs(rollover.nextDeskAccumulatedPausedMs);
     }
     setStudyDeficitCarryForwardMinutes(rollover.nextStudyDeficitCarryForwardMinutes);
-    setBankedCarryForwardMinutes(rollover.nextBankedCarryForwardMinutes);
+    setBankedCarryForwardMinutes(0);
     setCarriedDates(rollover.nextCarriedDates);
     setRolledOverDates(rollover.nextRolledOverDates);
     setLastRolloverDate(rollover.nextLastRolloverDate);
@@ -808,6 +896,7 @@ export default function App() {
   }, [
     isHydrated,
     activeSession,
+    isDayCloseOpen,
     activeDate,
     currentSystemDate,
     entries,
@@ -823,13 +912,6 @@ export default function App() {
     deskPausedAt,
     deskAccumulatedPausedMs,
   ]);
-
-  // Check if Riyaz is ticked on selectedDate
-  const todayRiyazEntry = useMemo(() => {
-    return entries.find(
-      (e) => e.type === 'music' && isEntryOnLocalDate(e, selectedDate)
-    );
-  }, [entries, selectedDate]);
 
   // Check latest Sleep entry logged on selectedDate
   const todaySleepEntry = useMemo(() => {
@@ -1018,11 +1100,14 @@ export default function App() {
       addXp(earnedXp);
     } else if (session.type === 'sleep') {
       addXp(30);
+    } else if (session.type === 'music' || session.type === 'habit') {
+      const earnedXp = Math.min(50, Math.max(10, Math.round(elapsedMins * 0.5)));
+      addXp(earnedXp);
     }
   };
 
   // Start Session (safely finalizes any previous running session & processes pending rollover first)
-  const handleStartSession = (type: EntryType, topic?: string) => {
+  const handleStartSession = (type: EntryType, topic?: string, habitId?: string) => {
     const now = new Date();
     const todayYmd = formatLocalYMD(now);
     let workingEntries = entries;
@@ -1071,7 +1156,7 @@ export default function App() {
 
       if (rollover.didRollover) {
         workingStudyDeficit = rollover.nextStudyDeficitCarryForwardMinutes;
-        workingBankedCarry = rollover.nextBankedCarryForwardMinutes;
+        workingBankedCarry = 0;
         workingCarriedDates = rollover.nextCarriedDates;
         workingRolledOverDates = rollover.nextRolledOverDates;
         workingDeskLoginTs = rollover.nextDeskLoginTimestamp;
@@ -1079,7 +1164,7 @@ export default function App() {
         workingDeskPausedMs = rollover.nextDeskAccumulatedPausedMs;
 
         setStudyDeficitCarryForwardMinutes(workingStudyDeficit);
-        setBankedCarryForwardMinutes(workingBankedCarry);
+        setBankedCarryForwardMinutes(0);
         setCarriedDates(workingCarriedDates);
         setRolledOverDates(workingRolledOverDates);
         setLastRolloverDate(rollover.nextLastRolloverDate);
@@ -1100,7 +1185,16 @@ export default function App() {
     setSelectedDate(sessionAssignedDate);
     setActiveSession({
       type,
-      topic: topic || (type === 'study' ? 'General Study' : type === 'life' ? 'Life Activity' : 'Break'),
+      topic:
+        topic ||
+        (type === 'study'
+          ? 'General Study'
+          : type === 'life'
+          ? 'Life Activity'
+          : type === 'music' || type === 'habit'
+          ? 'Habit Practice'
+          : 'Break'),
+      ...(habitId ? { habitId } : {}),
       startTime: now.toISOString(),
       assignedDate: sessionAssignedDate,
       notes: [],
@@ -1150,9 +1244,115 @@ export default function App() {
       setIsDeskTimerPaused(false);
       setDeskPausedAt(null);
     } else {
+      const pauseNowIso = new Date().toISOString();
       setIsDeskTimerPaused(true);
-      setDeskPausedAt(new Date().toISOString());
+      setDeskPausedAt(pauseNowIso);
     }
+  };
+
+  // Fix Session (Option C): subtract away/blank minutes cleanly, clamped strictly to current session time
+  const handleTrimDeskMinutes = (minutes: number) => {
+    if (!isDeskLoggedIn || !deskLoginTimestamp || !Number.isFinite(minutes) || minutes <= 0) return;
+    const loginMs = new Date(deskLoginTimestamp).getTime();
+    if (!Number.isFinite(loginMs)) return;
+    const effectiveEndMs =
+      isDeskTimerPaused && deskPausedAt ? new Date(deskPausedAt).getTime() : Date.now();
+    const safePaused = Math.max(0, deskAccumulatedPausedMs || 0);
+    const currentActiveMs = Math.max(0, effectiveEndMs - loginMs - safePaused);
+    const requestedTrimMs = Math.round(minutes * 60000);
+    if (requestedTrimMs > currentActiveMs) return;
+    setDeskAccumulatedPausedMs(safePaused + requestedTrimMs);
+    setIdleJumpDetectedMinutes(null);
+    setDeskWarningDismissed(true);
+  };
+
+  // Fix Session (Option A): correct start date/time of the open desk session and recalculate immediately
+  const handleAdjustDeskStartTime = (newStartIso: string) => {
+    if (!isDeskLoggedIn) return;
+    const newStartMs = new Date(newStartIso).getTime();
+    if (!Number.isFinite(newStartMs)) return;
+    const effectiveEndMs =
+      isDeskTimerPaused && deskPausedAt ? new Date(deskPausedAt).getTime() : Date.now();
+    if (newStartMs > effectiveEndMs) return;
+
+    const nextPausedAt =
+      isDeskTimerPaused && deskPausedAt && new Date(deskPausedAt).getTime() < newStartMs
+        ? newStartIso
+        : deskPausedAt;
+    const maxAllowedPaused = Math.max(0, effectiveEndMs - newStartMs);
+    const nextAccumulatedPaused =
+      deskAccumulatedPausedMs > maxAllowedPaused ? 0 : Math.max(0, deskAccumulatedPausedMs);
+
+    setDeskLoginTimestamp(newStartIso);
+    if (nextPausedAt !== deskPausedAt) {
+      setDeskPausedAt(nextPausedAt);
+    }
+    if (nextAccumulatedPaused !== deskAccumulatedPausedMs) {
+      setDeskAccumulatedPausedMs(nextAccumulatedPaused);
+    }
+    setIdleJumpDetectedMinutes(null);
+    setDeskWarningDismissed(false);
+  };
+
+  // Fix Session (Option B): end open Desk session retroactively at chosen past timestamp (isolated from Study/Break)
+  const handleCheckoutDeskAtCustomTime = (endIso: string) => {
+    if (!isDeskLoggedIn || !deskLoginTimestamp) return;
+    const endDate = new Date(endIso);
+    const loginDate = new Date(deskLoginTimestamp);
+    if (isNaN(endDate.getTime()) || isNaN(loginDate.getTime())) return;
+    if (endDate.getTime() <= loginDate.getTime() || endDate.getTime() > Date.now()) return;
+
+    const now = new Date();
+    const deskAssignedDate = formatLocalYMD(loginDate);
+    const effectivePauseMs = Math.min(
+      Math.max(0, deskAccumulatedPausedMs || 0),
+      Math.max(0, endDate.getTime() - loginDate.getTime())
+    );
+    const elapsedMs = Math.max(0, endDate.getTime() - loginDate.getTime() - effectivePauseMs);
+    const deskMins = Math.max(1, Math.round(elapsedMs / 60000));
+
+    const deskEntry: TimeEntry = {
+      id: `local_desk_${Date.now()}`,
+      userId: 'local_desktop_user',
+      type: 'desk',
+      action: 'stop',
+      topic: 'Active Desk Time',
+      startTime: deskLoginTimestamp,
+      endTime: endIso,
+      durationMinutes: deskMins,
+      assignedDate: deskAssignedDate,
+      source: 'manual',
+      createdAt: now.toISOString(),
+    };
+
+    const stopBoundaryEntry: TimeEntry = {
+      id: `local_boundary_${Date.now()}_stop`,
+      userId: 'local_desktop_user',
+      type: 'day_boundary',
+      action: 'stop',
+      topic: 'Desk Logout (Recovered)',
+      startTime: endIso,
+      endTime: endIso,
+      durationMinutes: 0,
+      assignedDate: deskAssignedDate,
+      source: 'manual',
+      createdAt: now.toISOString(),
+    };
+
+    setEntries((prev) =>
+      [...prev, deskEntry, stopBoundaryEntry].sort(
+        (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+      )
+    );
+
+    setIsDeskLoggedIn(false);
+    setIsDeskTimerPaused(false);
+    setDeskPausedAt(null);
+    setDeskAccumulatedPausedMs(0);
+    setDeskElapsedSeconds(0);
+    setIdleJumpDetectedMinutes(null);
+    setDeskWarningDismissed(false);
+    playEarnedChime();
   };
 
   // Retroactively log non-study Life / Leisure activity ("I already watched TV for 1.5h")
@@ -1380,8 +1580,9 @@ export default function App() {
 
     setEntries((prev) => prev.filter((e) => e.id !== entryId));
 
-    if (entryToDelete.type === 'music') {
-      addXp(-50);
+    if (entryToDelete.type === 'music' || entryToDelete.type === 'habit') {
+      const xpToDeduct = Math.min(50, Math.max(10, Math.round((entryToDelete.durationMinutes || 0) * 0.5)));
+      addXp(-xpToDeduct);
     } else if (entryToDelete.type === 'study') {
       const xpToDeduct = Math.min(60, Math.round((entryToDelete.durationMinutes || 0) * 0.5));
       addXp(-xpToDeduct);
@@ -1423,49 +1624,6 @@ export default function App() {
       )
     );
     addXp(30);
-    playEarnedChime();
-  };
-
-  // Toggle Riyaz helper
-  const handleToggleRiyaz = (options?: {
-    startTimeIso?: string;
-    endTimeIso?: string;
-    durationMinutes?: number;
-  }) => {
-    const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
-    if (todayRiyazEntry && !options) {
-      handleDeleteEntry(todayRiyazEntry.id);
-      return;
-    }
-
-    const now = new Date();
-    const startIso = options?.startTimeIso || now.toISOString();
-    const durMins = options?.durationMinutes || 180;
-    const endIso =
-      options?.endTimeIso ||
-      new Date(new Date(startIso).getTime() + durMins * 60000).toISOString();
-
-    const newEntry: TimeEntry = {
-      id: `local_riyaz_${Date.now()}`,
-      userId: 'local_desktop_user',
-      type: 'music',
-      action: 'tick',
-      topic: 'Riyaz (Music Practice)',
-      habitId: 'music',
-      startTime: startIso,
-      endTime: endIso,
-      durationMinutes: durMins,
-      assignedDate: writeDate,
-      source: 'manual',
-      createdAt: new Date().toISOString(),
-    };
-
-    setEntries((prev) =>
-      [...prev.filter((e) => e.id !== todayRiyazEntry?.id), newEntry].sort(
-        (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
-      )
-    );
-    addXp(50);
     playEarnedChime();
   };
 
@@ -1627,6 +1785,9 @@ export default function App() {
       setIsDeskTimerPaused(false);
       setDeskPausedAt(null);
       setDeskAccumulatedPausedMs(0);
+      setDeskElapsedSeconds(0);
+      setIdleJumpDetectedMinutes(null);
+      setDeskWarningDismissed(false);
       if (!activeSession) {
         setActiveDate(todayYmd);
         setSelectedDate(todayYmd);
@@ -1687,6 +1848,8 @@ export default function App() {
       setIsDeskTimerPaused(false);
       setDeskPausedAt(null);
       setDeskAccumulatedPausedMs(0);
+      setIdleJumpDetectedMinutes(null);
+      setDeskWarningDismissed(false);
       // Open Day-End Audit modal first (it auto-checks missing quotas/habits or celebrates!)
       setIsDayCloseOpen(true);
     }
@@ -1702,7 +1865,7 @@ export default function App() {
 
     if (data.action === 'carry_forward' && data.carryForwardApproved) {
       setStudyDeficitCarryForwardMinutes(studyDeficitMinutes);
-      setBankedCarryForwardMinutes((prev) => prev + breakSurplusMinutes);
+      setBankedCarryForwardMinutes(0);
       setCarriedDates((prev) => (prev.includes(selectedDate) ? prev : [...prev, selectedDate]));
     } else if (data.action === 'send_to_vault' && studyDeficitMinutes > 0) {
       const lostHours = Math.round((studyDeficitMinutes / 60) * 10) / 10;
@@ -1717,6 +1880,7 @@ export default function App() {
       };
       setVaultEntries((prev) => [...prev, vaultItem]);
       setStudyDeficitCarryForwardMinutes(0);
+      setBankedCarryForwardMinutes(0);
     }
 
     setReconciledDates((prev) => (prev.includes(selectedDate) ? prev : [...prev, selectedDate]));
@@ -1731,131 +1895,6 @@ export default function App() {
       type: 'logout',
       timestamp: nowIso,
     });
-  };
-
-  // Unified Shortcode Command Handler (lives in Study Quota Card 02)
-  const handleShortcodeCommand = (rawCommand: string) => {
-    const trimmed = rawCommand.trim();
-    const cmd = trimmed.toLowerCase();
-    if (!cmd) return;
-
-    const parsePastWindow = (rest: string, defaultTopic: string) => {
-      const m = rest.match(/^(.*?)\s*(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minutes?)?$/i);
-      if (!m) return null;
-      const numVal = parseFloat(m[2]);
-      if (isNaN(numVal) || numVal <= 0) return null;
-      const unit = (m[3] || '').toLowerCase();
-      const durMins = unit.startsWith('m')
-        ? Math.round(numVal)
-        : unit.startsWith('h') || numVal <= 12
-        ? Math.round(numVal * 60)
-        : Math.round(numVal);
-      const now = new Date();
-      const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
-      const endD = writeDate === formatLocalYMD(now) ? now : new Date(`${writeDate}T20:00:00`);
-      const startD = new Date(endD.getTime() - durMins * 60000);
-      return {
-        topic: m[1].trim() || defaultTopic,
-        durationMinutes: Math.max(1, durMins),
-        startTimeIso: startD.toISOString(),
-        endTimeIso: endD.toISOString(),
-        assignedDate: writeDate,
-      };
-    };
-
-    if (cmd === 'pause') {
-      handlePauseSession();
-    } else if (cmd === 'resume') {
-      handleResumeSession();
-    } else if (cmd.startsWith('s on ') || cmd.startsWith('study on ')) {
-      const topic = trimmed.slice(cmd.indexOf('on ') + 3).trim();
-      handleStartSession('study', topic || 'General Study');
-    } else if (cmd === 's on' || cmd === 'study on') {
-      handleStartSession('study', 'General Study');
-    } else if (cmd === 's off' || cmd === 'study off') {
-      handleStopSession();
-    } else if (cmd === 'bon' || cmd === 'break on' || cmd === 'b on') {
-      handleStartSession('break', 'Break');
-    } else if (cmd === 'boff' || cmd === 'break off' || cmd === 'b off') {
-      handleStopSession();
-    } else if (cmd === 'c on' || cmd === 'content on') {
-      handleStartSession('content', 'Content Creation');
-    } else if (cmd === 'c off' || cmd === 'content off') {
-      handleStopSession();
-    } else if (cmd === 'sl on' || cmd === 'sleep on') {
-      handleStartSession('sleep', 'Restorative Sleep');
-    } else if (cmd === 'sl off' || cmd === 'sleep off') {
-      handleStopSession();
-    } else if (cmd.startsWith('s ') || cmd.startsWith('study ')) {
-      const rest = trimmed.replace(/^(study|s)\s+/i, '').trim();
-      const parsed = parsePastWindow(rest, 'General Study');
-      if (parsed) {
-        handleLogPastEntry({ type: 'study', ...parsed });
-      }
-    } else if (cmd.startsWith('b ') || cmd.startsWith('break ')) {
-      const rest = trimmed.replace(/^(break|b)\s+/i, '').trim();
-      const parsed = parsePastWindow(rest, 'Break');
-      if (parsed) {
-        handleLogPastEntry({ type: 'break', ...parsed });
-      }
-    } else if (cmd.startsWith('c ') || cmd.startsWith('content ')) {
-      const rest = trimmed.replace(/^(content|c)\s+/i, '').trim();
-      const parsed = parsePastWindow(rest, 'Content Creation');
-      if (parsed) {
-        handleLogPastEntry({ type: 'content', ...parsed });
-      }
-    } else if (cmd.startsWith('desk ')) {
-      const rest = trimmed.replace(/^desk\s+/i, '').trim();
-      const parsed = parsePastWindow(rest, 'Active Desk Time');
-      if (parsed) {
-        handleLogPastEntry({ type: 'desk', ...parsed });
-      }
-    } else if (cmd.startsWith('sleep') || cmd.startsWith('sl ')) {
-      const parts = cmd.split(/\s+/);
-      const parsedH = parts.length > 1 ? parseFloat(parts[1]) : 8;
-      const validH = isNaN(parsedH) || parsedH <= 0 ? 8 : parsedH;
-      const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
-      const [y, m, d] = writeDate.split('-').map(Number);
-      const startDate = new Date(y, m - 1, d, 1, 0, 0, 0);
-      const durMins = Math.round(validH * 60);
-      const endDate = new Date(startDate.getTime() + durMins * 60000);
-      handleLogCustomSleep({
-        startTimeIso: startDate.toISOString(),
-        endTimeIso: endDate.toISOString(),
-        durationMinutes: durMins,
-      });
-    } else if (cmd === 'login' || cmd === 'on desk') {
-      handleDayBoundary('start');
-    } else if (cmd === 'logout' || cmd === 'off desk' || cmd === 'otd') {
-      handleDayBoundary('stop');
-    } else if (cmd === 'undo' && lastLoggedEntry) {
-      handleDeleteEntry(lastLoggedEntry.id);
-    } else {
-      const matchedHabit = habits.find(
-        (h) =>
-          cmd === h.shortcode.toLowerCase() ||
-          cmd.startsWith(`${h.shortcode.toLowerCase()} `) ||
-          (h.id === 'music' && (cmd.startsWith('riyaz') || cmd.startsWith('music')))
-      );
-
-      if (matchedHabit) {
-        const parts = cmd.split(/\s+/);
-        const parsedH =
-          parts.length > 1 ? parseFloat(parts[1]) : matchedHabit.defaultDurationHours;
-        const validH =
-          isNaN(parsedH) || parsedH <= 0 ? matchedHabit.defaultDurationHours : parsedH;
-
-        const now = new Date();
-        const durMins = Math.round(validH * 60);
-        const end = new Date(now.getTime() + durMins * 60000);
-
-        handleToggleHabit(matchedHabit, {
-          startTimeIso: now.toISOString(),
-          endTimeIso: end.toISOString(),
-          durationMinutes: durMins,
-        });
-      }
-    }
   };
 
   // Achievements CRUD (strictly user-written / user-managed)
@@ -2014,6 +2053,7 @@ export default function App() {
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
             unreconciledCount={unreconciledDays.length}
+            isCosmicTheme={studioTheme === 'cosmic'}
           />
         )}
 
@@ -2034,8 +2074,8 @@ export default function App() {
         {currentTab === 'desk' && (
           <div className="space-y-10 sm:space-y-12">
             {/* Quick Step Navigation Strip + Interactive Studio Design & Personality Switcher */}
-            <div className="cosmic-surface sticky top-[56px] lg:top-[58px] z-30 py-2.5 px-4 bg-[#101014]/90 backdrop-blur-md border border-zinc-800/80 rounded-xl flex items-center justify-between gap-3 text-xs shadow-xl shadow-black/50 transition-colors duration-500">
-              <div className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto scrollbar-none">
+            <div className="cosmic-surface sticky top-[56px] lg:top-[58px] z-30 py-2.5 px-4 bg-[#101014]/90 backdrop-blur-md border border-zinc-800/80 rounded-xl flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 text-xs shadow-xl shadow-black/50 transition-colors duration-500">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 overflow-x-auto scrollbar-none pr-1">
                 <span className="label-scandi text-emerald-400 shrink-0">
                   Desk Flow
                 </span>
@@ -2073,12 +2113,14 @@ export default function App() {
               </div>
 
               {/* Multi-Personality Studio Design, Background & Text Style Picker */}
-              <StudioDesignPicker
-                currentTheme={studioTheme}
-                onSelectTheme={handleSelectStudioTheme}
-                currentTextStyle={studioTextStyle}
-                onSelectTextStyle={handleSelectStudioTextStyle}
-              />
+              <div className="shrink-0 ml-auto">
+                <StudioDesignPicker
+                  currentTheme={studioTheme}
+                  onSelectTheme={handleSelectStudioTheme}
+                  currentTextStyle={studioTextStyle}
+                  onSelectTextStyle={handleSelectStudioTextStyle}
+                />
+              </div>
             </div>
 
             {/* Step 01: Merged Cosmic Observatory Hero & Desk Command Center */}
@@ -2104,6 +2146,8 @@ export default function App() {
                 onDayBoundary={handleDayBoundary}
                 isDeskLoggedIn={isDeskLoggedIn}
                 deskLoginTimestamp={deskLoginTimestamp}
+                deskPausedAt={deskPausedAt}
+                deskAccumulatedPausedMs={deskAccumulatedPausedMs}
                 deskElapsedSeconds={deskElapsedSeconds}
                 isDeskTimerPaused={isDeskTimerPaused}
                 onToggleDeskTimerPause={handleToggleDeskTimerPause}
@@ -2118,12 +2162,20 @@ export default function App() {
                 level={profile.level || 1}
                 totalXp={profile.totalXp || 0}
                 currentStreak={profile.currentStreak || 1}
+                onTrimDeskMinutes={handleTrimDeskMinutes}
+                onAdjustDeskStartTime={handleAdjustDeskStartTime}
+                onCheckoutDeskAtCustomTime={handleCheckoutDeskAtCustomTime}
+                deskGuardMaxHours={deskGuardMaxHours}
+                onChangeDeskGuardMaxHours={handleChangeDeskGuardMaxHours}
+                idleJumpDetectedMinutes={idleJumpDetectedMinutes}
+                deskWarningDismissed={deskWarningDismissed}
+                onDismissIdleWarning={() => setDeskWarningDismissed(true)}
               />
             </section>
 
             {/* Step 02, 03, 04: The Core Quota Triad */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {/* Step 02: 6-Hour Study Quota Card + S on + Quick Shortcode Bar */}
+              {/* Step 02: 6-Hour Study Quota Card + S on */}
               <section id="section-focus" className="scroll-mt-28 space-y-3">
                 <div className="flex items-baseline gap-2 pb-2 border-b border-emerald-500/25">
                   <span className="text-sm font-mono font-bold text-emerald-400">02.</span>
@@ -2144,7 +2196,6 @@ export default function App() {
                   onPauseSession={handlePauseSession}
                   onResumeSession={handleResumeSession}
                   onStopSession={handleStopSession}
-                  onShortcodeSubmit={handleShortcodeCommand}
                   onLogPastStudy={(opts) => handleLogPastEntry(opts)}
                   onOpenProgress={() => setProgressModalActivity('study')}
                 />
@@ -2225,17 +2276,34 @@ export default function App() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {habits.map((habit) => (
-                  <HabitCard
-                    key={habit.id}
-                    habit={habit}
-                    todayEntries={entries}
-                    onToggleHabit={handleToggleHabit}
-                    onEditHabit={() => setIsHabitsManagerOpen(true)}
-                    onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
-                    selectedDate={selectedDate}
-                  />
-                ))}
+                {habits.map((habit) => {
+                  const isThisHabitActive =
+                    !!activeSession &&
+                    (activeSession.habitId === habit.id ||
+                      (habit.id === 'music' && activeSession.type === 'music') ||
+                      (!activeSession.habitId &&
+                        activeSession.type === habit.entryType &&
+                        activeSession.topic?.toLowerCase() === habit.name.toLowerCase()));
+                  return (
+                    <HabitCard
+                      key={habit.id}
+                      habit={habit}
+                      todayEntries={entries}
+                      isHabitActive={isThisHabitActive}
+                      isSessionPaused={isThisHabitActive ? !!activeSession?.isPaused : false}
+                      activeHabitDurationSeconds={isThisHabitActive ? activeSeconds : 0}
+                      onStartHabitTimer={(h) => handleStartSession(h.entryType, h.name, h.id)}
+                      onPauseSession={handlePauseSession}
+                      onResumeSession={handleResumeSession}
+                      onStopSession={handleStopSession}
+                      onLogCustomHabit={handleToggleHabit}
+                      onUndoEntry={handleDeleteEntry}
+                      onEditHabit={() => setIsHabitsManagerOpen(true)}
+                      onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
+                      selectedDate={selectedDate}
+                    />
+                  );
+                })}
               </div>
             </section>
 

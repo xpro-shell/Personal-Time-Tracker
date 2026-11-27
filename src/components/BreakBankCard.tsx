@@ -394,15 +394,15 @@ export const BreakBankCard: React.FC<BreakBankCardProps> = ({
         </div>
       )}
 
-      {/* Bottom Controls: Carry-Forward Reserve + Dedicated Break (bon) Button */}
+      {/* Bottom Controls: Daily Break Reset Info + Dedicated Break (bon) Button */}
       <div className="pt-3.5 border-t border-zinc-800/80 space-y-3 relative">
         <div className="flex items-center justify-between text-xs font-mono tabular-nums text-zinc-400">
           <div className="flex items-center gap-1.5">
             <TrendingUp className="w-3.5 h-3.5 text-amber-400" />
-            <span>Carry-Forward Reserve:</span>
+            <span>Daily Break Quota:</span>
           </div>
-          <span className="text-amber-300 font-semibold">
-            +{Math.round((bankedCarryForwardMinutes / 60) * 10) / 10}h
+          <span className="text-zinc-300 font-medium">
+            Resets 2h daily (no carry-forward)
           </span>
         </div>
 

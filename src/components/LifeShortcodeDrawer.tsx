@@ -5,6 +5,7 @@ import {
   Footprints,
   Gamepad2,
   History,
+  MousePointerClick,
   Pause,
   Phone,
   Pin,
@@ -18,12 +19,13 @@ import {
   Wrench,
   X,
   Youtube,
-  Zap,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
-import { ActiveSession, TimeEntry } from '../types/tracker';
 import { isEntryOnLocalDate } from '../lib/sessionRollover';
+import { ActiveSession, TimeEntry } from '../types/tracker';
+
+const LIFE_HOVER_PREF_KEY = 'ptt_life_hover_open_v1';
 
 interface LifeShortcodeDrawerProps {
   activeSession: ActiveSession | null;
@@ -50,27 +52,6 @@ const LIFE_ACTIVITY_PRESETS = [
 
 const QUICK_DURATIONS = [15, 30, 45, 60, 90, 120];
 
-const SHORTCODE_ALIASES: Record<string, string> = {
-  tv: 'Watching Television',
-  television: 'Watching Television',
-  movie: 'Movie / Cinema',
-  meal: 'Meal / Food',
-  lunch: 'Lunch',
-  dinner: 'Dinner',
-  breakfast: 'Breakfast',
-  walk: 'Outdoor Walk',
-  call: 'Phone / Family Call',
-  yt: 'YouTube / Media',
-  youtube: 'YouTube / Media',
-  reels: 'Short Video / Reels',
-  game: 'Gaming',
-  gaming: 'Gaming',
-  chore: 'Home Chores',
-  chores: 'Home Chores',
-  tea: 'Tea / Coffee',
-  nap: 'Power Nap',
-};
-
 export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
   activeSession,
   todayEntries,
@@ -85,7 +66,18 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
 
-  const [shortcodeInput, setShortcodeInput] = useState('');
+  // User preference: whether hovering left edge or swiping opens the Life drawer automatically
+  const [openOnHoverSwipe, setOpenOnHoverSwipe] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(LIFE_HOVER_PREF_KEY);
+      if (saved === 'false') return false;
+      if (saved === 'true') return true;
+    } catch {
+      // ignore storage error
+    }
+    return true;
+  });
+
   const [activityTopic, setActivityTopic] = useState('Watching Television');
   const [mode, setMode] = useState<'did' | 'start'>('did');
   const [durationMins, setDurationMins] = useState<number>(45);
@@ -108,6 +100,24 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
     return lifeEntriesToday.reduce((sum, e) => sum + (e.durationMinutes || 0), 0);
   }, [lifeEntriesToday]);
 
+  const toggleHoverSwipePref = () => {
+    playDeskClick();
+    setOpenOnHoverSwipe((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(LIFE_HOVER_PREF_KEY, String(next));
+      } catch {
+        // ignore storage error
+      }
+      showFeedback(
+        next
+          ? 'Edge hover & swipe open enabled'
+          : 'Click-only mode enabled (hover/swipe disabled)'
+      );
+      return next;
+    });
+  };
+
   const showFeedback = (msg: string) => {
     setFeedbackMsg(msg);
     window.setTimeout(() => {
@@ -123,12 +133,13 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
   };
 
   const handleEdgeMouseEnter = () => {
+    if (!openOnHoverSwipe) return;
     clearHoverTimer();
     setIsOpen(true);
   };
 
   const handleDrawerMouseLeave = () => {
-    if (isPinned) return;
+    if (isPinned || !openOnHoverSwipe) return;
     // Don't auto-close while the user is focused inside an input field in the drawer
     const activeEl = document.activeElement;
     if (activeEl && drawerRef.current?.contains(activeEl)) {
@@ -140,7 +151,7 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
     }, 320);
   };
 
-  // Global Touch Swipe Gesture (Mobile Swipe Left or Left-Edge Swipe Open) + Escape Key
+  // Global Touch Swipe Gesture (respects openOnHoverSwipe preference) + Escape Key
   useEffect(() => {
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
@@ -168,6 +179,7 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
       if (Math.abs(dx) < 55 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
 
       if (!isOpen) {
+        if (!openOnHoverSwipe) return;
         // Swipe left anywhere on mobile OR swipe right from left screen edge
         if (dx < -65 || (start.x <= 42 && dx > 45)) {
           setIsOpen(true);
@@ -195,90 +207,7 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       clearHoverTimer();
     };
-  }, [isOpen]);
-
-  // Natural Shortcode Parser for Non-Study Activities
-  // Examples: "tv on", "tv off", "tv 1.5", "watched cricket 45m", "dinner 30m", "walk on"
-  const handleShortcodeSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const raw = shortcodeInput.trim();
-    if (!raw) return;
-
-    const lower = raw.toLowerCase();
-
-    // Stop active life timer
-    if (lower === 'off' || lower === 'stop' || lower.endsWith(' off') || lower.endsWith(' stop')) {
-      if (activeSession) {
-        playDeskClick();
-        onStopSession();
-        showFeedback(`Stopped "${activeSession.topic || activeSession.type}"`);
-        setShortcodeInput('');
-      } else {
-        showFeedback('No active timer running right now.');
-      }
-      return;
-    }
-
-    // Start live timer ("tv on", "started watching tv", "walk start")
-    if (
-      lower.endsWith(' on') ||
-      lower.endsWith(' start') ||
-      lower.startsWith('started ') ||
-      lower.startsWith('start ')
-    ) {
-      let cleaned = raw
-        .replace(/\b(on|start|started)\b/gi, '')
-        .trim();
-      const alias = SHORTCODE_ALIASES[cleaned.toLowerCase()];
-      const finalTopic = alias || cleaned || 'Life Activity';
-      playDeskClick();
-      onStartLifeTimer(finalTopic);
-      showFeedback(`Started live timer: ${finalTopic}`);
-      setShortcodeInput('');
-      return;
-    }
-
-    // Check for duration suffix or embedded duration: "tv 1.5", "tv 45m", "dinner 1h", "watched tv 90m"
-    const durationMatch = raw.match(/^(.*?)\s+(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minutes?)?$/i);
-    if (durationMatch) {
-      let labelPart = durationMatch[1].replace(/^(did|watched)\s+/i, '').trim();
-      const numVal = parseFloat(durationMatch[2]);
-      const unit = (durationMatch[3] || '').toLowerCase();
-
-      if (!isNaN(numVal) && numVal > 0) {
-        const computedMins =
-          unit.startsWith('m')
-            ? Math.round(numVal)
-            : unit.startsWith('h') || numVal <= 8
-            ? Math.round(numVal * 60)
-            : Math.round(numVal);
-
-        const alias = SHORTCODE_ALIASES[labelPart.toLowerCase()];
-        const finalTopic = alias || labelPart || 'Life Activity';
-
-        playEarnedChime();
-        onLogPastLifeActivity({ topic: finalTopic, durationMinutes: Math.max(1, computedMins) });
-        showFeedback(`Logged ${finalTopic} (${computedMins}m)`);
-        setShortcodeInput('');
-        return;
-      }
-    }
-
-    // Fallback: single word alias or plain text -> use current Mode toggle ("Started Now" vs "Already Did")
-    const cleanedWord = raw.replace(/^(did|watched)\s+/i, '').trim();
-    const resolvedTopic = SHORTCODE_ALIASES[cleanedWord.toLowerCase()] || cleanedWord;
-
-    if (mode === 'start') {
-      playDeskClick();
-      onStartLifeTimer(resolvedTopic);
-      showFeedback(`Started live timer: ${resolvedTopic}`);
-    } else {
-      playEarnedChime();
-      onLogPastLifeActivity({ topic: resolvedTopic, durationMinutes: durationMins });
-      showFeedback(`Logged ${resolvedTopic} (${durationMins}m)`);
-    }
-    setShortcodeInput('');
-  };
+  }, [isOpen, openOnHoverSwipe]);
 
   const handleBuilderAction = () => {
     const cleanTopic = activityTopic.trim() || 'Life Activity';
@@ -303,17 +232,19 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
 
   return (
     <>
-      {/* Desktop Left-Edge Invisible Hover Strip */}
-      <div
-        onMouseEnter={handleEdgeMouseEnter}
-        className="fixed left-0 top-[18%] bottom-[18%] w-3 z-40 hidden md:block"
-        aria-hidden="true"
-      />
+      {/* Desktop Left-Edge Invisible Hover Strip (only active when user enables Hover/Swipe open) */}
+      {openOnHoverSwipe && (
+        <div
+          onMouseEnter={handleEdgeMouseEnter}
+          className="fixed left-0 top-[18%] bottom-[18%] w-3 z-40 hidden md:block"
+          aria-hidden="true"
+        />
+      )}
 
-      {/* Always-Discoverable Left Edge Button (Hover on PC / Tap or Swipe Left on Mobile) */}
+      {/* Always-Discoverable Left Edge Button (Hover if enabled, or Click anytime) */}
       <button
         type="button"
-        onMouseEnter={handleEdgeMouseEnter}
+        onMouseEnter={openOnHoverSwipe ? handleEdgeMouseEnter : undefined}
         onClick={() => {
           playDeskClick();
           setIsOpen(true);
@@ -323,8 +254,12 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
             ? 'bg-gradient-to-b from-pink-500 to-rose-600 border-pink-300 text-white shadow-[0_0_22px_rgba(236,72,153,0.6)]'
             : 'bg-[#121218]/95 hover:bg-zinc-900 border-pink-500/40 hover:border-pink-400 text-pink-200 hover:pl-2.5'
         } ${isOpen ? 'opacity-0 pointer-events-none -translate-x-2' : 'opacity-100'}`}
-        title="Hover or swipe left: Quick Life Shortcode (TV, Meals, Walks, Non-Study)"
-        aria-label="Open Life Activity Shortcode Drawer"
+        title={
+          openOnHoverSwipe
+            ? 'Hover, swipe, or click to open Life & Leisure tracker'
+            : 'Click to open Life & Leisure tracker (hover-open is Off)'
+        }
+        aria-label="Open Life Activity Drawer"
       >
         <Tv className={`w-4 h-4 ${isLifeTimerActive ? 'animate-pulse' : 'text-pink-400'}`} />
         <span className="text-[10px] font-mono font-bold tracking-widest uppercase [writing-mode:vertical-rl] rotate-180">
@@ -333,7 +268,7 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
         <ChevronRight className="w-3 h-3 text-pink-400" />
       </button>
 
-      {/* Backdrop when pinned/tapped open */}
+      {/* Backdrop when open */}
       {isOpen && (
         <div
           onClick={() => {
@@ -344,12 +279,12 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
         />
       )}
 
-      {/* Slide-Out Left Shortcode Drawer */}
+      {/* Slide-Out Left Life & Leisure Drawer */}
       <aside
         ref={drawerRef}
         onMouseEnter={clearHoverTimer}
         onMouseLeave={handleDrawerMouseLeave}
-        aria-label="Life Activity Shortcode Drawer"
+        aria-label="Life Activity Drawer"
         className={`fixed top-0 left-0 bottom-0 z-50 w-[90vw] max-w-[380px] bg-[#0e0f14]/98 backdrop-blur-xl border-r border-pink-500/35 shadow-[20px_0_60px_-15px_rgba(0,0,0,0.9)] flex flex-col transition-transform duration-250 ease-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
@@ -362,10 +297,10 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="font-display text-base font-semibold text-white truncate">
-                Life & Leisure Shortcode
+                Life &amp; Leisure
               </h3>
               <p className="text-[11px] font-sans text-zinc-400 truncate">
-                TV, meals, walks & anything non-study
+                TV, meals, walks &amp; anything non-study
               </p>
             </div>
           </div>
@@ -403,6 +338,41 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
 
         {/* Drawer Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          {/* Open-Behavior Preference Toggle (Hover / Left Swipe vs Click Only) */}
+          <div className="px-3 py-2.5 rounded-xl bg-zinc-950/85 border border-zinc-800/90 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2 min-w-0">
+              <MousePointerClick className="w-4 h-4 text-pink-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-zinc-200">
+                  Open on Left Hover / Swipe
+                </div>
+                <div className="text-[11px] font-sans text-zinc-400 leading-tight mt-0.5">
+                  {openOnHoverSwipe
+                    ? 'Auto-opens when hovering or swiping left edge'
+                    : 'Only opens when you click the Life tab'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={openOnHoverSwipe}
+              onClick={toggleHoverSwipePref}
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                openOnHoverSwipe
+                  ? 'bg-pink-500/80 border-pink-300'
+                  : 'bg-zinc-800 border-zinc-700'
+              }`}
+              title={openOnHoverSwipe ? 'Turn off hover/swipe auto-open' : 'Turn on hover/swipe auto-open'}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                  openOnHoverSwipe ? 'translate-x-4' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* Active Life Timer Banner if Running */}
           {isLifeTimerActive && activeSession && (
             <div
@@ -478,35 +448,7 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
             </div>
           )}
 
-          {/* 1. Fast Command Shortcode Input */}
-          <form onSubmit={handleShortcodeSubmit} className="space-y-2">
-            <label htmlFor="life-shortcode-input" className="label-scandi text-pink-300 flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5" /> Quick Shortcode Command
-            </label>
-            <div className="relative">
-              <input
-                id="life-shortcode-input"
-                type="text"
-                value={shortcodeInput}
-                onChange={(e) => setShortcodeInput(e.target.value)}
-                placeholder="e.g. tv on, tv 1.5, dinner 45m, tv off"
-                className="w-full px-3 py-2.5 pr-16 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-xl text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-pink-400"
-              />
-              <button
-                type="submit"
-                className="interactive-press absolute right-1.5 top-1.5 px-2.5 py-1 text-[11px] font-mono font-bold text-zinc-950 bg-pink-400 hover:bg-pink-300 rounded-lg transition-colors cursor-pointer"
-              >
-                Run ↵
-              </button>
-            </div>
-            <p className="text-[11px] font-mono text-zinc-500 leading-relaxed">
-              Try <span className="text-zinc-300">tv on</span> (started now),{' '}
-              <span className="text-zinc-300">tv 1.5</span> (did 1.5h),{' '}
-              <span className="text-zinc-300">walk 30m</span>, or <span className="text-zinc-300">tv off</span>.
-            </p>
-          </form>
-
-          {/* 2. Quick Activity Chips + Did vs Started Mode Builder */}
+          {/* Quick Activity Chips + Did vs Started Mode Builder */}
           <div className="p-3.5 rounded-xl bg-zinc-950/85 border border-zinc-800/90 space-y-3.5">
             <div>
               <span className="label-scandi text-zinc-400 block mb-2">
@@ -660,11 +602,11 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
             </button>
           </div>
 
-          {/* 3. Today's Logged Non-Study Life Activities */}
+          {/* Today's Logged Non-Study Life Activities */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="label-scandi text-zinc-400">
-                Today's Life Logs ({lifeEntriesToday.length})
+                Today&apos;s Life Logs ({lifeEntriesToday.length})
               </span>
               <span className="text-[11px] font-mono text-pink-300 font-semibold">
                 {formatDurationLabel(totalLifeMinutesToday)} total

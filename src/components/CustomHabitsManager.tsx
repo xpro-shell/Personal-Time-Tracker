@@ -152,7 +152,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
           </h2>
         </div>
         <p className="text-xs text-zinc-400 mb-5">
-          Rename Riyaz or add your own daily habits (Gym, Reading, Meditation, Deep Work) with custom durations, auto-extensions, and desk shortcodes.
+          Rename Riyaz or add your own daily habits (Gym, Reading, Meditation, Deep Work) with custom daily targets and icons.
         </p>
 
         {/* Existing Habits List */}
@@ -199,7 +199,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                         )}
                       </div>
                       <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
-                        Target: {Math.round(habit.dailyTargetMinutes / 60)}h · Auto-extend: +{habit.defaultDurationHours}h · Shortcode: <code className="text-emerald-400">{habit.shortcode}</code>
+                        Daily Target: {Math.round((habit.dailyTargetMinutes / 60) * 10) / 10}h · Default Window: {habit.defaultDurationHours}h
                       </div>
                     </div>
                   </div>
@@ -271,20 +271,6 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   placeholder="e.g. Guitar Practice, Gym Workout, Book Reading"
-                  className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
-                />
-              </div>
-
-              {/* Shortcode */}
-              <div>
-                <label className="label-scandi block text-zinc-400 mb-1.5">
-                  Desk Shortcode
-                </label>
-                <input
-                  type="text"
-                  value={formShortcode}
-                  onChange={(e) => setFormShortcode(e.target.value)}
-                  placeholder="e.g. gym, read, guitar"
                   className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                 />
               </div>
