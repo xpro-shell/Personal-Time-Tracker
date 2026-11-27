@@ -1,5 +1,5 @@
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import React, { useRef } from 'react';
+import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 interface DateNavigatorProps {
   selectedDate: string; // YYYY-MM-DD
@@ -24,19 +24,62 @@ export function isSameLocalDate(isoOrDateStr: string | undefined, targetYmd: str
   return isoOrDateStr.startsWith(targetYmd);
 }
 
+function parseLocalDateSafe(dStr: string): Date {
+  if (typeof dStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dStr)) {
+    const [y, m, d] = dStr.split('-').map(Number);
+    const parsed = new Date(y, m - 1, d);
+    if (!isNaN(parsed.getTime())) return parsed;
+  }
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
 export const DateNavigator: React.FC<DateNavigatorProps> = ({
   selectedDate,
   onSelectDate,
   isCosmicTheme = false,
 }) => {
-  const dateInputRef = useRef<HTMLInputElement>(null);
+  const pickerContainerRef = useRef<HTMLDivElement>(null);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
 
-  const parseDate = (dStr: string) => {
-    const [y, m, d] = dStr.split('-').map(Number);
-    return new Date(y, m - 1, d);
-  };
+  const currentDateObj = parseLocalDateSafe(selectedDate);
+  const [viewMonth, setViewMonth] = useState<{ year: number; month: number }>(() => ({
+    year: currentDateObj.getFullYear(),
+    month: currentDateObj.getMonth(),
+  }));
 
-  const currentDateObj = parseDate(selectedDate);
+  // Sync viewed calendar month whenever selectedDate changes externally
+  useEffect(() => {
+    const d = parseLocalDateSafe(selectedDate);
+    setViewMonth({ year: d.getFullYear(), month: d.getMonth() });
+  }, [selectedDate]);
+
+  // Close calendar popover on outside click or Escape
+  useEffect(() => {
+    if (!isPickerOpen) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (
+        pickerContainerRef.current &&
+        !pickerContainerRef.current.contains(e.target as Node)
+      ) {
+        setIsPickerOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isPickerOpen]);
+
   const dayOfWeek = currentDateObj.getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
   const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
@@ -88,19 +131,41 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
     onSelectDate(formatLocalYMD(newD));
   };
 
-  const openNativePicker = () => {
-    const input = dateInputRef.current;
-    if (!input) return;
-    try {
-      if (typeof input.showPicker === 'function') {
-        input.showPicker();
-      } else {
-        input.focus();
-        input.click();
-      }
-    } catch {
-      input.focus();
+  const shiftCalendarMonth = (delta: number) => {
+    setViewMonth((prev) => {
+      const next = new Date(prev.year, prev.month + delta, 1);
+      return { year: next.getFullYear(), month: next.getMonth() };
+    });
+  };
+
+  const calendarCells = useMemo(() => {
+    const firstOfMonth = new Date(viewMonth.year, viewMonth.month, 1);
+    const startDow = firstOfMonth.getDay(); // 0..6
+    const gridStart = new Date(viewMonth.year, viewMonth.month, 1 - startDow);
+    const cells: Array<{ ymd: string; dayNum: number; inCurrentMonth: boolean }> = [];
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+      cells.push({
+        ymd: formatLocalYMD(d),
+        dayNum: d.getDate(),
+        inCurrentMonth: d.getMonth() === viewMonth.month,
+      });
     }
+    return cells;
+  }, [viewMonth.year, viewMonth.month]);
+
+  const handleTogglePicker = () => {
+    if (!isPickerOpen) {
+      const d = parseLocalDateSafe(selectedDate);
+      setViewMonth({ year: d.getFullYear(), month: d.getMonth() });
+    }
+    setIsPickerOpen((prev) => !prev);
+  };
+
+  const handlePickDate = (ymd: string) => {
+    if (!ymd) return;
+    onSelectDate(ymd);
+    setIsPickerOpen(false);
   };
 
   const containerClasses = isCosmicTheme
@@ -122,7 +187,7 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
   return (
     <nav
       aria-label="Date Navigation"
-      className={`${containerClasses} font-sans rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur-md transition-colors duration-300 flex flex-col md:flex-row md:items-center justify-between gap-3.5`}
+      className={`${containerClasses} relative z-[35] font-sans rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur-md transition-colors duration-300 flex flex-col md:flex-row md:items-center justify-between gap-3.5`}
     >
       {/* Left section: Prev arrow · Calendar + Elegant Date + Year/Context · Next arrow */}
       <div className="flex items-center justify-between md:justify-start gap-2 sm:gap-3 min-w-0">
@@ -197,13 +262,17 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
 
         {/* Compact Segmented Control: Yesterday / Today / Pick Date */}
         <div
+          ref={pickerContainerRef}
           role="group"
           aria-label="Quick date selection"
-          className={`${segmentedShellClasses} inline-flex items-center p-1 rounded-xl gap-0.5`}
+          className={`${segmentedShellClasses} relative inline-flex items-center p-1 rounded-xl gap-0.5`}
         >
           <button
             type="button"
-            onClick={() => onSelectDate(yesterdayIso)}
+            onClick={() => {
+              setIsPickerOpen(false);
+              onSelectDate(yesterdayIso);
+            }}
             aria-pressed={isYesterday}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
               isYesterday ? activeSegmentClasses : inactiveSegmentClasses
@@ -214,7 +283,10 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
 
           <button
             type="button"
-            onClick={() => onSelectDate(todayIso)}
+            onClick={() => {
+              setIsPickerOpen(false);
+              onSelectDate(todayIso);
+            }}
             aria-pressed={isToday}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
               isToday ? activeSegmentClasses : inactiveSegmentClasses
@@ -223,28 +295,126 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
             Today
           </button>
 
-          <label
-            onClick={(e) => {
-              // Ensure desktop browsers open picker smoothly even if clicking padding
-              if (e.target !== dateInputRef.current) {
-                openNativePicker();
-              }
-            }}
+          <button
+            type="button"
+            onClick={handleTogglePicker}
+            aria-expanded={isPickerOpen}
+            aria-haspopup="dialog"
             title="Choose a specific date"
-            className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-              isCustomDate ? activeSegmentClasses : inactiveSegmentClasses
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+              isCustomDate || isPickerOpen ? activeSegmentClasses : inactiveSegmentClasses
             }`}
           >
+            <Calendar className="w-3.5 h-3.5 opacity-80" />
             <span>Pick Date</span>
-            <input
-              ref={dateInputRef}
-              type="date"
-              value={selectedDate}
-              aria-label="Pick Date"
-              onChange={(e) => e.target.value && onSelectDate(e.target.value)}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-            />
-          </label>
+          </button>
+
+          {/* Interactive Calendar Popover (works reliably inside iframes & all desktop/mobile browsers) */}
+          {isPickerOpen && (
+            <div
+              role="dialog"
+              aria-label="Pick a calendar date"
+              className={`absolute left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-0 top-full mt-2 w-[276px] sm:w-[292px] max-w-[calc(100vw-2rem)] rounded-2xl p-3.5 shadow-2xl border z-50 ${
+                isCosmicTheme
+                  ? 'bg-[#090c1e]/98 border-violet-400/30 shadow-[0_20px_50px_-12px_rgba(79,70,229,0.5)]'
+                  : 'bg-[#121216]/98 border-zinc-700/80 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.85)]'
+              } backdrop-blur-xl`}
+            >
+              {/* Month Navigation Header */}
+              <div className="flex items-center justify-between gap-2 pb-2.5 mb-2 border-b border-zinc-800/80">
+                <button
+                  type="button"
+                  onClick={() => shiftCalendarMonth(-1)}
+                  aria-label="Previous month"
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/70 transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-semibold text-zinc-100 tracking-tight">
+                  {fullMonthNames[viewMonth.month]} {viewMonth.year}
+                </span>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => shiftCalendarMonth(1)}
+                    aria-label="Next month"
+                    className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/70 transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsPickerOpen(false)}
+                    aria-label="Close calendar"
+                    className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/70 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Weekday Labels */}
+              <div className="grid grid-cols-7 gap-1 mb-1 text-center text-[10px] font-mono uppercase text-zinc-500">
+                {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((wd) => (
+                  <span key={wd} className="py-0.5">
+                    {wd}
+                  </span>
+                ))}
+              </div>
+
+              {/* 6-Week Calendar Grid */}
+              <div className="grid grid-cols-7 gap-1 text-xs font-mono tabular-nums">
+                {calendarCells.map((cell) => {
+                  const isSelectedCell = cell.ymd === selectedDate;
+                  const isTodayCell = cell.ymd === todayIso;
+                  return (
+                    <button
+                      key={cell.ymd}
+                      type="button"
+                      onClick={() => handlePickDate(cell.ymd)}
+                      className={`h-8 w-full rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                        isSelectedCell
+                          ? isCosmicTheme
+                            ? 'bg-violet-400 text-zinc-950 font-bold shadow-[0_0_12px_rgba(167,139,250,0.55)]'
+                            : 'bg-emerald-400 text-zinc-950 font-bold shadow-[0_0_12px_rgba(52,211,153,0.5)]'
+                          : isTodayCell
+                          ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/45 font-semibold hover:bg-emerald-500/25'
+                          : cell.inCurrentMonth
+                          ? 'text-zinc-200 hover:bg-zinc-800/80 hover:text-white'
+                          : 'text-zinc-600 hover:bg-zinc-800/40 hover:text-zinc-400'
+                      }`}
+                    >
+                      {cell.dayNum}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quick Footer: Today + Direct Date Input */}
+              <div className="mt-3 pt-2.5 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                <input
+                  type="date"
+                  value={selectedDate}
+                  aria-label="Enter exact date"
+                  onChange={(e) => {
+                    if (e.target.value) handlePickDate(e.target.value);
+                  }}
+                  className="px-2 py-1 text-[11px] font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-200 focus:outline-none focus:border-emerald-400 min-w-0"
+                />
+                <button
+                  type="button"
+                  onClick={() => handlePickDate(todayIso)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold cursor-pointer transition-colors shrink-0 ${
+                    isCosmicTheme
+                      ? 'bg-violet-500/20 text-violet-200 hover:bg-violet-500/30 border border-violet-400/30'
+                      : 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30'
+                  }`}
+                >
+                  Today
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </nav>

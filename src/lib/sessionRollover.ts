@@ -19,6 +19,13 @@ export function parseLocalYmd(ymd: string): Date {
   return new Date(y, m - 1, d, 0, 0, 0, 0);
 }
 
+export function isFreeDay(ymd: string, dayOffDates?: string[]): boolean {
+  if (!isValidYmd(ymd)) return false;
+  const dow = parseLocalYmd(ymd).getDay();
+  if (dow === 0 || dow === 6) return true;
+  return Array.isArray(dayOffDates) && dayOffDates.includes(ymd);
+}
+
 export function getSessionAssignedDate(session: ActiveSession): string {
   if (isValidYmd(session.assignedDate)) {
     return session.assignedDate;
@@ -168,6 +175,7 @@ export interface DailyRolloverInput {
   carriedDates: string[];
   rolledOverDates: string[];
   reconciledDates: string[];
+  dayOffDates?: string[];
   studyDeficitCarryForwardMinutes: number;
   bankedCarryForwardMinutes: number;
   activeSession: ActiveSession | null;
@@ -204,6 +212,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
     carriedDates,
     rolledOverDates,
     reconciledDates,
+    dayOffDates = [],
     studyDeficitCarryForwardMinutes,
     bankedCarryForwardMinutes,
     activeSession,
@@ -380,15 +389,13 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
       studyCompleted > 0 || breakUsed > 0 || otherActivityMinutes > 0;
 
     if (hadTrackedActivityOnFromDate) {
-      const fromDateObj = parseLocalYmd(fromDate);
-      const dow = fromDateObj.getDay();
-      const isWeekday = dow >= 1 && dow <= 5;
+      const freeDay = isFreeDay(fromDate, dayOffDates);
 
-      if (isWeekday && !carriedDates.includes(fromDate)) {
+      if (!freeDay && !carriedDates.includes(fromDate)) {
         const effectiveTarget = BASE_STUDY_TARGET_MINUTES + Math.max(0, studyDeficitCarryForwardMinutes);
         nextStudyDeficit = Math.max(0, effectiveTarget - studyCompleted);
         nextCarriedDates.push(fromDate);
-      } else if (!isWeekday && studyDeficitCarryForwardMinutes > 0) {
+      } else if (freeDay && studyDeficitCarryForwardMinutes > 0) {
         nextStudyDeficit = Math.max(0, Math.max(0, studyDeficitCarryForwardMinutes) - studyCompleted);
       }
     }
@@ -416,6 +423,9 @@ export interface ReassignEntriesInput {
   targetDate: string;
   vaultEntries: VaultEntry[];
   carriedDates: string[];
+  rolledOverDates?: string[];
+  reconciledDates?: string[];
+  dayOffDates?: string[];
   studyDeficitCarryForwardMinutes: number;
 }
 
@@ -434,6 +444,9 @@ export function reconcileStudyDebtForDate(input: {
   nextEntries: TimeEntry[];
   vaultEntries: VaultEntry[];
   carriedDates: string[];
+  rolledOverDates?: string[];
+  reconciledDates?: string[];
+  dayOffDates?: string[];
   studyDeficitCarryForwardMinutes: number;
 }): {
   nextVaultEntries: VaultEntry[];
@@ -446,6 +459,9 @@ export function reconcileStudyDebtForDate(input: {
     nextEntries,
     vaultEntries,
     carriedDates,
+    rolledOverDates,
+    reconciledDates,
+    dayOffDates,
     studyDeficitCarryForwardMinutes,
   } = input;
 
@@ -460,6 +476,26 @@ export function reconcileStudyDebtForDate(input: {
 
   const prevStudyMins = studyMinutesOnTarget(prevEntries);
   const newStudyMins = studyMinutesOnTarget(nextEntries);
+
+  if (isFreeDay(targetDate, dayOffDates)) {
+    const wasRolledOver = Array.isArray(rolledOverDates) && rolledOverDates.includes(targetDate);
+    const wasManuallyReconciled = Array.isArray(reconciledDates) && reconciledDates.includes(targetDate);
+    if (!wasRolledOver || wasManuallyReconciled) {
+      return {
+        nextVaultEntries: vaultEntries,
+        nextCarriedDates: carriedDates,
+        nextStudyDeficitCarryForwardMinutes: studyDeficitCarryForwardMinutes,
+      };
+    }
+    const recoveredMinutes = Math.max(0, newStudyMins - prevStudyMins);
+    const nextStudyDeficit = Math.max(0, studyDeficitCarryForwardMinutes - recoveredMinutes);
+    return {
+      nextVaultEntries: vaultEntries,
+      nextCarriedDates: carriedDates,
+      nextStudyDeficitCarryForwardMinutes: nextStudyDeficit,
+    };
+  }
+
   const prevDeficit = Math.max(0, BASE_STUDY_TARGET_MINUTES - prevStudyMins);
   const newDeficit = Math.max(0, BASE_STUDY_TARGET_MINUTES - newStudyMins);
   const recoveredStudyMins = Math.max(0, prevDeficit - newDeficit);
@@ -508,6 +544,9 @@ export function reassignEntriesToDate(input: ReassignEntriesInput): ReassignEntr
     targetDate,
     vaultEntries,
     carriedDates,
+    rolledOverDates,
+    reconciledDates,
+    dayOffDates,
     studyDeficitCarryForwardMinutes,
   } = input;
 
@@ -554,6 +593,9 @@ export function reassignEntriesToDate(input: ReassignEntriesInput): ReassignEntr
     nextEntries,
     vaultEntries,
     carriedDates,
+    rolledOverDates,
+    reconciledDates,
+    dayOffDates,
     studyDeficitCarryForwardMinutes,
   });
 

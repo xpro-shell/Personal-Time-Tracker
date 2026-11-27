@@ -44,7 +44,10 @@ import {
   getSessionAssignedDate,
   getSessionElapsedMs,
   isEntryOnLocalDate,
+  isFreeDay,
+  isValidYmd,
   normalizeActiveSession,
+  parseLocalYmd,
   processDailyRollover,
   reassignEntriesToDate,
   reconcileStudyDebtForDate,
@@ -64,12 +67,19 @@ import {
   VaultEntry,
 } from './types/tracker';
 
+function normalizeDayOffDates(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const valid = list.filter((d): d is string => isValidYmd(d));
+  return Array.from(new Set(valid)).sort();
+}
+
 interface PersistedAppState {
   activeSession: ActiveSession | null;
   activeDate?: string;
   lastRolloverDate?: string;
   rolledOverDates?: string[];
   reconciledDates?: string[];
+  dayOffDates?: string[];
   isDeskLoggedIn: boolean;
   deskLoginTimestamp: string | null;
   isDeskTimerPaused?: boolean;
@@ -86,6 +96,7 @@ const getDefaultAppState = (): PersistedAppState => ({
   lastRolloverDate: '',
   rolledOverDates: [],
   reconciledDates: [],
+  dayOffDates: [],
   isDeskLoggedIn: true,
   deskLoginTimestamp: new Date().toISOString(),
   isDeskTimerPaused: false,
@@ -193,6 +204,9 @@ export default function App() {
   const [reconciledDates, setReconciledDates] = useState<string[]>(
     initialAppState.reconciledDates || []
   );
+  const [dayOffDates, setDayOffDates] = useState<string[]>(() =>
+    normalizeDayOffDates(initialAppState.dayOffDates)
+  );
 
   const [activeSeconds, setActiveSeconds] = useState<number>(0);
   const [isDeskLoggedIn, setIsDeskLoggedIn] = useState<boolean>(initialAppState.isDeskLoggedIn);
@@ -228,8 +242,8 @@ export default function App() {
     readLocalSync<TimeEntry[]>(STORAGE_KEYS.TIME_ENTRIES, [])
   );
   const derivedStreak = useMemo(
-    () => computeCurrentStreak(entries, activeDate),
-    [entries, activeDate]
+    () => computeCurrentStreak(entries, activeDate, dayOffDates),
+    [entries, activeDate, dayOffDates]
   );
   const [vaultEntries, setVaultEntries] = useState<VaultEntry[]>(() =>
     readLocalSync<VaultEntry[]>(STORAGE_KEYS.VAULT_ENTRIES, [])
@@ -509,6 +523,7 @@ export default function App() {
               const loadedCarriedDates = loadedAppState.carriedDates || [];
               const loadedRolledOverDates = loadedAppState.rolledOverDates || [];
               const loadedReconciledDates = loadedAppState.reconciledDates || [];
+              const loadedDayOffDates = normalizeDayOffDates(loadedAppState.dayOffDates);
               const loadedLastRolloverDate = loadedAppState.lastRolloverDate || '';
 
               setActiveSession(normalizedSession);
@@ -528,6 +543,7 @@ export default function App() {
                 setCarriedDates(loadedCarriedDates);
                 setRolledOverDates(loadedRolledOverDates);
                 setReconciledDates(loadedReconciledDates);
+                setDayOffDates(loadedDayOffDates);
                 setLastRolloverDate(loadedLastRolloverDate);
               } else {
                 const loadedOpenDeskOrigin = getDeskOriginDate(
@@ -551,6 +567,7 @@ export default function App() {
                   setCarriedDates(loadedCarriedDates);
                   setRolledOverDates(loadedRolledOverDates);
                   setReconciledDates(loadedReconciledDates);
+                  setDayOffDates(loadedDayOffDates);
                   setLastRolloverDate(loadedLastRolloverDate);
                   setActiveDate(loadedOpenDeskOrigin);
                   setSelectedDate(loadedOpenDeskOrigin);
@@ -571,6 +588,7 @@ export default function App() {
                       carriedDates: loadedCarriedDates,
                       rolledOverDates: loadedRolledOverDates,
                       reconciledDates: loadedReconciledDates,
+                      dayOffDates: loadedDayOffDates,
                       studyDeficitCarryForwardMinutes: loadedStudyDeficit,
                       bankedCarryForwardMinutes: loadedBankedCarry,
                       activeSession: null,
@@ -591,6 +609,7 @@ export default function App() {
                     setCarriedDates(rollover.nextCarriedDates);
                     setRolledOverDates(rollover.nextRolledOverDates);
                     setReconciledDates(loadedReconciledDates);
+                    setDayOffDates(loadedDayOffDates);
                     setLastRolloverDate(rollover.nextLastRolloverDate);
                     setActiveDate(rollover.nextActiveDate);
                     setSelectedDate(rollover.nextActiveDate);
@@ -604,6 +623,7 @@ export default function App() {
                     setCarriedDates(loadedCarriedDates);
                     setRolledOverDates(loadedRolledOverDates);
                     setReconciledDates(loadedReconciledDates);
+                    setDayOffDates(loadedDayOffDates);
                     setLastRolloverDate(loadedLastRolloverDate);
                     setActiveDate(candidateActiveDate);
                   }
@@ -699,6 +719,7 @@ export default function App() {
       lastRolloverDate,
       rolledOverDates,
       reconciledDates,
+      dayOffDates,
       isDeskLoggedIn,
       deskLoginTimestamp,
       isDeskTimerPaused,
@@ -714,6 +735,7 @@ export default function App() {
     lastRolloverDate,
     rolledOverDates,
     reconciledDates,
+    dayOffDates,
     isDeskLoggedIn,
     deskLoginTimestamp,
     isDeskTimerPaused,
@@ -867,6 +889,7 @@ export default function App() {
       carriedDates,
       rolledOverDates,
       reconciledDates,
+      dayOffDates,
       studyDeficitCarryForwardMinutes,
       bankedCarryForwardMinutes,
       activeSession: null,
@@ -909,6 +932,7 @@ export default function App() {
     carriedDates,
     rolledOverDates,
     reconciledDates,
+    dayOffDates,
     studyDeficitCarryForwardMinutes,
     bankedCarryForwardMinutes,
     isDeskLoggedIn,
@@ -960,6 +984,7 @@ export default function App() {
     const results: UnreconciledPastDay[] = [];
 
     for (const item of pastWeekdays) {
+      if (isFreeDay(item.date, dayOffDates)) continue;
       const isVaulted = vaultEntries.some((v) => v.date === item.date);
       const isCarried = carriedDates.includes(item.date);
 
@@ -986,7 +1011,7 @@ export default function App() {
     }
 
     return results;
-  }, [entries, vaultEntries, carriedDates]);
+  }, [entries, vaultEntries, carriedDates, dayOffDates]);
 
   // Map each unreconciled past weekday to post-midnight/subsequent tracked activity that can be sent back
   const subsequentTrackedMap = useMemo<Record<string, SubsequentDayTrackedInfo>>(() => {
@@ -1145,6 +1170,7 @@ export default function App() {
         carriedDates: workingCarriedDates,
         rolledOverDates: workingRolledOverDates,
         reconciledDates,
+        dayOffDates,
         studyDeficitCarryForwardMinutes: workingStudyDeficit,
         bankedCarryForwardMinutes: workingBankedCarry,
         activeSession: null,
@@ -1417,6 +1443,7 @@ export default function App() {
         carriedDates,
         rolledOverDates,
         reconciledDates,
+        dayOffDates,
         studyDeficitCarryForwardMinutes,
         bankedCarryForwardMinutes,
         activeSession: null,
@@ -1470,6 +1497,9 @@ export default function App() {
       targetDate: day.date,
       vaultEntries,
       carriedDates,
+      rolledOverDates,
+      reconciledDates,
+      dayOffDates,
       studyDeficitCarryForwardMinutes,
     });
 
@@ -1505,6 +1535,9 @@ export default function App() {
       targetDate: prevDate,
       vaultEntries,
       carriedDates,
+      rolledOverDates,
+      reconciledDates,
+      dayOffDates,
       studyDeficitCarryForwardMinutes,
     });
 
@@ -1549,6 +1582,7 @@ export default function App() {
         carriedDates,
         rolledOverDates,
         reconciledDates,
+        dayOffDates,
         studyDeficitCarryForwardMinutes,
         bankedCarryForwardMinutes,
         activeSession: null,
@@ -1682,6 +1716,9 @@ export default function App() {
         nextEntries,
         vaultEntries,
         carriedDates,
+        rolledOverDates,
+        reconciledDates,
+        dayOffDates,
         studyDeficitCarryForwardMinutes,
       });
       if (debtUpdate.nextVaultEntries !== vaultEntries) {
@@ -2197,6 +2234,43 @@ export default function App() {
                   currentStreak={derivedStreak}
                   level={profile.level || 1}
                   selectedDate={selectedDate}
+                  catchUpMode={
+                    selectedDate === activeDate &&
+                    studyDeficitCarryForwardMinutes > 0 &&
+                    isFreeDay(selectedDate, dayOffDates)
+                      ? isValidYmd(selectedDate) &&
+                        (parseLocalYmd(selectedDate).getDay() === 0 ||
+                          parseLocalYmd(selectedDate).getDay() === 6)
+                        ? 'weekend'
+                        : 'dayoff'
+                      : null
+                  }
+                  isDayOff={
+                    isValidYmd(selectedDate) &&
+                    parseLocalYmd(selectedDate).getDay() >= 1 &&
+                    parseLocalYmd(selectedDate).getDay() <= 5 &&
+                    dayOffDates.includes(selectedDate)
+                  }
+                  canToggleDayOff={
+                    isValidYmd(selectedDate) &&
+                    parseLocalYmd(selectedDate).getDay() >= 1 &&
+                    parseLocalYmd(selectedDate).getDay() <= 5 &&
+                    !rolledOverDates.includes(selectedDate)
+                  }
+                  onToggleDayOff={() => {
+                    if (!isValidYmd(selectedDate)) return;
+                    const dow = parseLocalYmd(selectedDate).getDay();
+                    if (dow === 0 || dow === 6) return;
+                    if (rolledOverDates.includes(selectedDate)) return;
+                    setDayOffDates((prev) => {
+                      const exists = prev.includes(selectedDate);
+                      const next = exists
+                        ? prev.filter((d) => d !== selectedDate)
+                        : [...prev, selectedDate];
+                      return normalizeDayOffDates(next);
+                    });
+                  }}
+                  isCosmicTheme={studioTheme === 'cosmic'}
                   onStartStudy={(topic) => handleStartSession('study', topic)}
                   onPauseSession={handlePauseSession}
                   onResumeSession={handleResumeSession}
@@ -2341,6 +2415,7 @@ export default function App() {
                 profile={profile}
                 activeDate={activeDate}
                 currentStreak={derivedStreak}
+                dayOffDates={dayOffDates}
                 isCosmicTheme={studioTheme === 'cosmic'}
               />
             </section>
@@ -2365,6 +2440,7 @@ export default function App() {
             profile={profile}
             activeDate={activeDate}
             currentStreak={derivedStreak}
+            dayOffDates={dayOffDates}
             isCosmicTheme={studioTheme === 'cosmic'}
           />
         )}

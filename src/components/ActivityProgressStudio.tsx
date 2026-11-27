@@ -43,6 +43,7 @@ interface ActivityProgressStudioProps {
   profile?: UserProfile;
   activeDate?: string;
   currentStreak?: number;
+  dayOffDates?: string[];
   isCosmicTheme?: boolean;
 }
 
@@ -70,6 +71,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   profile,
   activeDate,
   currentStreak,
+  dayOffDates,
   isCosmicTheme = false,
 }) => {
   const [internalActivity, setInternalActivity] = useState<ActivityFilterId>('all');
@@ -761,6 +763,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             selectedDate={selectedDate}
             activeDate={activeDate}
             currentStreak={currentStreak}
+            dayOffDates={dayOffDates}
             activeDesk={activeDesk}
           />
         </div>

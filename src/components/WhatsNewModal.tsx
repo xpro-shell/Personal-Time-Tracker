@@ -17,6 +17,7 @@ import {
   Rocket,
   ShieldCheck,
   Sparkles,
+  Sun,
   TrendingUp,
   Wrench,
   X,
@@ -24,8 +25,8 @@ import {
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
-export const CURRENT_APP_VERSION = '2.6.2';
-export const RELEASE_CODENAME = 'Streaks, Weekend Catch-Up & Honest Growth';
+export const CURRENT_APP_VERSION = '2.6.3';
+export const RELEASE_CODENAME = 'Weekend Catch-Up & Day Off';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -37,30 +38,23 @@ const RELEASE_HIGHLIGHTS = [
   {
     icon: Sparkles,
     accent: 'text-amber-300',
-    title: 'Real Study Streak Calculation',
+    title: 'Weekend & Day-Off Catch-Up Card',
     detail:
-      'Your daily streak now counts automatically from saved Study & Content logs (30m+ per day), skipping inactive weekends without breaking Friday momentum.',
+      'When carried-forward debt exists on Saturday, Sunday, or a Day Off, the Focus card becomes a dedicated Debt Clearance progress tracker with milestones and celebration.',
   },
   {
-    icon: BookOpen,
-    accent: 'text-emerald-300',
-    title: 'Weekend Study Pays Down Carried-Forward Debt',
+    icon: Sun,
+    accent: 'text-amber-300',
+    title: 'Weekday "Day Off" Toggle',
     detail:
-      'Studying on Saturday or Sunday now subtracts completed minutes from any carried-forward weekday debt while never adding new weekend debt.',
+      'Mark any open weekday as Day Off so no new study debt is added tonight and inactive streaks skip it cleanly—just like a weekend.',
   },
   {
-    icon: TrendingUp,
+    icon: ArrowLeftRight,
     accent: 'text-cyan-300',
-    title: 'Honest Growth Percentages ("New" Baseline)',
+    title: 'Past Logs & Send Time Back Reduce Debt on Free Days',
     detail:
-      'When the previous day or period had 0 logged minutes, Progress & Graphs cleanly shows "New" instead of an invented percentage.',
-  },
-  {
-    icon: MoonStar,
-    accent: 'text-indigo-300',
-    title: 'Accurate Local Date After Midnight',
-    detail:
-      'Quick log modals and profile activity timestamps now always use your local calendar date after 12:00 AM instead of UTC.',
+      'Moving or logging study onto a rolled-over weekend or Day Off now immediately subtracts those minutes from carried-forward debt.',
   },
   {
     icon: ShieldCheck,
@@ -99,6 +93,39 @@ const COMING_SOON_ITEMS = [
 ];
 
 const EARLIER_RELEASES = [
+  {
+    version: 'v2.6.2 · Streaks, Weekend Catch-Up & Honest Growth',
+    items: [
+      {
+        icon: Sparkles,
+        accent: 'text-amber-300',
+        title: 'Real Study Streak Calculation',
+        detail:
+          'Daily streak counts dynamically from saved Study & Content logs (30m+ per day) and skips inactive weekends without breaking Friday momentum.',
+      },
+      {
+        icon: BookOpen,
+        accent: 'text-emerald-300',
+        title: 'Weekend Study Pays Down Carried-Forward Debt',
+        detail:
+          'Studying on Saturday or Sunday subtracts completed minutes from carried-forward weekday debt while never adding new weekend debt.',
+      },
+      {
+        icon: TrendingUp,
+        accent: 'text-cyan-300',
+        title: 'Honest Growth Percentages ("New" Baseline)',
+        detail:
+          'Periods with 0 prior logged minutes display "New" cleanly instead of an invented percentage.',
+      },
+      {
+        icon: MoonStar,
+        accent: 'text-indigo-300',
+        title: 'Accurate Local Date After Midnight',
+        detail:
+          'Quick log modals and profile timestamps use local calendar dates after 12:00 AM instead of UTC.',
+      },
+    ],
+  },
   {
     version: 'v2.6.1 · Desk Guard, Live Habit Timers & Clean UX',
     items: [
@@ -358,7 +385,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
             }}
             className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
           >
-            <span>Earlier Releases (v2.6.1, v2.6.0, v2.5.x &amp; v2.4.0)</span>
+            <span>Earlier Releases (v2.6.2, v2.6.1, v2.6.0, v2.5.x &amp; v2.4.0)</span>
             <ChevronDown
               className={`w-3.5 h-3.5 transition-transform duration-200 ${
                 showPrevious ? 'rotate-180' : ''

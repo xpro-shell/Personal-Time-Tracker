@@ -2,8 +2,8 @@ import { TimeEntry } from '../types/tracker';
 import {
   formatLocalYMD,
   getEntryAssignedDate,
+  isFreeDay,
   isValidYmd,
-  parseLocalYmd,
   shiftYmd,
 } from './sessionRollover';
 
@@ -32,11 +32,12 @@ function getSafeDurationMinutes(entry: TimeEntry): number {
  * - A day qualifies when study + content minutes >= STREAK_MIN_STUDY_MINUTES (30m).
  * - If today hasn't reached the minimum yet, the streak starts checking from yesterday
  *   so an active streak is not broken mid-day before studying.
- * - Saturday and Sunday with no qualifying study are skipped (neither break nor add).
+ * - Saturday, Sunday, and any marked Day Off dates with no qualifying study are skipped (neither break nor add).
  */
 export function computeCurrentStreak(
   entries: TimeEntry[] | null | undefined,
-  todayYmd: string
+  todayYmd: string,
+  dayOffDates?: string[]
 ): number {
   if (!Array.isArray(entries) || entries.length === 0) return 0;
 
@@ -70,12 +71,11 @@ export function computeCurrentStreak(
 
   while (cursor >= earliestYmd) {
     const mins = dailyStudyMinutes.get(cursor) || 0;
-    const dow = parseLocalYmd(cursor).getDay();
-    const isWeekend = dow === 0 || dow === 6;
+    const freeDay = isFreeDay(cursor, dayOffDates);
 
     if (mins >= STREAK_MIN_STUDY_MINUTES) {
       streak += 1;
-    } else if (!isWeekend) {
+    } else if (!freeDay) {
       break;
     }
 

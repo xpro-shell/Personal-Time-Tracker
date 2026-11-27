@@ -186,6 +186,7 @@ export function buildGrowthAnalyticsSnapshot(params: {
   selectedDate: string;
   activeDate?: string;
   currentStreak?: number;
+  dayOffDates?: string[];
   activeDesk?: ActiveDeskTelemetry;
 }): GrowthAnalyticsSnapshot {
   const {
@@ -197,6 +198,7 @@ export function buildGrowthAnalyticsSnapshot(params: {
     selectedDate,
     activeDate,
     currentStreak: providedStreak,
+    dayOffDates,
     activeDesk,
   } = params;
 
@@ -334,7 +336,7 @@ export function buildGrowthAnalyticsSnapshot(params: {
   const derivedStreak =
     typeof providedStreak === 'number'
       ? providedStreak
-      : computeCurrentStreak(entries, activeDate || selectedDate);
+      : computeCurrentStreak(entries, activeDate || selectedDate, dayOffDates);
 
   return {
     generatedAt: new Date().toISOString(),

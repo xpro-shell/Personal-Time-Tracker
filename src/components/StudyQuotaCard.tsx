@@ -1,5 +1,21 @@
-import { Award, BarChart2, BookOpen, Clock, Flame, Pause, Play, Plus, Square, Target, Zap } from 'lucide-react';
-import React, { useState } from 'react';
+import confetti from 'canvas-confetti';
+import {
+  Award,
+  BarChart2,
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  Flame,
+  Pause,
+  Play,
+  Plus,
+  Sparkles,
+  Square,
+  Sun,
+  Target,
+  Zap,
+} from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { formatLocalYMD } from '../lib/sessionRollover';
 import { EntryType } from '../types/tracker';
@@ -13,6 +29,11 @@ interface StudyQuotaCardProps {
   currentStreak: number;
   level: number;
   selectedDate?: string;
+  catchUpMode?: 'weekend' | 'dayoff' | null;
+  isDayOff?: boolean;
+  canToggleDayOff?: boolean;
+  onToggleDayOff?: () => void;
+  isCosmicTheme?: boolean;
   onStartStudy: (topic: string) => void;
   onPauseSession?: () => void;
   onResumeSession?: () => void;
@@ -65,6 +86,11 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
   currentStreak,
   level,
   selectedDate,
+  catchUpMode = null,
+  isDayOff = false,
+  canToggleDayOff = false,
+  onToggleDayOff,
+  isCosmicTheme = false,
   onStartStudy,
   onPauseSession,
   onResumeSession,
@@ -95,11 +121,73 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
 
   const percentage = Math.min(100, Math.round((currentStudyMinutes / effectiveTargetMinutes) * 100));
 
+  // Catch-Up Debt Clearance metrics (display-only)
+  const isCatchUp = catchUpMode !== null && studyDeficitCarryForwardMinutes > 0;
+  const debtMinutes = Math.max(0, studyDeficitCarryForwardMinutes);
+  const clearedMinutes = isCatchUp ? Math.min(debtMinutes, currentStudyMinutes) : 0;
+  const leftMinutes = isCatchUp ? Math.max(0, debtMinutes - clearedMinutes) : 0;
+  const bonusMinutes = isCatchUp ? Math.max(0, currentStudyMinutes - debtMinutes) : 0;
+  const catchUpPct =
+    isCatchUp && debtMinutes > 0
+      ? Math.min(100, Math.max(0, Math.round((clearedMinutes / debtMinutes) * 100)))
+      : 0;
+  const isCatchUpCleared = isCatchUp && leftMinutes === 0;
+
+  // Fire celebration confetti & chime ONCE only when left transitions from > 0 to 0 in the same active Catch-Up view
+  const prevCatchUpRef = useRef<{
+    date: string;
+    mode: 'weekend' | 'dayoff' | null;
+    left: number;
+  }>({
+    date: selectedDate || '',
+    mode: catchUpMode,
+    left: isCatchUp ? leftMinutes : 0,
+  });
+
+  useEffect(() => {
+    const currentDateKey = selectedDate || '';
+    const prev = prevCatchUpRef.current;
+    const isSameContext =
+      prev.date === currentDateKey && prev.mode !== null && catchUpMode !== null;
+
+    if (isSameContext && prev.left > 0 && leftMinutes === 0) {
+      playEarnedChime();
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!prefersReduced) {
+        void confetti({
+          particleCount: 55,
+          spread: 62,
+          origin: { y: 0.65 },
+          colors: ['#34d399', '#10b981', '#fbbf24', '#a7f3d0'],
+          disableForReducedMotion: true,
+        });
+      }
+    }
+
+    prevCatchUpRef.current = {
+      date: currentDateKey,
+      mode: catchUpMode,
+      left: isCatchUp ? leftMinutes : 0,
+    };
+  }, [selectedDate, catchUpMode, isCatchUp, leftMinutes]);
+
   const formatHm = (totalMins: number) => {
     const h = Math.floor(totalMins / 60);
     const m = totalMins % 60;
     return `${h}h ${m.toString().padStart(2, '0')}m`;
   };
+
+  const catchUpMessage =
+    catchUpPct === 0
+      ? "Last week's debt is waiting. Let's clear it."
+      : catchUpPct < 50
+      ? 'Great start, every minute counts.'
+      : catchUpPct < 100
+      ? 'Over halfway, keep going.'
+      : 'Debt cleared!';
 
   const handleStartStudyClick = () => {
     playDeskClick();
@@ -143,34 +231,122 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
     setShowManualModal(false);
   };
 
+  const cardSurfaceClass = isCatchUp
+    ? isCatchUpCleared
+      ? isCosmicTheme
+        ? 'bg-gradient-to-br from-[#0b2520] via-[#101826] to-[#11121c] border-emerald-400/70 shadow-[0_0_38px_-10px_rgba(16,185,129,0.48)]'
+        : 'bg-gradient-to-br from-[#0d281f] via-[#101b18] to-[#121216] border-emerald-400/70 shadow-[0_0_38px_-10px_rgba(16,185,129,0.45)]'
+      : isStudyActive
+      ? isCosmicTheme
+        ? 'bg-gradient-to-br from-[#1f1810] via-[#121320] to-[#0f101a] border-amber-400/70 shadow-[0_0_36px_-10px_rgba(251,191,36,0.42)]'
+        : 'bg-gradient-to-br from-[#23180f] via-[#151314] to-[#121216] border-amber-400/70 shadow-[0_0_36px_-10px_rgba(245,158,11,0.4)]'
+      : isCosmicTheme
+      ? 'bg-gradient-to-br from-[#1b1512] via-[#12121d] to-[#0f1018] border-amber-500/35 hover:border-amber-400/55'
+      : 'bg-gradient-to-br from-[#1c1411] via-[#131215] to-[#111318] border-amber-500/35 hover:border-amber-400/55'
+    : isStudyActive
+    ? 'bg-gradient-to-br from-[#0d241c] via-[#111817] to-[#121216] border-emerald-400/75 shadow-[0_0_38px_-10px_rgba(16,185,129,0.5)]'
+    : isGoalReached
+    ? 'bg-gradient-to-br from-[#0e221b] via-[#121616] to-[#121216] border-emerald-500/45 shadow-[0_12px_36px_-16px_rgba(16,185,129,0.35)]'
+    : 'bg-gradient-to-br from-[#0c1a16] via-[#121215] to-[#111318] border-emerald-500/20 hover:border-emerald-400/50';
+
+  const radianceBackground = isCatchUp
+    ? isCatchUpCleared
+      ? 'radial-gradient(circle, #34d399, transparent 70%)'
+      : 'radial-gradient(circle, #f59e0b, transparent 70%)'
+    : isStudyActive
+    ? 'radial-gradient(circle, #34d399, transparent 70%)'
+    : 'radial-gradient(circle, #10b981, transparent 70%)';
+
+  const catchUpBarGradient = isCatchUpCleared
+    ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300 shadow-[0_0_16px_rgba(52,211,153,0.72)]'
+    : catchUpPct >= 50
+    ? 'bg-gradient-to-r from-amber-400 via-lime-400 to-emerald-400 shadow-[0_0_14px_rgba(163,230,53,0.45)]'
+    : 'bg-gradient-to-r from-rose-500 via-amber-500 to-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.5)]';
+
   return (
     <div
-      className={`studio-card p-5 rounded-2xl border flex flex-col justify-between gap-4 relative overflow-hidden ${
-        isStudyActive
-          ? 'bg-gradient-to-br from-[#0d241c] via-[#111817] to-[#121216] border-emerald-400/75 shadow-[0_0_38px_-10px_rgba(16,185,129,0.5)]'
-          : isGoalReached
-          ? 'bg-gradient-to-br from-[#0e221b] via-[#121616] to-[#121216] border-emerald-500/45 shadow-[0_12px_36px_-16px_rgba(16,185,129,0.35)]'
-          : 'bg-gradient-to-br from-[#0c1a16] via-[#121215] to-[#111318] border-emerald-500/20 hover:border-emerald-400/50'
-      }`}
+      className={`studio-card p-5 rounded-2xl border flex flex-col justify-between gap-4 relative overflow-hidden ${cardSurfaceClass}`}
     >
       {/* Subtle Ambient Corner Radiance */}
       <div
         className="pointer-events-none absolute -top-16 -right-16 w-40 h-40 rounded-full blur-3xl opacity-35"
-        style={{ background: isStudyActive ? 'radial-gradient(circle, #34d399, transparent 70%)' : 'radial-gradient(circle, #10b981, transparent 70%)' }}
+        style={{ background: radianceBackground }}
       />
 
       {/* Header & Progress */}
       <div className="relative">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 shrink-0">
-              <BookOpen className="w-4 h-4 text-emerald-400" />
+            <div
+              className={`p-2 rounded-lg border shrink-0 ${
+                isCatchUp
+                  ? isCatchUpCleared
+                    ? 'bg-emerald-500/15 border-emerald-400/40'
+                    : 'bg-amber-500/15 border-amber-400/35'
+                  : 'bg-emerald-500/10 border-emerald-500/30'
+              }`}
+            >
+              {isCatchUp ? (
+                isCatchUpCleared ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                )
+              ) : (
+                <BookOpen className="w-4 h-4 text-emerald-400" />
+              )}
             </div>
-            <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white truncate">
-              6-Hour Study Quota
-            </h3>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white truncate">
+                  {isCatchUp
+                    ? catchUpMode === 'weekend'
+                      ? 'Weekend Catch-Up'
+                      : 'Day-Off Catch-Up'
+                    : '6-Hour Study Quota'}
+                </h3>
+                {isCatchUp && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                      isCatchUpCleared
+                        ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                        : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                    }`}
+                  >
+                    {isCatchUpCleared
+                      ? 'Debt Cleared'
+                      : catchUpMode === 'weekend'
+                      ? 'Weekend'
+                      : 'Day Off'}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-zinc-400 shrink-0">
+          <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-zinc-400 shrink-0 ml-auto">
+            {canToggleDayOff && onToggleDayOff && (
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  onToggleDayOff();
+                }}
+                aria-pressed={isDayOff}
+                className={`interactive-press flex items-center gap-1 h-7 px-2.5 rounded-full border text-[11px] font-mono font-semibold transition-all cursor-pointer ${
+                  isDayOff
+                    ? 'bg-amber-400/20 border-amber-400/60 text-amber-200 shadow-[0_0_12px_-3px_rgba(251,191,36,0.45)]'
+                    : 'bg-zinc-900/80 border-zinc-700/80 text-zinc-300 hover:border-amber-400/45 hover:text-amber-200'
+                }`}
+                title={
+                  isDayOff
+                    ? 'Unmark Day Off for this weekday'
+                    : 'Mark today as Day Off so no study debt is added tonight'
+                }
+              >
+                <Sun className={`w-3 h-3 ${isDayOff ? 'text-amber-300' : 'text-zinc-400'}`} />
+                <span>Day Off</span>
+              </button>
+            )}
             <div className="hidden sm:flex items-center gap-1 text-amber-300 font-semibold">
               <Flame className="w-3.5 h-3.5 text-amber-400" />
               <span>{currentStreak}d</span>
@@ -221,51 +397,181 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
           </div>
         </div>
 
-        {/* Study Target and Progress */}
-        <div className="mt-4 flex items-baseline justify-between">
-          <div>
-            <span className="label-scandi text-emerald-300/80 block mb-1">
-              {isGoalReached ? 'Daily Target Completed' : 'Focus Hours Completed'}
-            </span>
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-mono font-bold tracking-tight text-white tabular-nums">
-                {formatHm(currentStudyMinutes)}
-              </span>
-              <span className="text-xs font-mono text-zinc-400 tabular-nums">
-                / {formatHm(effectiveTargetMinutes)}
-              </span>
+        {/* Day-Off Confirmation Badge (weekday marked Day Off) */}
+        {isDayOff && (
+          <div className="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-400/30 text-[11px] font-mono text-amber-200">
+            <Sun className="w-3 h-3 text-amber-300 shrink-0" />
+            <span>Day Off - no debt will be added today</span>
+          </div>
+        )}
+
+        {isCatchUp ? (
+          /* Weekend & Day-Off Debt Clearance Mode */
+          <div className="mt-3 space-y-3">
+            <p className="text-xs font-sans text-zinc-300/90 leading-snug">
+              {catchUpMode === 'weekend'
+                ? "Clear last week's debt. Weekends never add new debt."
+                : "Clear last week's debt. Day Off never adds new debt."}
+            </p>
+
+            {/* Live Left / Cleared Readout */}
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="min-w-0">
+                <span
+                  className={`label-scandi block mb-1 ${
+                    isCatchUpCleared ? 'text-emerald-300/90' : 'text-amber-300/85'
+                  }`}
+                >
+                  {isCatchUpCleared ? 'Carried Debt Cleared' : 'Remaining to Clear'}
+                </span>
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <span className="text-2xl sm:text-3xl font-mono font-bold tracking-tight text-white tabular-nums">
+                    {isCatchUpCleared ? '0h 00m left' : `${formatHm(leftMinutes)} left`}
+                  </span>
+                  <span
+                    className={`text-xs sm:text-sm font-mono font-semibold tabular-nums ${
+                      isCatchUpCleared ? 'text-emerald-300' : 'text-amber-300'
+                    }`}
+                  >
+                    {catchUpPct}% cleared
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-right tabular-nums">
+                <span className="label-scandi text-zinc-400 block mb-1">Progress</span>
+                <span className="text-xs font-mono font-semibold text-zinc-200">
+                  {formatHm(clearedMinutes)} / {formatHm(debtMinutes)}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="text-right">
-            <span className="label-scandi text-zinc-400 block mb-1">Status</span>
-            <span
-              className={`text-xs font-mono font-semibold ${
-                isGoalReached ? 'text-emerald-300' : 'text-emerald-400/90'
-              }`}
-            >
-              {isGoalReached ? 'Quota Reached (+100 XP)' : `${formatHm(remainingMinutes)} left · ${percentage}%`}
-            </span>
-          </div>
-        </div>
+            {/* Thick Rounded Progress Bar (fills as debt clears) */}
+            <div className="space-y-2">
+              <div
+                className={`w-full h-3.5 bg-zinc-950/90 border rounded-full overflow-hidden ${
+                  isCatchUpCleared ? 'border-emerald-400/40' : 'border-amber-500/25'
+                }`}
+              >
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${catchUpBarGradient} ${
+                    isStudyActive && !isSessionPaused ? 'progress-shimmer' : ''
+                  }`}
+                  style={{ width: `${catchUpPct}%` }}
+                />
+              </div>
 
-        {/* Luminous Shimmering Progress Bar */}
-        <div className="mt-4 w-full h-2 bg-zinc-950 border border-emerald-500/20 rounded-full overflow-hidden">
-          <div
-            className="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300 progress-shimmer shadow-[0_0_12px_rgba(52,211,153,0.65)]"
-            style={{ width: `${percentage}%` }}
-          />
-        </div>
-
-        {/* Deficit notice if yesterday or Vault carried forward */}
-        {studyDeficitCarryForwardMinutes > 0 && (
-          <div className="mt-3 text-xs font-mono text-zinc-300 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Target className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Carried forward debt:</span>
+              {/* 25%, 50%, 75%, 100% Milestone Markers */}
+              <div className="grid grid-cols-4 gap-1.5 text-[10px] font-mono tabular-nums">
+                {[25, 50, 75, 100].map((m) => {
+                  const reached = catchUpPct >= m;
+                  return (
+                    <div
+                      key={m}
+                      className={`flex items-center justify-center gap-1 py-0.5 rounded border transition-colors ${
+                        reached
+                          ? isCatchUpCleared || m === 100
+                            ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200 font-semibold'
+                            : 'bg-amber-500/15 border-amber-400/45 text-amber-200 font-semibold'
+                          : 'bg-zinc-950/60 border-zinc-800/80 text-zinc-500'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          reached
+                            ? isCatchUpCleared || m === 100
+                              ? 'bg-emerald-400'
+                              : 'bg-amber-400'
+                            : 'bg-zinc-700'
+                        }`}
+                      />
+                      <span>{m}%</span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <span className="font-semibold text-emerald-400">+{formatHm(studyDeficitCarryForwardMinutes)}</span>
+
+            {/* Dynamic Encouraging One-Line Message */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <span
+                className={`text-xs font-sans font-medium ${
+                  isCatchUpCleared ? 'text-emerald-300' : 'text-amber-200/95'
+                }`}
+              >
+                {catchUpMessage}
+              </span>
+              {isCatchUpCleared && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-mono font-semibold text-emerald-200 tabular-nums">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-300" />
+                  <span>
+                    +{bonusMinutes >= 60 ? formatHm(bonusMinutes) : `${bonusMinutes}m`} bonus study
+                  </span>
+                </span>
+              )}
+            </div>
+
+            {isCatchUpCleared && (
+              <p className="text-[11px] font-sans text-emerald-300/85">
+                Bonus minutes still count toward your streak.
+              </p>
+            )}
+
+            {/* Footer Note */}
+            <p className="text-[11px] font-mono text-zinc-400 pt-1 border-t border-zinc-800/70">
+              Minutes you study today come off your carried debt tonight.
+            </p>
           </div>
+        ) : (
+          /* Standard Daily 6-Hour Study Quota View */
+          <>
+            {/* Study Target and Progress */}
+            <div className="mt-4 flex items-baseline justify-between">
+              <div>
+                <span className="label-scandi text-emerald-300/80 block mb-1">
+                  {isGoalReached ? 'Daily Target Completed' : 'Focus Hours Completed'}
+                </span>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl font-mono font-bold tracking-tight text-white tabular-nums">
+                    {formatHm(currentStudyMinutes)}
+                  </span>
+                  <span className="text-xs font-mono text-zinc-400 tabular-nums">
+                    / {formatHm(effectiveTargetMinutes)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-right">
+                <span className="label-scandi text-zinc-400 block mb-1">Status</span>
+                <span
+                  className={`text-xs font-mono font-semibold tabular-nums ${
+                    isGoalReached ? 'text-emerald-300' : 'text-emerald-400/90'
+                  }`}
+                >
+                  {isGoalReached ? 'Quota Reached (+100 XP)' : `${formatHm(remainingMinutes)} left · ${percentage}%`}
+                </span>
+              </div>
+            </div>
+
+            {/* Luminous Shimmering Progress Bar */}
+            <div className="mt-4 w-full h-2 bg-zinc-950 border border-emerald-500/20 rounded-full overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300 progress-shimmer shadow-[0_0_12px_rgba(52,211,153,0.65)]"
+                style={{ width: `${percentage}%` }}
+              />
+            </div>
+
+            {/* Deficit notice if yesterday or Vault carried forward */}
+            {studyDeficitCarryForwardMinutes > 0 && (
+              <div className="mt-3 text-xs font-mono text-zinc-300 flex items-center justify-between tabular-nums">
+                <div className="flex items-center gap-1.5">
+                  <Target className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Carried forward debt:</span>
+                </div>
+                <span className="font-semibold text-emerald-400">+{formatHm(studyDeficitCarryForwardMinutes)}</span>
+              </div>
+            )}
+          </>
         )}
       </div>
 
