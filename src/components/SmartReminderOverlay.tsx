@@ -10,6 +10,8 @@ import {
   formatDurationCompact,
   getPeriodDurationMinutes,
   getPeriodsForDate,
+  getTodayOccurrenceKey,
+  mapTimetableCategoryToEntryType,
   parseHHMMToMinutes,
   SmartReminderSettings,
   TimetablePeriod,
@@ -33,6 +35,8 @@ export interface ActiveReminderAlert {
   periodId?: string;
 }
 
+export type ReminderPreviewKind = 'study_motivation' | 'break_return' | 'timetable_period';
+
 interface SmartReminderOverlayProps {
   activeSession: ActiveSession | null;
   activeSeconds: number;
@@ -40,10 +44,11 @@ interface SmartReminderOverlayProps {
   isDeskTimerPaused: boolean;
   deskTrackerEnabled: boolean;
   periods: TimetablePeriod[];
+  completedOccurrenceKeys?: string[];
   settings: SmartReminderSettings;
   onResumeFocusFromBreak: (ctx: { type: EntryType; topic: string; habitId?: string }) => void;
   onStartTimetablePeriod: (period: TimetablePeriod) => void;
-  previewSignal?: { nonce: number; kind: 'study_motivation' | 'break_return' } | null;
+  previewSignal?: { nonce: number; kind: ReminderPreviewKind } | null;
 }
 
 const STUDY_MOTIVATION_LINES = [
@@ -60,6 +65,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   isDeskTimerPaused,
   deskTrackerEnabled,
   periods,
+  completedOccurrenceKeys = [],
   settings,
   onResumeFocusFromBreak,
   onStartTimetablePeriod,
@@ -117,7 +123,25 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
       return;
     }
     try {
-      new Notification(title, { body });
+      if ('serviceWorker' in navigator && navigator.serviceWorker) {
+        navigator.serviceWorker
+          .getRegistration()
+          .then((reg) => {
+            if (reg && typeof reg.showNotification === 'function') {
+              return reg.showNotification(title, { body });
+            }
+            new Notification(title, { body });
+          })
+          .catch(() => {
+            try {
+              new Notification(title, { body });
+            } catch {
+              // ignore desktop notification failure
+            }
+          });
+      } else {
+        new Notification(title, { body });
+      }
     } catch {
       // ignore desktop notification failure
     }
@@ -135,7 +159,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     });
   };
 
-  // Manual preview trigger from Workspace Customizer
+  // Manual preview trigger from Settings > Reminders
   useEffect(() => {
     if (!previewSignal) return;
     if (previewSignal.kind === 'study_motivation') {
@@ -148,7 +172,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         },
         'motivation'
       );
-    } else {
+    } else if (previewSignal.kind === 'break_return') {
       const ctx = lastFocusRef.current;
       pushAlert(
         {
@@ -160,6 +184,29 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
           onAction: () => onResumeFocusFromBreak(ctx),
         },
         'motivation'
+      );
+    } else {
+      const todayList = getPeriodsForDate(periods, formatLocalYMD(new Date()));
+      const samplePeriod = todayList[0];
+      pushAlert(
+        {
+          id: `preview_timetable_${previewSignal.nonce}`,
+          kind: 'timetable_period',
+          ...(samplePeriod ? { periodId: samplePeriod.id } : {}),
+          title: samplePeriod
+            ? `${samplePeriod.title} · Starts in 5m`
+            : 'Timetable Block · Starts in 5m',
+          message: samplePeriod
+            ? samplePeriod.note || `${samplePeriod.startTime} – ${samplePeriod.endTime}`
+            : 'Sample timetable reminder alert. Your upcoming scheduled period starts soon.',
+          ...(samplePeriod
+            ? {
+                actionLabel: `Start ${samplePeriod.title}`,
+                onAction: () => onStartTimetablePeriod(samplePeriod),
+              }
+            : {}),
+        },
+        'timetable'
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -245,32 +292,70 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   // 2. Built-In Timetable Alerts + 3. Idle Desk Nudge (checked every 10s)
   useEffect(() => {
     const checkTick = () => {
+      if (!settings.enabled) {
+        idleSinceMsRef.current = null;
+        return;
+      }
+
       const now = new Date();
       const nowMs = now.getTime();
       const ymd = formatLocalYMD(now);
       const nowMins = now.getHours() * 60 + now.getMinutes();
 
-      // Timetable built-in reminders
+      // Clear fired keys from previous days
+      const todayPrefix = `${ymd}::`;
+      for (const existingKey of Array.from(firedTimetableKeysRef.current)) {
+        if (!existingKey.startsWith(todayPrefix)) {
+          firedTimetableKeysRef.current.delete(existingKey);
+        }
+      }
+
+      // Timetable built-in reminders (silenced when master switch is off)
       if (settings.timetableAlertsEnabled) {
         const activeList = getPeriodsForDate(periods, ymd);
+        const completedSet = new Set(completedOccurrenceKeys);
+
         for (const period of activeList) {
           if (period.reminderMinutesBefore === null) continue;
-          const startMins = parseHHMMToMinutes(period.startTime);
-          const triggerMins = startMins - period.reminderMinutesBefore;
-          const fireKey = `${ymd}::${period.id}::${triggerMins}`;
+          const occKey = getTodayOccurrenceKey(ymd, period.id);
+          if (completedSet.has(occKey)) continue;
 
-          // Fire within a 1-minute window when current minute matches trigger minute
+          const periodEntryType = mapTimetableCategoryToEntryType(period.category);
+          const sameTypeRunning =
+            !!activeSession &&
+            (activeSession.type === periodEntryType ||
+              (periodEntryType === 'habit' && activeSession.type === 'music'));
+          if (sameTypeRunning) continue;
+
+          const startMins = parseHHMMToMinutes(period.startTime);
+          const startHour = Math.floor(startMins / 60);
+          const startMin = startMins % 60;
+          const startMs = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            now.getDate(),
+            startHour,
+            startMin,
+            0,
+            0
+          ).getTime();
+          const triggerMs = startMs - period.reminderMinutesBefore * 60000;
+          const deadlineMs = startMs + 60000; // never later than 1 minute after period starts
+          const fireKey = `${ymd}::${period.id}`;
+
           if (
-            nowMins >= triggerMins &&
-            nowMins <= triggerMins + 1 &&
+            nowMs >= triggerMs &&
+            nowMs <= deadlineMs &&
             !firedTimetableKeysRef.current.has(fireKey)
           ) {
             firedTimetableKeysRef.current.add(fireKey);
             const dur = getPeriodDurationMinutes(period);
             const timingLabel =
-              period.reminderMinutesBefore === 0
+              nowMs >= startMs
                 ? 'Starts now'
-                : `Starts in ${period.reminderMinutesBefore}m`;
+                : period.reminderMinutesBefore === 0
+                ? 'Starts now'
+                : `Starts in ${Math.max(1, Math.ceil((startMs - nowMs) / 60000))}m`;
 
             pushAlert(
               {
@@ -292,7 +377,6 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
 
       // Idle Desk Nudge (only if desk tracker is enabled, logged in, not paused, and no session running)
       if (
-        settings.enabled &&
         settings.idleDeskNudgeMinutes > 0 &&
         deskTrackerEnabled &&
         isDeskLoggedIn &&
@@ -344,6 +428,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     periods,
+    completedOccurrenceKeys,
     settings,
     deskTrackerEnabled,
     isDeskLoggedIn,

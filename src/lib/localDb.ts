@@ -26,6 +26,8 @@ export const UI_PREF_KEYS = [
   'ptt_life_hover_open_v1',
   'ptt_desk_guard_hours_v1',
   'ptt_layout_prefs_v1',
+  'ptt_timetable_state_v1',
+  'ptt_smart_reminders_v1',
 ] as const;
 
 function openDatabase(): Promise<IDBDatabase> {

@@ -1,15 +1,25 @@
-import { EntryType } from '../types/tracker';
-import { formatLocalYMD, isValidYmd, parseLocalYmd } from './sessionRollover';
+import { EntryType, TimeEntry } from '../types/tracker';
+import { formatLocalYMD, getEntryAssignedDate, isValidYmd, parseLocalYmd } from './sessionRollover';
 
 export const TIMETABLE_STORAGE_KEY = 'ptt_timetable_state_v1';
-export const WORKSPACE_LAYOUT_STORAGE_KEY = 'ptt_workspace_layout_v1';
 export const SMART_REMINDERS_STORAGE_KEY = 'ptt_smart_reminders_v1';
 
 export type TimetableLayoutId = 'timeline' | 'blocks' | 'weekly' | 'queue';
 
 export type TimetableCategory = 'study' | 'break' | 'habit' | 'life' | 'sleep' | 'custom';
 
-export type TimetableColor = 'emerald' | 'cyan' | 'amber' | 'violet' | 'rose' | 'white';
+export type TimetableColor =
+  | 'emerald'
+  | 'cyan'
+  | 'amber'
+  | 'violet'
+  | 'rose'
+  | 'white'
+  | 'gold'
+  | 'royal'
+  | 'synth'
+  | 'solar'
+  | 'cosmic';
 
 export interface TimetablePeriod {
   id: string;
@@ -38,31 +48,13 @@ export interface TimetableState extends TimetableSnapshot {
   historyFuture: TimetableSnapshot[];
 }
 
-export type WorkspaceSectionKey = 'command' | 'timetable' | 'triad' | 'habits' | 'progress';
+export type ReminderSoundPreset = 'chime' | 'crystal' | 'cosmic' | 'zen' | 'alert' | 'custom';
+export type TapSoundPreset = 'desk' | 'mechanical' | 'wood' | 'bubble' | 'mute' | 'custom';
 
-export interface WorkspaceModulesConfig {
-  deskTracker: boolean;
-  timetable: boolean;
-  focusQuota: boolean;
-  breakBank: boolean;
-  sleepTracker: boolean;
-  habitsHub: boolean;
-  lifeSection: boolean;
-  progressSection: boolean;
-  achievementTicker: boolean;
-}
-
-export type WorkspacePresetId = 'full' | 'pure_work' | 'timetable_focus' | 'custom';
-
-export interface WorkspaceLayoutSnapshot {
-  preset: WorkspacePresetId;
-  modules: WorkspaceModulesConfig;
-  sectionOrder: WorkspaceSectionKey[];
-}
-
-export interface WorkspaceLayoutState extends WorkspaceLayoutSnapshot {
-  historyPast: WorkspaceLayoutSnapshot[];
-  historyFuture: WorkspaceLayoutSnapshot[];
+export interface CustomSoundClip {
+  name: string;
+  durationSec: number;
+  dataUrl: string;
 }
 
 export interface SmartReminderSettings {
@@ -73,6 +65,10 @@ export interface SmartReminderSettings {
   timetableAlertsEnabled: boolean;
   soundEnabled: boolean;
   browserNotificationsEnabled: boolean;
+  reminderSound: ReminderSoundPreset;
+  tapSound: TapSoundPreset;
+  customReminderSound: CustomSoundClip | null;
+  customTapSound: CustomSoundClip | null;
 }
 
 export interface TimetableTemplateDefinition {
@@ -274,143 +270,84 @@ export const DEFAULT_TIMETABLE_STATE: TimetableState = {
   layout: 'timeline',
   dayStartHour: 6,
   dayEndHour: 23,
-  periods: [
-    {
-      id: 'tt_default_1',
-      title: 'Morning Deep Focus',
-      category: 'study',
-      startTime: '09:00',
-      endTime: '11:30',
-      days: [1, 2, 3, 4, 5],
-      color: 'emerald',
-      reminderMinutesBefore: 5,
-      note: 'High-priority study or build session.',
-    },
-    {
-      id: 'tt_default_2',
-      title: 'Mid-Morning Break',
-      category: 'break',
-      startTime: '11:30',
-      endTime: '11:50',
-      days: [1, 2, 3, 4, 5],
-      color: 'amber',
-      reminderMinutesBefore: 0,
-      note: 'Stretch, hydrate, then return fresh.',
-    },
-    {
-      id: 'tt_default_3',
-      title: 'Afternoon Work Sprint',
-      category: 'study',
-      startTime: '14:00',
-      endTime: '16:30',
-      days: [1, 2, 3, 4, 5],
-      color: 'cyan',
-      reminderMinutesBefore: 5,
-    },
-    {
-      id: 'tt_default_4',
-      title: 'Evening Skill / Habit',
-      category: 'habit',
-      startTime: '18:00',
-      endTime: '19:00',
-      days: [0, 1, 2, 3, 4, 5, 6],
-      color: 'violet',
-      reminderMinutesBefore: 10,
-    },
-  ],
+  periods: [],
   completedOccurrenceKeys: [],
   historyPast: [],
   historyFuture: [],
 };
 
-export const WORKSPACE_PRESETS: Record<
-  Exclude<WorkspacePresetId, 'custom'>,
-  {
-    name: string;
-    description: string;
-    snapshot: WorkspaceLayoutSnapshot;
-  }
-> = {
-  full: {
-    name: 'Full Observatory',
-    description: 'Every module active: Desk Timer, Timetable, Focus, Break, Sleep, Habits, Life & Progress.',
-    snapshot: {
-      preset: 'full',
-      modules: {
-        deskTracker: true,
-        timetable: true,
-        focusQuota: true,
-        breakBank: true,
-        sleepTracker: true,
-        habitsHub: true,
-        lifeSection: true,
-        progressSection: true,
-        achievementTicker: true,
-      },
-      sectionOrder: ['command', 'timetable', 'triad', 'habits', 'progress'],
-    },
-  },
-  pure_work: {
-    name: 'Pure Work Focus',
-    description: 'Removes Desk Elapsed timer, Life/Gaming drawer, Sleep & Ticker — zero distractions.',
-    snapshot: {
-      preset: 'pure_work',
-      modules: {
-        deskTracker: false,
-        timetable: true,
-        focusQuota: true,
-        breakBank: true,
-        sleepTracker: false,
-        habitsHub: false,
-        lifeSection: false,
-        progressSection: true,
-        achievementTicker: false,
-      },
-      sectionOrder: ['timetable', 'triad', 'progress', 'command', 'habits'],
-    },
-  },
-  timetable_focus: {
-    name: 'Timetable-First Studio',
-    description: 'Puts your Daily Timetable at the top alongside Desk Timer, Focus Quota & Break Bank.',
-    snapshot: {
-      preset: 'timetable_focus',
-      modules: {
-        deskTracker: true,
-        timetable: true,
-        focusQuota: true,
-        breakBank: true,
-        sleepTracker: false,
-        habitsHub: false,
-        lifeSection: false,
-        progressSection: true,
-        achievementTicker: false,
-      },
-      sectionOrder: ['timetable', 'command', 'triad', 'progress', 'habits'],
-    },
-  },
-};
-
-export const DEFAULT_WORKSPACE_LAYOUT_STATE: WorkspaceLayoutState = {
-  ...WORKSPACE_PRESETS.full.snapshot,
-  historyPast: [],
-  historyFuture: [],
-};
-
 export const DEFAULT_SMART_REMINDER_SETTINGS: SmartReminderSettings = {
-  enabled: true,
+  enabled: false,
   studyMotivationMinutes: 45,
   breakReturnMinutes: 15,
-  idleDeskNudgeMinutes: 20,
+  idleDeskNudgeMinutes: 0,
   timetableAlertsEnabled: true,
   soundEnabled: true,
   browserNotificationsEnabled: false,
+  reminderSound: 'chime',
+  tapSound: 'desk',
+  customReminderSound: null,
+  customTapSound: null,
 };
 
+const VALID_TIMETABLE_CATEGORIES: ReadonlySet<TimetableCategory> = new Set([
+  'study',
+  'break',
+  'habit',
+  'life',
+  'sleep',
+  'custom',
+]);
+
+const VALID_TIMETABLE_COLORS: ReadonlySet<TimetableColor> = new Set([
+  'emerald',
+  'cyan',
+  'amber',
+  'violet',
+  'rose',
+  'white',
+  'gold',
+  'royal',
+  'synth',
+  'solar',
+  'cosmic',
+]);
+
+const VALID_REMINDER_SOUNDS: ReadonlySet<ReminderSoundPreset> = new Set([
+  'chime',
+  'crystal',
+  'cosmic',
+  'zen',
+  'alert',
+  'custom',
+]);
+
+const VALID_TAP_SOUNDS: ReadonlySet<TapSoundPreset> = new Set([
+  'desk',
+  'mechanical',
+  'wood',
+  'bubble',
+  'mute',
+  'custom',
+]);
+
+const VALID_REMINDER_MINUTES: ReadonlySet<number> = new Set([0, 5, 10, 15]);
+const HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function isValidHHMM(value: unknown): value is string {
+  return typeof value === 'string' && HHMM_REGEX.test(value);
+}
+
 export function parseHHMMToMinutes(hhmm: string): number {
-  const [hRaw, mRaw] = hhmm.split(':');
+  if (typeof hhmm !== 'string') return 0;
+  const trimmed = hhmm.trim();
+  if (!/^\d{1,2}:\d{2}$/.test(trimmed)) return 0;
+  const [hRaw, mRaw] = trimmed.split(':');
   const h = parseInt(hRaw || '0', 10);
   const m = parseInt(mRaw || '0', 10);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return 0;
+  if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return 0;
+  }
   return Math.max(0, Math.min(24 * 60, h * 60 + m));
 }
 
@@ -516,45 +453,125 @@ export function redoTimetableState(prev: TimetableState): TimetableState {
   };
 }
 
-export function cloneLayoutSnapshot(snap: WorkspaceLayoutSnapshot): WorkspaceLayoutSnapshot {
+export function sanitizeTimetablePeriod(raw: unknown): TimetablePeriod | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const p = raw as Record<string, unknown>;
+
+  if (typeof p.id !== 'string' || p.id.trim().length === 0) return null;
+  if (typeof p.title !== 'string') return null;
+  const cleanTitle = p.title.trim().slice(0, 60);
+  if (cleanTitle.length === 0) return null;
+
+  if (typeof p.category !== 'string' || !VALID_TIMETABLE_CATEGORIES.has(p.category as TimetableCategory)) {
+    return null;
+  }
+
+  if (!isValidHHMM(p.startTime) || !isValidHHMM(p.endTime)) return null;
+
+  if (typeof p.color !== 'string' || !VALID_TIMETABLE_COLORS.has(p.color as TimetableColor)) {
+    return null;
+  }
+
+  const reminderVal = p.reminderMinutesBefore;
+  if (
+    reminderVal !== null &&
+    (typeof reminderVal !== 'number' || !VALID_REMINDER_MINUTES.has(reminderVal))
+  ) {
+    return null;
+  }
+
+  let cleanSpecificDate: string | undefined;
+  if (p.specificDate !== undefined && p.specificDate !== '') {
+    if (typeof p.specificDate !== 'string' || !isValidYmd(p.specificDate)) {
+      return null;
+    }
+    cleanSpecificDate = p.specificDate;
+  }
+
+  let cleanDays: number[] = [];
+  if (Array.isArray(p.days)) {
+    const seen = new Set<number>();
+    for (const d of p.days) {
+      if (typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6 && !seen.has(d)) {
+        seen.add(d);
+        cleanDays.push(d);
+      }
+    }
+  } else if (!cleanSpecificDate) {
+    return null;
+  }
+
+  if (!cleanSpecificDate && cleanDays.length === 0) {
+    return null;
+  }
+
+  let cleanNote: string | undefined;
+  if (p.note !== undefined) {
+    if (typeof p.note !== 'string') return null;
+    const sliced = p.note.slice(0, 200);
+    if (sliced.length > 0) cleanNote = sliced;
+  }
+
+  const cleanHabitId =
+    typeof p.linkedHabitId === 'string' && p.linkedHabitId.trim().length > 0
+      ? p.linkedHabitId.trim()
+      : undefined;
+
   return {
-    preset: snap.preset,
-    modules: { ...snap.modules },
-    sectionOrder: [...snap.sectionOrder],
+    id: p.id.trim(),
+    title: cleanTitle,
+    category: p.category as TimetableCategory,
+    ...(cleanHabitId ? { linkedHabitId: cleanHabitId } : {}),
+    startTime: p.startTime,
+    endTime: p.endTime,
+    days: cleanSpecificDate ? [] : cleanDays,
+    ...(cleanSpecificDate ? { specificDate: cleanSpecificDate } : {}),
+    color: p.color as TimetableColor,
+    reminderMinutesBefore: reminderVal,
+    ...(cleanNote ? { note: cleanNote } : {}),
   };
 }
 
-export function pushWorkspaceLayoutHistory(
-  prev: WorkspaceLayoutState,
-  nextSnap: WorkspaceLayoutSnapshot
-): WorkspaceLayoutState {
-  const currentSnap = cloneLayoutSnapshot(prev);
-  return {
-    ...cloneLayoutSnapshot(nextSnap),
-    historyPast: [...prev.historyPast.slice(-19), currentSnap],
-    historyFuture: [],
-  };
-}
+function sanitizeTimetableSnapshot(raw: unknown): TimetableSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const s = raw as Record<string, unknown>;
+  const validLayout: TimetableLayoutId =
+    s.layout === 'timeline' ||
+    s.layout === 'blocks' ||
+    s.layout === 'weekly' ||
+    s.layout === 'queue'
+      ? s.layout
+      : 'timeline';
 
-export function undoWorkspaceLayoutState(prev: WorkspaceLayoutState): WorkspaceLayoutState {
-  if (prev.historyPast.length === 0) return prev;
-  const target = prev.historyPast[prev.historyPast.length - 1];
-  const currentSnap = cloneLayoutSnapshot(prev);
-  return {
-    ...cloneLayoutSnapshot(target),
-    historyPast: prev.historyPast.slice(0, -1),
-    historyFuture: [currentSnap, ...prev.historyFuture.slice(0, 19)],
-  };
-}
+  let dayStartHour =
+    typeof s.dayStartHour === 'number' &&
+    Number.isInteger(s.dayStartHour) &&
+    s.dayStartHour >= 0 &&
+    s.dayStartHour <= 12
+      ? s.dayStartHour
+      : 6;
+  let dayEndHour =
+    typeof s.dayEndHour === 'number' &&
+    Number.isInteger(s.dayEndHour) &&
+    s.dayEndHour >= 16 &&
+    s.dayEndHour <= 24
+      ? s.dayEndHour
+      : 23;
 
-export function redoWorkspaceLayoutState(prev: WorkspaceLayoutState): WorkspaceLayoutState {
-  if (prev.historyFuture.length === 0) return prev;
-  const target = prev.historyFuture[0];
-  const currentSnap = cloneLayoutSnapshot(prev);
+  if (dayStartHour >= dayEndHour) {
+    dayStartHour = 6;
+    dayEndHour = 23;
+  }
+
+  const periods = Array.isArray(s.periods)
+    ? s.periods.map(sanitizeTimetablePeriod).filter((p): p is TimetablePeriod => p !== null)
+    : [];
+
   return {
-    ...cloneLayoutSnapshot(target),
-    historyPast: [...prev.historyPast.slice(-19), currentSnap],
-    historyFuture: prev.historyFuture.slice(1),
+    layout: validLayout,
+    dayStartHour,
+    dayEndHour,
+    periods,
   };
 }
 
@@ -562,30 +579,36 @@ export function readTimetableState(): TimetableState {
   try {
     const raw = localStorage.getItem(TIMETABLE_STORAGE_KEY);
     if (!raw) return DEFAULT_TIMETABLE_STATE;
-    const parsed = JSON.parse(raw) as Partial<TimetableState>;
-    const validLayout: TimetableLayoutId =
-      parsed.layout === 'timeline' ||
-      parsed.layout === 'blocks' ||
-      parsed.layout === 'weekly' ||
-      parsed.layout === 'queue'
-        ? parsed.layout
-        : 'timeline';
+    const parsed = JSON.parse(raw) as unknown;
+    const snap = sanitizeTimetableSnapshot(parsed);
+    if (!snap) return DEFAULT_TIMETABLE_STATE;
+    const obj = parsed as Record<string, unknown>;
+
+    const completedOccurrenceKeys = Array.isArray(obj.completedOccurrenceKeys)
+      ? obj.completedOccurrenceKeys
+          .filter((k): k is string => typeof k === 'string' && k.length > 0)
+          .slice(-400)
+      : [];
+
+    const historyPast = Array.isArray(obj.historyPast)
+      ? obj.historyPast
+          .map(sanitizeTimetableSnapshot)
+          .filter((s): s is TimetableSnapshot => s !== null)
+          .slice(-20)
+      : [];
+
+    const historyFuture = Array.isArray(obj.historyFuture)
+      ? obj.historyFuture
+          .map(sanitizeTimetableSnapshot)
+          .filter((s): s is TimetableSnapshot => s !== null)
+          .slice(-20)
+      : [];
+
     return {
-      layout: validLayout,
-      dayStartHour:
-        typeof parsed.dayStartHour === 'number' && parsed.dayStartHour >= 0 && parsed.dayStartHour <= 12
-          ? parsed.dayStartHour
-          : 6,
-      dayEndHour:
-        typeof parsed.dayEndHour === 'number' && parsed.dayEndHour >= 16 && parsed.dayEndHour <= 24
-          ? parsed.dayEndHour
-          : 23,
-      periods: Array.isArray(parsed.periods) ? parsed.periods : DEFAULT_TIMETABLE_STATE.periods,
-      completedOccurrenceKeys: Array.isArray(parsed.completedOccurrenceKeys)
-        ? parsed.completedOccurrenceKeys.slice(-400)
-        : [],
-      historyPast: Array.isArray(parsed.historyPast) ? parsed.historyPast.slice(-20) : [],
-      historyFuture: Array.isArray(parsed.historyFuture) ? parsed.historyFuture.slice(-20) : [],
+      ...snap,
+      completedOccurrenceKeys,
+      historyPast,
+      historyFuture,
     };
   } catch {
     return DEFAULT_TIMETABLE_STATE;
@@ -600,58 +623,94 @@ export function writeTimetableState(state: TimetableState): void {
   }
 }
 
-export function readWorkspaceLayoutState(): WorkspaceLayoutState {
-  try {
-    const raw = localStorage.getItem(WORKSPACE_LAYOUT_STORAGE_KEY);
-    if (!raw) return DEFAULT_WORKSPACE_LAYOUT_STATE;
-    const parsed = JSON.parse(raw) as Partial<WorkspaceLayoutState>;
-    const defaults = DEFAULT_WORKSPACE_LAYOUT_STATE;
-    const validOrderKeys: WorkspaceSectionKey[] = ['command', 'timetable', 'triad', 'habits', 'progress'];
-    const rawOrder = Array.isArray(parsed.sectionOrder) ? parsed.sectionOrder : defaults.sectionOrder;
-    const cleanedOrder = rawOrder.filter((k): k is WorkspaceSectionKey =>
-      validOrderKeys.includes(k as WorkspaceSectionKey)
-    );
-    validOrderKeys.forEach((k) => {
-      if (!cleanedOrder.includes(k)) cleanedOrder.push(k);
-    });
-
-    return {
-      preset:
-        parsed.preset === 'full' ||
-        parsed.preset === 'pure_work' ||
-        parsed.preset === 'timetable_focus' ||
-        parsed.preset === 'custom'
-          ? parsed.preset
-          : 'full',
-      modules: {
-        ...defaults.modules,
-        ...(parsed.modules && typeof parsed.modules === 'object' ? parsed.modules : {}),
-      },
-      sectionOrder: cleanedOrder,
-      historyPast: Array.isArray(parsed.historyPast) ? parsed.historyPast.slice(-20) : [],
-      historyFuture: Array.isArray(parsed.historyFuture) ? parsed.historyFuture.slice(-20) : [],
-    };
-  } catch {
-    return DEFAULT_WORKSPACE_LAYOUT_STATE;
-  }
+function clampReminderMinutes(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.min(240, Math.round(value)));
 }
 
-export function writeWorkspaceLayoutState(state: WorkspaceLayoutState): void {
-  try {
-    localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // ignore storage write errors
+function coerceReminderBoolean(value: unknown, fallback: boolean): boolean {
+  if (value === undefined) return fallback;
+  return Boolean(value);
+}
+
+function sanitizeCustomSoundClip(raw: unknown): CustomSoundClip | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.dataUrl !== 'string' || !obj.dataUrl.startsWith('data:audio/')) {
+    return null;
   }
+  if (obj.dataUrl.length > 900_000) {
+    return null;
+  }
+  const name =
+    typeof obj.name === 'string' && obj.name.trim().length > 0
+      ? obj.name.trim().slice(0, 60)
+      : 'Custom Sound';
+  const durationSec =
+    typeof obj.durationSec === 'number' && Number.isFinite(obj.durationSec)
+      ? Math.max(0.1, Math.min(4.5, Math.round(obj.durationSec * 10) / 10))
+      : 3.0;
+  return { name, durationSec, dataUrl: obj.dataUrl };
 }
 
 export function readSmartReminderSettings(): SmartReminderSettings {
   try {
     const raw = localStorage.getItem(SMART_REMINDERS_STORAGE_KEY);
     if (!raw) return DEFAULT_SMART_REMINDER_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<SmartReminderSettings>;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return DEFAULT_SMART_REMINDER_SETTINGS;
+    }
+    const obj = parsed as Record<string, unknown>;
+    const customReminderSound = sanitizeCustomSoundClip(obj.customReminderSound);
+    const customTapSound = sanitizeCustomSoundClip(obj.customTapSound);
+
+    const rawRemSound = obj.reminderSound as ReminderSoundPreset;
+    const reminderSound: ReminderSoundPreset =
+      typeof rawRemSound === 'string' && VALID_REMINDER_SOUNDS.has(rawRemSound)
+        ? rawRemSound === 'custom' && !customReminderSound
+          ? 'chime'
+          : rawRemSound
+        : DEFAULT_SMART_REMINDER_SETTINGS.reminderSound;
+
+    const rawTapSound = obj.tapSound as TapSoundPreset;
+    const tapSound: TapSoundPreset =
+      typeof rawTapSound === 'string' && VALID_TAP_SOUNDS.has(rawTapSound)
+        ? rawTapSound === 'custom' && !customTapSound
+          ? 'desk'
+          : rawTapSound
+        : DEFAULT_SMART_REMINDER_SETTINGS.tapSound;
+
     return {
-      ...DEFAULT_SMART_REMINDER_SETTINGS,
-      ...parsed,
+      enabled: coerceReminderBoolean(obj.enabled, DEFAULT_SMART_REMINDER_SETTINGS.enabled),
+      studyMotivationMinutes: clampReminderMinutes(
+        obj.studyMotivationMinutes,
+        DEFAULT_SMART_REMINDER_SETTINGS.studyMotivationMinutes
+      ),
+      breakReturnMinutes: clampReminderMinutes(
+        obj.breakReturnMinutes,
+        DEFAULT_SMART_REMINDER_SETTINGS.breakReturnMinutes
+      ),
+      idleDeskNudgeMinutes: clampReminderMinutes(
+        obj.idleDeskNudgeMinutes,
+        DEFAULT_SMART_REMINDER_SETTINGS.idleDeskNudgeMinutes
+      ),
+      timetableAlertsEnabled: coerceReminderBoolean(
+        obj.timetableAlertsEnabled,
+        DEFAULT_SMART_REMINDER_SETTINGS.timetableAlertsEnabled
+      ),
+      soundEnabled: coerceReminderBoolean(
+        obj.soundEnabled,
+        DEFAULT_SMART_REMINDER_SETTINGS.soundEnabled
+      ),
+      browserNotificationsEnabled: coerceReminderBoolean(
+        obj.browserNotificationsEnabled,
+        DEFAULT_SMART_REMINDER_SETTINGS.browserNotificationsEnabled
+      ),
+      reminderSound,
+      tapSound,
+      customReminderSound,
+      customTapSound,
     };
   } catch {
     return DEFAULT_SMART_REMINDER_SETTINGS;
@@ -669,3 +728,172 @@ export function writeSmartReminderSettings(settings: SmartReminderSettings): voi
 export function getTodayOccurrenceKey(ymd: string, periodId: string): string {
   return `${ymd || formatLocalYMD(new Date())}::${periodId}`;
 }
+
+export function snapMinutesTo15(mins: number): number {
+  return Math.round(mins / 15) * 15;
+}
+
+export function clampMinutesToBounds(mins: number, minMins: number, maxMins: number): number {
+  return Math.max(minMins, Math.min(maxMins, mins));
+}
+
+export function findOverlappingPeriodIds(periodsForDay: TimetablePeriod[]): Set<string> {
+  const overlapping = new Set<string>();
+  for (let i = 0; i < periodsForDay.length; i++) {
+    const a = periodsForDay[i];
+    const startA = parseHHMMToMinutes(a.startTime);
+    const endA = startA + getPeriodDurationMinutes(a);
+    for (let j = i + 1; j < periodsForDay.length; j++) {
+      const b = periodsForDay[j];
+      const startB = parseHHMMToMinutes(b.startTime);
+      const endB = startB + getPeriodDurationMinutes(b);
+      if (startA < endB && startB < endA) {
+        overlapping.add(a.id);
+        overlapping.add(b.id);
+      }
+    }
+  }
+  return overlapping;
+}
+
+export interface OverlapLaneInfo {
+  laneIndex: number;
+  laneCount: number;
+}
+
+export function assignTimelineOverlapLanes(
+  periodsForDay: TimetablePeriod[]
+): Map<string, OverlapLaneInfo> {
+  const result = new Map<string, OverlapLaneInfo>();
+  if (periodsForDay.length === 0) return result;
+
+  const sorted = periodsForDay
+    .slice()
+    .sort((a, b) => parseHHMMToMinutes(a.startTime) - parseHHMMToMinutes(b.startTime));
+
+  // Build connected overlap clusters
+  const clusters: TimetablePeriod[][] = [];
+  let currentCluster: TimetablePeriod[] = [];
+  let clusterEnd = -1;
+
+  for (const p of sorted) {
+    const s = parseHHMMToMinutes(p.startTime);
+    const e = s + getPeriodDurationMinutes(p);
+    if (currentCluster.length === 0 || s < clusterEnd) {
+      currentCluster.push(p);
+      clusterEnd = Math.max(clusterEnd, e);
+    } else {
+      clusters.push(currentCluster);
+      currentCluster = [p];
+      clusterEnd = e;
+    }
+  }
+  if (currentCluster.length > 0) clusters.push(currentCluster);
+
+  for (const cluster of clusters) {
+    const laneEnds: number[] = [];
+    const assigned: Array<{ id: string; laneIndex: number }> = [];
+
+    for (const p of cluster) {
+      const s = parseHHMMToMinutes(p.startTime);
+      const e = s + getPeriodDurationMinutes(p);
+      let placedLane = laneEnds.findIndex((endM) => endM <= s);
+      if (placedLane === -1) {
+        placedLane = laneEnds.length;
+        laneEnds.push(e);
+      } else {
+        laneEnds[placedLane] = e;
+      }
+      assigned.push({ id: p.id, laneIndex: placedLane });
+    }
+
+    const totalLanes = Math.max(1, laneEnds.length);
+    for (const item of assigned) {
+      result.set(item.id, { laneIndex: item.laneIndex, laneCount: totalLanes });
+    }
+  }
+
+  return result;
+}
+
+export function doesEntryMatchPeriod(entry: TimeEntry, period: TimetablePeriod): boolean {
+  if (!entry || entry.type === 'desk' || entry.type === 'day_boundary') return false;
+  switch (period.category) {
+    case 'study':
+    case 'custom':
+      return entry.type === 'study' || entry.type === 'content';
+    case 'break':
+      return entry.type === 'break';
+    case 'sleep':
+      return entry.type === 'sleep';
+    case 'life':
+      return entry.type === 'life';
+    case 'habit': {
+      if (entry.type !== 'habit' && entry.type !== 'music') return false;
+      if (!period.linkedHabitId) return true;
+      return (
+        entry.habitId === period.linkedHabitId ||
+        (period.linkedHabitId === 'music' && entry.type === 'music' && !entry.habitId)
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * Pure read-only overlap calculation between a timetable period on `ymd`
+ * and completed TimeEntry records assigned to `ymd`. Never mutates entries.
+ */
+export function computePeriodActualMinutes(
+  period: TimetablePeriod,
+  ymd: string,
+  entries: TimeEntry[]
+): number {
+  if (!isValidYmd(ymd) || !Array.isArray(entries) || entries.length === 0) return 0;
+
+  const dayMidnight = parseLocalYmd(ymd);
+  const startMins = parseHHMMToMinutes(period.startTime);
+  const durMins = getPeriodDurationMinutes(period);
+  const periodStartMs = dayMidnight.getTime() + startMins * 60000;
+  const periodEndMs = periodStartMs + durMins * 60000;
+
+  let totalMinutes = 0;
+
+  for (const entry of entries) {
+    if (!entry || getEntryAssignedDate(entry) !== ymd) continue;
+    if (!doesEntryMatchPeriod(entry, period)) continue;
+
+    const entryStartMs = new Date(entry.startTime).getTime();
+    if (!Number.isFinite(entryStartMs)) continue;
+
+    let entryEndMs = entry.endTime ? new Date(entry.endTime).getTime() : NaN;
+    if (!Number.isFinite(entryEndMs) || entryEndMs <= entryStartMs) {
+      const fallbackMins =
+        typeof entry.durationMinutes === 'number' && Number.isFinite(entry.durationMinutes)
+          ? Math.max(0, entry.durationMinutes)
+          : 0;
+      if (fallbackMins <= 0) continue;
+      entryEndMs = entryStartMs + fallbackMins * 60000;
+    }
+
+    const overlapMs = Math.max(
+      0,
+      Math.min(periodEndMs, entryEndMs) - Math.max(periodStartMs, entryStartMs)
+    );
+    if (overlapMs <= 0) continue;
+
+    const wallMins = (entryEndMs - entryStartMs) / 60000;
+    const effectiveMins =
+      typeof entry.durationMinutes === 'number' && Number.isFinite(entry.durationMinutes) && entry.durationMinutes >= 0
+        ? Math.min(wallMins, entry.durationMinutes)
+        : wallMins;
+    const ratio = wallMins > 0 ? effectiveMins / wallMins : 1;
+
+    totalMinutes += (overlapMs / 60000) * ratio;
+  }
+
+  return Math.max(0, Math.round(totalMinutes));
+}
+
+

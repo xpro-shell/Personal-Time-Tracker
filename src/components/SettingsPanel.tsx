@@ -4,34 +4,55 @@ import {
   LayoutGrid,
   Lock,
   Palette,
+  Play,
   Settings,
   ShieldCheck,
+  Trash2,
+  Upload,
+  Volume2,
   X,
 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   getActiveLayoutPreset,
+  HomepageFocusFirst,
   LayoutPrefs,
   LayoutPresetId,
   LayoutSectionKey,
 } from '../hooks/useLayoutPrefs';
-import { playDeskClick } from '../lib/audioAlert';
+import {
+  importShortAudioClip,
+  playDeskClick,
+  playReminderPreset,
+  playTapPreset,
+} from '../lib/audioAlert';
+import {
+  ReminderSoundPreset,
+  SmartReminderSettings,
+  TapSoundPreset,
+} from '../lib/timetableAndWorkspace';
 import { StudioTextStyleId, StudioThemeId } from '../types/tracker';
+import { ReminderPreviewKind } from './SmartReminderOverlay';
 import { StudioDesignPicker } from './StudioDesignPicker';
 
-type SettingsTabId = 'layout' | 'look' | 'data' | 'reminders';
+export type SettingsTabId = 'layout' | 'look' | 'data' | 'reminders';
 
 interface SettingsPanelProps {
   isOpen: boolean;
   onClose: () => void;
+  initialTab?: SettingsTabId;
   layoutPrefs: LayoutPrefs;
   onToggleSection: (key: LayoutSectionKey, nextValue: boolean) => void;
+  onChangeFocusFirst: (focusFirst: HomepageFocusFirst) => void;
   onApplyPreset: (presetId: LayoutPresetId) => void;
   studioTheme: StudioThemeId;
   onSelectTheme: (theme: StudioThemeId) => void;
   studioTextStyle: StudioTextStyleId;
   onSelectTextStyle: (style: StudioTextStyleId) => void;
   onOpenResetInfo: () => void;
+  reminderSettings: SmartReminderSettings;
+  onUpdateReminderSettings: (next: SmartReminderSettings) => void;
+  onPreviewReminder: (kind: ReminderPreviewKind) => void;
   isBlockingModalOpen?: boolean;
 }
 
@@ -40,7 +61,7 @@ const PRESET_OPTIONS: Array<{
   label: string;
   subtitle: string;
 }> = [
-  { id: 'everything', label: 'Everything', subtitle: 'All 7 sections on' },
+  { id: 'everything', label: 'Everything', subtitle: 'All 8 sections on' },
   { id: 'balanced', label: 'Balanced', subtitle: 'Core + habits' },
   { id: 'pure_focus', label: 'Pure Focus', subtitle: 'Study & progress only' },
 ];
@@ -54,6 +75,11 @@ const OPTIONAL_SWITCHES: Array<{
     key: 'deskTimer',
     label: 'Desk Timer',
     description: '01 Desk Command Center, attendance timer, Day Login/Logout, and Fix Session.',
+  },
+  {
+    key: 'timetable',
+    label: 'Timetable',
+    description: 'Daily schedule timeline, day blocks, weekly grid, and focus queue.',
   },
   {
     key: 'breakBank',
@@ -98,24 +124,125 @@ const CORE_LOCKED_SECTIONS = [
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   isOpen,
   onClose,
+  initialTab,
   layoutPrefs,
   onToggleSection,
+  onChangeFocusFirst,
   onApplyPreset,
   studioTheme,
   onSelectTheme,
   studioTextStyle,
   onSelectTextStyle,
   onOpenResetInfo,
+  reminderSettings,
+  onUpdateReminderSettings,
+  onPreviewReminder,
   isBlockingModalOpen = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<SettingsTabId>('layout');
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab || 'layout');
+  const [notifExplanation, setNotifExplanation] = useState<string | null>(null);
+  const [soundImportNotice, setSoundImportNotice] = useState<string | null>(null);
+  const [soundImportError, setSoundImportError] = useState<string | null>(null);
+  const reminderFileRef = useRef<HTMLInputElement>(null);
+  const tapFileRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
+
   const activePreset = getActiveLayoutPreset(layoutPrefs);
   const isCosmic = studioTheme === 'cosmic';
   const isAmoled = studioTheme === 'amoled';
+
+  const handleImportAudioFile = async (
+    file: File | undefined,
+    target: 'reminder' | 'tap'
+  ) => {
+    if (!file) return;
+    setSoundImportNotice(null);
+    setSoundImportError(null);
+    try {
+      const { clip, wasTrimmed, originalDurationSec } = await importShortAudioClip(file, 4.0);
+      if (target === 'reminder') {
+        onUpdateReminderSettings({
+          ...reminderSettings,
+          soundEnabled: true,
+          reminderSound: 'custom',
+          customReminderSound: clip,
+        });
+        playReminderPreset('custom', clip, 'timetable');
+      } else {
+        onUpdateReminderSettings({
+          ...reminderSettings,
+          tapSound: 'custom',
+          customTapSound: clip,
+        });
+        playTapPreset('custom', clip);
+      }
+      setSoundImportNotice(
+        wasTrimmed
+          ? `Imported "${clip.name}" (trimmed from ${originalDurationSec}s to ${clip.durationSec}s max).`
+          : `Imported "${clip.name}" (${clip.durationSec}s).`
+      );
+    } catch (err) {
+      setSoundImportError(
+        err instanceof Error ? err.message : 'Could not import audio clip.'
+      );
+    }
+  };
+
+  const handleToggleBrowserNotifications = async () => {
+    playDeskClick();
+    setNotifExplanation(null);
+    if (reminderSettings.browserNotificationsEnabled) {
+      onUpdateReminderSettings({
+        ...reminderSettings,
+        browserNotificationsEnabled: false,
+      });
+      return;
+    }
+
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      onUpdateReminderSettings({
+        ...reminderSettings,
+        browserNotificationsEnabled: false,
+      });
+      setNotifExplanation('Desktop notifications are not supported in this browser.');
+      return;
+    }
+
+    try {
+      let perm = Notification.permission;
+      if (perm === 'default') {
+        perm = await Notification.requestPermission();
+      }
+      if (perm === 'granted') {
+        onUpdateReminderSettings({
+          ...reminderSettings,
+          browserNotificationsEnabled: true,
+        });
+      } else {
+        onUpdateReminderSettings({
+          ...reminderSettings,
+          browserNotificationsEnabled: false,
+        });
+        setNotifExplanation(
+          'Notifications are blocked. Allow notifications for this site in your browser settings to turn this on.'
+        );
+      }
+    } catch {
+      onUpdateReminderSettings({
+        ...reminderSettings,
+        browserNotificationsEnabled: false,
+      });
+      setNotifExplanation('Could not enable desktop notifications in this browser.');
+    }
+  };
 
   // Manage focus entry/restore and Escape key closing
   useEffect(() => {
@@ -257,10 +384,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         >
           {(
             [
-              { id: 'layout' as const, label: 'Layout', icon: LayoutGrid, disabled: false },
-              { id: 'look' as const, label: 'Look', icon: Palette, disabled: false },
-              { id: 'data' as const, label: 'Data', icon: Database, disabled: false },
-              { id: 'reminders' as const, label: 'Reminders', icon: Bell, disabled: true },
+              { id: 'layout' as const, label: 'Layout', icon: LayoutGrid },
+              { id: 'look' as const, label: 'Look', icon: Palette },
+              { id: 'data' as const, label: 'Data', icon: Database },
+              { id: 'reminders' as const, label: 'Reminders', icon: Bell },
             ]
           ).map((tab) => {
             const Icon = tab.icon;
@@ -271,31 +398,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
-                aria-disabled={tab.disabled || undefined}
-                disabled={tab.disabled}
                 onClick={() => {
-                  if (tab.disabled) return;
                   playDeskClick();
                   setActiveTab(tab.id);
                 }}
-                title={tab.disabled ? 'Coming in the next update' : tab.label}
-                className={`flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl text-[11px] font-medium border transition-all ${
-                  tab.disabled
-                    ? 'bg-zinc-950/40 border-zinc-800/60 text-zinc-500 opacity-65 cursor-not-allowed'
-                    : isSelected
+                className={`flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer ${
+                  isSelected
                     ? isAmoled
-                      ? 'bg-white text-black border-white font-bold cursor-pointer'
-                      : 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200 font-semibold cursor-pointer'
-                    : 'bg-transparent border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/70 cursor-pointer'
+                      ? 'bg-white text-black border-white font-bold'
+                      : 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200 font-semibold'
+                    : 'bg-transparent border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/70'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{tab.label}</span>
-                {tab.disabled && (
-                  <span className="text-[8px] font-mono leading-none text-zinc-500 truncate max-w-full">
-                    Next update
-                  </span>
-                )}
               </button>
             );
           })}
@@ -350,6 +466,53 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         >
                           {preset.subtitle}
                         </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Homepage Focus First Priority */}
+              <section className="space-y-2" aria-label="Homepage focus first">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-300 font-semibold">
+                      Focus First (Homepage #01)
+                    </h3>
+                    <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
+                      Pick which section opens first at the top of your homepage.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {(
+                    [
+                      { id: 'command', label: 'Desk', visible: layoutPrefs.deskTimer },
+                      { id: 'timetable', label: 'Timetable', visible: layoutPrefs.timetable },
+                      { id: 'focus', label: 'Quota', visible: true },
+                      { id: 'habits', label: 'Habits', visible: layoutPrefs.habits },
+                      { id: 'timeline', label: 'Graphs', visible: true },
+                    ] as const
+                  ).map((opt) => {
+                    const active = layoutPrefs.focusFirst === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={!opt.visible}
+                        onClick={() => {
+                          playDeskClick();
+                          onChangeFocusFirst(opt.id);
+                        }}
+                        className={`py-2 px-1 rounded-lg border text-[11px] font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
+                          active
+                            ? isAmoled
+                              ? 'bg-white text-black border-white font-bold'
+                              : 'bg-cyan-500/20 border-cyan-400 text-cyan-200 font-semibold'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
                       </button>
                     );
                   })}
@@ -489,13 +652,585 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           )}
 
           {activeTab === 'reminders' && (
-            <div className={`p-4 rounded-xl border space-y-2 ${subCardCls}`}>
-              <div className="flex items-center gap-2 text-zinc-300">
-                <Bell className="w-4 h-4 text-zinc-400" />
-                <h3 className="text-sm font-semibold">Reminders</h3>
+            <div className="space-y-4">
+              {/* Master Switch */}
+              <div className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 ${subCardCls}`}>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span className="text-xs font-semibold text-white">Smart reminders</span>
+                  </div>
+                  <p className="text-[11px] font-sans text-zinc-400 mt-0.5 leading-snug">
+                    Master switch for study check-ins, break return prompts, timetable alerts, and idle desk nudges.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={reminderSettings.enabled}
+                  aria-label="Smart reminders"
+                  onClick={() => {
+                    playDeskClick();
+                    onUpdateReminderSettings({
+                      ...reminderSettings,
+                      enabled: !reminderSettings.enabled,
+                    });
+                  }}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    reminderSettings.enabled
+                      ? isAmoled
+                        ? 'bg-white border-white'
+                        : 'bg-emerald-500 border-emerald-400'
+                      : 'bg-zinc-800 border-zinc-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                      reminderSettings.enabled
+                        ? isAmoled
+                          ? 'translate-x-5 bg-black'
+                          : 'translate-x-5 bg-zinc-950'
+                        : 'translate-x-1 bg-zinc-400'
+                    }`}
+                  />
+                </button>
               </div>
-              <p className="text-xs font-sans text-zinc-400">
-                Coming in the next update
+
+              {/* Interval Selectors */}
+              <div className={`p-3.5 rounded-xl border space-y-4 ${subCardCls} ${!reminderSettings.enabled ? 'opacity-65' : ''}`}>
+                {/* Study check-in every */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-zinc-100">Study check-in every</div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[0, 30, 45, 60, 90].map((mins) => {
+                      const active = reminderSettings.studyMotivationMinutes === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => {
+                            playDeskClick();
+                            onUpdateReminderSettings({
+                              ...reminderSettings,
+                              studyMotivationMinutes: mins,
+                            });
+                          }}
+                          className={`py-1.5 px-1 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer ${
+                            active
+                              ? isAmoled
+                                ? 'bg-white text-black border-white font-bold'
+                                : 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-semibold'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {mins === 0 ? 'Off' : `${mins}m`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Break over reminder after */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-zinc-100">Break over reminder after</div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[0, 10, 15, 20, 30].map((mins) => {
+                      const active = reminderSettings.breakReturnMinutes === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => {
+                            playDeskClick();
+                            onUpdateReminderSettings({
+                              ...reminderSettings,
+                              breakReturnMinutes: mins,
+                            });
+                          }}
+                          className={`py-1.5 px-1 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer ${
+                            active
+                              ? isAmoled
+                                ? 'bg-white text-black border-white font-bold'
+                                : 'bg-amber-500/20 border-amber-400 text-amber-200 font-semibold'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {mins === 0 ? 'Off' : `${mins}m`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Desk idle nudge after (shown only when Desk Timer layout switch is on) */}
+                {layoutPrefs.deskTimer && (
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-zinc-100">Desk idle nudge after</div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[0, 10, 20, 30].map((mins) => {
+                        const active = reminderSettings.idleDeskNudgeMinutes === mins;
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => {
+                              playDeskClick();
+                              onUpdateReminderSettings({
+                                ...reminderSettings,
+                                idleDeskNudgeMinutes: mins,
+                              });
+                            }}
+                            className={`py-1.5 px-1 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer ${
+                              active
+                                ? isAmoled
+                                  ? 'bg-white text-black border-white font-bold'
+                                  : 'bg-cyan-500/20 border-cyan-400 text-cyan-200 font-semibold'
+                                : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            {mins === 0 ? 'Off' : `${mins}m`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Channel & Alert Switches */}
+              <div className={`divide-y rounded-xl border overflow-hidden ${subCardCls} ${isAmoled ? 'divide-white/15' : 'divide-zinc-800/80'}`}>
+                {/* Timetable alerts */}
+                <div className="px-3.5 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-zinc-100">Timetable alerts</div>
+                    <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
+                      Remind before scheduled timetable periods start.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={reminderSettings.timetableAlertsEnabled}
+                    aria-label="Timetable alerts"
+                    onClick={() => {
+                      playDeskClick();
+                      onUpdateReminderSettings({
+                        ...reminderSettings,
+                        timetableAlertsEnabled: !reminderSettings.timetableAlertsEnabled,
+                      });
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      reminderSettings.timetableAlertsEnabled
+                        ? isAmoled
+                          ? 'bg-white border-white'
+                          : 'bg-emerald-500 border-emerald-400'
+                        : 'bg-zinc-800 border-zinc-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                        reminderSettings.timetableAlertsEnabled
+                          ? isAmoled
+                            ? 'translate-x-5 bg-black'
+                            : 'translate-x-5 bg-zinc-950'
+                          : 'translate-x-1 bg-zinc-400'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Sound */}
+                <div className="px-3.5 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-zinc-100">Sound</div>
+                    <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
+                      Play a soft chime when a reminder pops up.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={reminderSettings.soundEnabled}
+                    aria-label="Sound"
+                    onClick={() => {
+                      playDeskClick();
+                      onUpdateReminderSettings({
+                        ...reminderSettings,
+                        soundEnabled: !reminderSettings.soundEnabled,
+                      });
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      reminderSettings.soundEnabled
+                        ? isAmoled
+                          ? 'bg-white border-white'
+                          : 'bg-emerald-500 border-emerald-400'
+                        : 'bg-zinc-800 border-zinc-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                        reminderSettings.soundEnabled
+                          ? isAmoled
+                            ? 'translate-x-5 bg-black'
+                            : 'translate-x-5 bg-zinc-950'
+                          : 'translate-x-1 bg-zinc-400'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              {/* Sound Options & Custom 3–4s Audio Import */}
+              <div className={`p-3.5 rounded-xl border space-y-4 ${subCardCls}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Volume2 className="w-4 h-4 text-cyan-300 shrink-0" />
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-100">
+                        Reminder &amp; Tap Sounds
+                      </div>
+                      <p className="text-[11px] font-sans text-zinc-400">
+                        Pick built-in chimes or import your own 3–4s audio clips.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 1. Reminder Sound Presets + Custom */}
+                <div className="space-y-2 pt-1 border-t border-zinc-800/80">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-zinc-200">Reminder Sound</span>
+                    <button
+                      type="button"
+                      data-no-tap-sound="true"
+                      onClick={() =>
+                        playReminderPreset(
+                          reminderSettings.reminderSound,
+                          reminderSettings.customReminderSound,
+                          'timetable'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] font-mono text-cyan-300 hover:text-white cursor-pointer"
+                    >
+                      <Play className="w-2.5 h-2.5 fill-current" />
+                      <span>Preview</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'chime', label: 'Chime' },
+                        { id: 'crystal', label: 'Crystal' },
+                        { id: 'cosmic', label: 'Cosmic' },
+                        { id: 'zen', label: 'Zen Bowl' },
+                        { id: 'alert', label: 'Alert Ping' },
+                      ] as Array<{ id: ReminderSoundPreset; label: string }>
+                    ).map((opt) => {
+                      const active = reminderSettings.reminderSound === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-no-tap-sound="true"
+                          onClick={() => {
+                            onUpdateReminderSettings({
+                              ...reminderSettings,
+                              reminderSound: opt.id,
+                            });
+                            playReminderPreset(opt.id, reminderSettings.customReminderSound, 'timetable');
+                          }}
+                          className={`py-1.5 px-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                            active
+                              ? isAmoled
+                                ? 'bg-white text-black border-white font-bold'
+                                : 'bg-cyan-500/20 border-cyan-400 text-cyan-200 font-semibold'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => reminderFileRef.current?.click()}
+                      className={`py-1.5 px-2 rounded-lg border text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                        reminderSettings.reminderSound === 'custom' &&
+                        reminderSettings.customReminderSound
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-semibold'
+                          : 'bg-zinc-950 border-dashed border-zinc-700 text-zinc-300 hover:border-cyan-400'
+                      }`}
+                    >
+                      <Upload className="w-3 h-3 shrink-0" />
+                      <span>Import ≤4s</span>
+                    </button>
+                  </div>
+
+                  <input
+                    ref={reminderFileRef}
+                    type="file"
+                    accept="audio/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      void handleImportAudioFile(f, 'reminder');
+                      e.target.value = '';
+                    }}
+                  />
+
+                  {reminderSettings.customReminderSound && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateReminderSettings({
+                            ...reminderSettings,
+                            reminderSound: 'custom',
+                          });
+                          playReminderPreset('custom', reminderSettings.customReminderSound, 'timetable');
+                        }}
+                        className="flex items-center gap-1.5 text-emerald-300 hover:text-emerald-200 truncate cursor-pointer"
+                      >
+                        <Play className="w-3 h-3 fill-current shrink-0" />
+                        <span className="truncate">
+                          {reminderSettings.customReminderSound.name} ({reminderSettings.customReminderSound.durationSec}s)
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateReminderSettings({
+                            ...reminderSettings,
+                            reminderSound:
+                              reminderSettings.reminderSound === 'custom'
+                                ? 'chime'
+                                : reminderSettings.reminderSound,
+                            customReminderSound: null,
+                          })
+                        }
+                        className="p-1 text-zinc-400 hover:text-rose-300 cursor-pointer shrink-0"
+                        title="Remove custom reminder sound"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Tap / Click Sound Presets + Custom */}
+                <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-zinc-200">Tap Sound</span>
+                    <button
+                      type="button"
+                      data-no-tap-sound="true"
+                      onClick={() =>
+                        playTapPreset(reminderSettings.tapSound, reminderSettings.customTapSound)
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] font-mono text-cyan-300 hover:text-white cursor-pointer"
+                    >
+                      <Play className="w-2.5 h-2.5 fill-current" />
+                      <span>Preview</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'desk', label: 'Desk Click' },
+                        { id: 'mechanical', label: 'Mechanical' },
+                        { id: 'wood', label: 'Wood Tap' },
+                        { id: 'bubble', label: 'Bubble' },
+                        { id: 'mute', label: 'Silent' },
+                      ] as Array<{ id: TapSoundPreset; label: string }>
+                    ).map((opt) => {
+                      const active = reminderSettings.tapSound === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-no-tap-sound="true"
+                          onClick={() => {
+                            onUpdateReminderSettings({
+                              ...reminderSettings,
+                              tapSound: opt.id,
+                            });
+                            playTapPreset(opt.id, reminderSettings.customTapSound);
+                          }}
+                          className={`py-1.5 px-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                            active
+                              ? isAmoled
+                                ? 'bg-white text-black border-white font-bold'
+                                : 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-semibold'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => tapFileRef.current?.click()}
+                      className={`py-1.5 px-2 rounded-lg border text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                        reminderSettings.tapSound === 'custom' && reminderSettings.customTapSound
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-semibold'
+                          : 'bg-zinc-950 border-dashed border-zinc-700 text-zinc-300 hover:border-emerald-400'
+                      }`}
+                    >
+                      <Upload className="w-3 h-3 shrink-0" />
+                      <span>Import ≤4s</span>
+                    </button>
+                  </div>
+
+                  <input
+                    ref={tapFileRef}
+                    type="file"
+                    accept="audio/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      void handleImportAudioFile(f, 'tap');
+                      e.target.value = '';
+                    }}
+                  />
+
+                  {reminderSettings.customTapSound && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateReminderSettings({
+                            ...reminderSettings,
+                            tapSound: 'custom',
+                          });
+                          playTapPreset('custom', reminderSettings.customTapSound);
+                        }}
+                        className="flex items-center gap-1.5 text-emerald-300 hover:text-emerald-200 truncate cursor-pointer"
+                      >
+                        <Play className="w-3 h-3 fill-current shrink-0" />
+                        <span className="truncate">
+                          {reminderSettings.customTapSound.name} ({reminderSettings.customTapSound.durationSec}s)
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateReminderSettings({
+                            ...reminderSettings,
+                            tapSound:
+                              reminderSettings.tapSound === 'custom'
+                                ? 'desk'
+                                : reminderSettings.tapSound,
+                            customTapSound: null,
+                          })
+                        }
+                        className="p-1 text-zinc-400 hover:text-rose-300 cursor-pointer shrink-0"
+                        title="Remove custom tap sound"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {soundImportNotice && (
+                  <p className="text-[11px] font-sans text-emerald-300 leading-snug">
+                    {soundImportNotice}
+                  </p>
+                )}
+                {soundImportError && (
+                  <p className="text-[11px] font-sans text-rose-300 leading-snug">
+                    {soundImportError}
+                  </p>
+                )}
+              </div>
+
+              {/* Desktop notifications switch */}
+              <div className={`px-3.5 py-3 rounded-xl border space-y-2 ${subCardCls}`}>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-zinc-100">Desktop notifications</div>
+                    <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
+                      Show browser notifications when the app is in the background.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={reminderSettings.browserNotificationsEnabled}
+                    aria-label="Desktop notifications"
+                    onClick={() => {
+                      void handleToggleBrowserNotifications();
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      reminderSettings.browserNotificationsEnabled
+                        ? isAmoled
+                          ? 'bg-white border-white'
+                          : 'bg-emerald-500 border-emerald-400'
+                        : 'bg-zinc-800 border-zinc-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                        reminderSettings.browserNotificationsEnabled
+                          ? isAmoled
+                            ? 'translate-x-5 bg-black'
+                            : 'translate-x-5 bg-zinc-950'
+                          : 'translate-x-1 bg-zinc-400'
+                      }`}
+                    />
+                  </button>
+                </div>
+                {notifExplanation && (
+                  <p className="text-[11px] font-sans text-amber-300 leading-snug">
+                    {notifExplanation}
+                  </p>
+                )}
+              </div>
+
+              {/* Test Buttons */}
+              <div className={`p-3.5 rounded-xl border space-y-2.5 ${subCardCls}`}>
+                <div className="text-xs font-mono uppercase tracking-wider text-zinc-300 font-semibold">
+                  Test Reminders
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onPreviewReminder('study_motivation');
+                    }}
+                    className="py-2 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-emerald-400/60 hover:text-emerald-200 text-[11px] font-medium text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    Test Study
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onPreviewReminder('break_return');
+                    }}
+                    className="py-2 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-amber-400/60 hover:text-amber-200 text-[11px] font-medium text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    Test Break
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onPreviewReminder('timetable_period');
+                    }}
+                    className="py-2 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-cyan-400/60 hover:text-cyan-200 text-[11px] font-medium text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    Test Timetable
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-[11px] font-sans text-zinc-400 px-1">
+                Reminders work while the app is open (in a tab or installed app).
               </p>
             </div>
           )}

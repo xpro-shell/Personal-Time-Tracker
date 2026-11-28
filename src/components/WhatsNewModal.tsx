@@ -2,6 +2,7 @@ import {
   Activity,
   ArrowLeftRight,
   BatteryCharging,
+  Bell,
   BookOpen,
   Bot,
   CalendarClock,
@@ -29,8 +30,8 @@ import {
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
-export const CURRENT_APP_VERSION = '2.7.0';
-export const RELEASE_CODENAME = 'Settings & Your Layout';
+export const CURRENT_APP_VERSION = '2.8.0';
+export const RELEASE_CODENAME = 'Timetable Studio & Smart Reminders';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -40,39 +41,39 @@ interface WhatsNewModalProps {
 
 const RELEASE_HIGHLIGHTS = [
   {
-    icon: Settings,
-    accent: 'text-emerald-400',
-    title: 'New Settings Drawer (Top Bar Gear)',
-    detail:
-      'Open Settings from the top bar for quick access to Layout switches, Look (Studio theme & fonts), and Data backup/export controls.',
-  },
-  {
-    icon: SlidersHorizontal,
+    icon: CalendarClock,
     accent: 'text-cyan-300',
-    title: 'Layout Presets & 7 Section Switches',
+    title: 'Timetable & Focus Tab',
     detail:
-      'Pick Everything, Balanced, or Pure Focus—or toggle Desk Timer, Break Bank, Sleep, Habits, Life, Achievements, and RankPulse individually. All sections stay ON by default.',
-  },
-  {
-    icon: Clock,
-    accent: 'text-amber-300',
-    title: 'Real Gating for Desk Timer & Break Bank',
-    detail:
-      'Turning Desk Timer or Break Bank off pauses new desk/break tracking and keeps totals clean—while turning Desk Timer off while clocked in safely archives open desk time first.',
+      'New Timetable tab next to Progress & Graphs with Timeline, Day Blocks, Weekly Grid, Focus Queue, Zoom, and 1-tap Start Timers.',
   },
   {
     icon: LayoutGrid,
-    accent: 'text-violet-300',
-    title: 'Automatic Reflow & Clean Navigation',
+    accent: 'text-emerald-400',
+    title: 'Drag, Drop Back & Undo/Redo',
     detail:
-      'Desk Flow steps, section numbers, Progress & Graphs filters, and Snapshot cards automatically reflow with zero empty gaps.',
+      'Drag Activity Bank chips onto slots, drag periods back to the bank to remove, and undo/redo from the Activity Bank corners.',
+  },
+  {
+    icon: Bell,
+    accent: 'text-amber-300',
+    title: 'Custom Tap & Reminder Sounds',
+    detail:
+      'Pick Reminder & Tap sound presets or import your own ≤4s audio clips in Settings > Reminders, plus non-blocking Templates.',
+  },
+  {
+    icon: Settings,
+    accent: 'text-violet-300',
+    title: 'Focus First in Settings',
+    detail:
+      'Choose which section opens first (#01) on your homepage inside Settings > Layout.',
   },
   {
     icon: ShieldCheck,
     accent: 'text-emerald-400',
-    title: 'Hidden Sections Keep Saved Data Safe',
+    title: 'All Data Stays Safe',
     detail:
-      'Turning a section off never deletes stored entries, Vault hours, carried-forward debt, habits, or XP. Layout preferences also export and restore with backups.',
+      'Existing logs, Vault hours, carried debt, habits, and XP stay untouched and included in local backups.',
   },
 ];
 
@@ -104,6 +105,25 @@ const COMING_SOON_ITEMS = [
 ];
 
 const EARLIER_RELEASES = [
+  {
+    version: 'v2.7.0 · Settings & Your Layout',
+    items: [
+      {
+        icon: Settings,
+        accent: 'text-emerald-400',
+        title: 'Settings Drawer & 7 Section Switches',
+        detail:
+          'Top bar gear opens Layout presets (Everything, Balanced, Pure Focus), Look theme/font controls, and Data backup/export tools.',
+      },
+      {
+        icon: SlidersHorizontal,
+        accent: 'text-cyan-300',
+        title: 'Clean Reflow & Real Timer Gating',
+        detail:
+          'Turning off sections hides them cleanly without touching saved entries, Vault hours, debt, habits, or XP.',
+      },
+    ],
+  },
   {
     version: 'v2.6.3 · Weekend Catch-Up, Day Off & AMOLED',
     items: [
@@ -429,7 +449,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
             }}
             className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
           >
-            <span>Earlier Releases (v2.6.3, v2.6.2, v2.6.1, v2.6.0, v2.5.x &amp; v2.4.0)</span>
+            <span>Earlier Releases (v2.7.0, v2.6.3, v2.6.2, v2.6.1, v2.6.0, v2.5.x &amp; v2.4.0)</span>
             <ChevronDown
               className={`w-3.5 h-3.5 transition-transform duration-200 ${
                 showPrevious ? 'rotate-180' : ''

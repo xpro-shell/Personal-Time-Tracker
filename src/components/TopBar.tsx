@@ -35,6 +35,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const navLinks = [
     { id: 'desk', label: 'Desk Tracker' },
     { id: 'timeline', label: 'Progress & Graphs' },
+    { id: 'timetable', label: 'Timetable & Focus' },
     ...(showAchievementsTab
       ? [{ id: 'achievements', label: `Achievements${achievementsCount > 0 ? ` (${achievementsCount})` : ''}` }]
       : []),

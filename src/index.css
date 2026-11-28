@@ -387,6 +387,10 @@ html {
   transform: translateY(-2px);
 }
 
+.studio-card.studio-card-static:hover {
+  transform: none;
+}
+
 .studio-card:hover::before {
   opacity: 1;
 }
@@ -418,6 +422,10 @@ html {
 [data-studio-theme="solar"] .studio-card:hover {
   transform: translate(-1px, -3px);
   box-shadow: 6px 6px 0px rgba(250, 204, 21, 0.55);
+}
+
+[data-studio-theme="solar"] .studio-card.studio-card-static:hover {
+  transform: none;
 }
 
 [data-studio-theme="royal"] .studio-card {

@@ -2,32 +2,56 @@ import { useCallback, useState } from 'react';
 
 export const LAYOUT_PREFS_STORAGE_KEY = 'ptt_layout_prefs_v1';
 
+export type HomepageFocusFirst = 'command' | 'timetable' | 'focus' | 'habits' | 'timeline';
+
 export interface LayoutPrefs {
   deskTimer: boolean;
+  timetable: boolean;
   breakBank: boolean;
   sleep: boolean;
   habits: boolean;
   life: boolean;
   achievements: boolean;
   rankPulse: boolean;
+  focusFirst: HomepageFocusFirst;
 }
 
-export type LayoutSectionKey = keyof LayoutPrefs;
+export type LayoutSectionKey =
+  | 'deskTimer'
+  | 'timetable'
+  | 'breakBank'
+  | 'sleep'
+  | 'habits'
+  | 'life'
+  | 'achievements'
+  | 'rankPulse';
+
 export type LayoutPresetId = 'everything' | 'balanced' | 'pure_focus';
+
+const VALID_FOCUS_FIRST: ReadonlySet<HomepageFocusFirst> = new Set([
+  'command',
+  'timetable',
+  'focus',
+  'habits',
+  'timeline',
+]);
 
 export const DEFAULT_LAYOUT_PREFS: LayoutPrefs = {
   deskTimer: true,
+  timetable: true,
   breakBank: true,
   sleep: true,
   habits: true,
   life: true,
   achievements: true,
   rankPulse: true,
+  focusFirst: 'command',
 };
 
-export const LAYOUT_PRESETS: Record<LayoutPresetId, LayoutPrefs> = {
+export const LAYOUT_PRESETS: Record<LayoutPresetId, Omit<LayoutPrefs, 'focusFirst'>> = {
   everything: {
     deskTimer: true,
+    timetable: true,
     breakBank: true,
     sleep: true,
     habits: true,
@@ -37,6 +61,7 @@ export const LAYOUT_PRESETS: Record<LayoutPresetId, LayoutPrefs> = {
   },
   balanced: {
     deskTimer: true,
+    timetable: true,
     breakBank: true,
     sleep: true,
     habits: true,
@@ -46,6 +71,7 @@ export const LAYOUT_PRESETS: Record<LayoutPresetId, LayoutPrefs> = {
   },
   pure_focus: {
     deskTimer: false,
+    timetable: true,
     breakBank: false,
     sleep: false,
     habits: false,
@@ -57,6 +83,7 @@ export const LAYOUT_PRESETS: Record<LayoutPresetId, LayoutPrefs> = {
 
 const LAYOUT_KEYS: LayoutSectionKey[] = [
   'deskTimer',
+  'timetable',
   'breakBank',
   'sleep',
   'habits',
@@ -74,6 +101,11 @@ export function sanitizeLayoutPrefs(raw: unknown): LayoutPrefs {
   for (const key of LAYOUT_KEYS) {
     result[key] = typeof obj[key] === 'boolean' ? (obj[key] as boolean) : true;
   }
+  const rawFocusFirst = obj.focusFirst as HomepageFocusFirst;
+  result.focusFirst =
+    typeof rawFocusFirst === 'string' && VALID_FOCUS_FIRST.has(rawFocusFirst)
+      ? rawFocusFirst
+      : 'command';
   return result;
 }
 
@@ -99,7 +131,7 @@ export function writeLayoutPrefs(prefs: LayoutPrefs): void {
 }
 
 export function getActiveLayoutPreset(prefs: LayoutPrefs): LayoutPresetId | 'custom' {
-  const matches = (preset: LayoutPrefs) =>
+  const matches = (preset: Omit<LayoutPrefs, 'focusFirst'>) =>
     LAYOUT_KEYS.every((k) => prefs[k] === preset[k]);
 
   if (matches(LAYOUT_PRESETS.everything)) return 'everything';
@@ -129,9 +161,22 @@ export function useLayoutPrefs() {
     [setLayoutPrefs]
   );
 
+  const updateFocusFirst = useCallback(
+    (focusFirst: HomepageFocusFirst) => {
+      setLayoutPrefs((prev) => ({
+        ...prev,
+        focusFirst,
+      }));
+    },
+    [setLayoutPrefs]
+  );
+
   const applyLayoutPreset = useCallback(
     (presetId: LayoutPresetId) => {
-      setLayoutPrefs({ ...LAYOUT_PRESETS[presetId] });
+      setLayoutPrefs((prev) => ({
+        ...LAYOUT_PRESETS[presetId],
+        focusFirst: prev.focusFirst,
+      }));
     },
     [setLayoutPrefs]
   );
@@ -144,6 +189,7 @@ export function useLayoutPrefs() {
     layoutPrefs,
     setLayoutPrefs,
     updateLayoutPref,
+    updateFocusFirst,
     applyLayoutPreset,
     reloadLayoutPrefs,
   };

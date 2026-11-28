@@ -16,10 +16,12 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PastDayAuditBanner, SubsequentDayTrackedInfo, UnreconciledPastDay } from './components/PastDayAuditBanner';
 import { ResetInfoModal } from './components/ResetInfoModal';
 import { RobotTutorialModal } from './components/RobotTutorialModal';
-import { SettingsPanel } from './components/SettingsPanel';
+import { SettingsPanel, SettingsTabId } from './components/SettingsPanel';
 import { SleepTrackerCard } from './components/SleepTrackerCard';
+import { ReminderPreviewKind, SmartReminderOverlay } from './components/SmartReminderOverlay';
 import { StudioDesignPicker, THEME_DEFAULT_TEXT_STYLE } from './components/StudioDesignPicker';
 import { StudyQuotaCard } from './components/StudyQuotaCard';
+import { TimetableSection } from './components/TimetableSection';
 import { ActivityProgressModal } from './components/ActivityProgressModal';
 import { ActivityProgressStudio } from './components/ActivityProgressStudio';
 import { TopBar } from './components/TopBar';
@@ -29,6 +31,7 @@ import {
   WhatsNewModal,
 } from './components/WhatsNewModal';
 import {
+  HomepageFocusFirst,
   LAYOUT_PRESETS,
   LayoutPrefs,
   LayoutPresetId,
@@ -44,7 +47,13 @@ import {
 } from './lib/progressAnalytics';
 import { VaultOfLostTime } from './components/VaultOfLostTime';
 import { useLocalProfile } from './context/LocalProfileContext';
-import { playDeskClick, playEarnedChime } from './lib/audioAlert';
+import {
+  endGlobalPointerTapGesture,
+  playDeskClick,
+  playEarnedChime,
+  playGlobalPointerTap,
+  syncAudioSoundPreferences,
+} from './lib/audioAlert';
 import { readLocalAsync, readLocalSync, STORAGE_KEYS, writeLocalData } from './lib/localDb';
 import {
   addNoteToActiveSession,
@@ -68,6 +77,22 @@ import {
   shiftYmd,
 } from './lib/sessionRollover';
 import { computeCurrentStreak } from './lib/streak';
+import {
+  mapTimetableCategoryToEntryType,
+  pushTimetableHistory,
+  readSmartReminderSettings,
+  readTimetableState,
+  redoTimetableState,
+  ReminderSoundPreset,
+  SmartReminderSettings,
+  TIMETABLE_TEMPLATES,
+  TimetableLayoutId,
+  TimetablePeriod,
+  TimetableState,
+  undoTimetableState,
+  writeSmartReminderSettings,
+  writeTimetableState,
+} from './lib/timetableAndWorkspace';
 import {
   AchievementItem,
   ActiveSession,
@@ -171,18 +196,20 @@ export default function App() {
   const { profile, addXp } = useLocalProfile();
 
   const [currentTab, setCurrentTab] = useState<
-    'desk' | 'timeline' | 'achievements' | 'vault'
+    'desk' | 'timeline' | 'timetable' | 'achievements' | 'vault'
   >('desk');
 
   const {
     layoutPrefs,
     updateLayoutPref,
+    updateFocusFirst,
     applyLayoutPreset,
     reloadLayoutPrefs,
   } = useLayoutPrefs();
   const layoutPrefsRef = useRef<LayoutPrefs>(layoutPrefs);
   layoutPrefsRef.current = layoutPrefs;
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabId>('layout');
 
   const activityVisibility: ActivityVisibility = useMemo(
     () => ({
@@ -312,6 +339,144 @@ export default function App() {
     ...readLocalSync<TickerSettings>(STORAGE_KEYS.TICKER_SETTINGS, DEFAULT_TICKER_SETTINGS),
   }));
   const [tickerFlashTrigger, setTickerFlashTrigger] = useState<number>(0);
+  const [timetableState, setTimetableState] = useState<TimetableState>(() =>
+    readTimetableState()
+  );
+  const [smartReminderSettings, setSmartReminderSettings] = useState<SmartReminderSettings>(() =>
+    readSmartReminderSettings()
+  );
+  const [reminderPreviewSignal, setReminderPreviewSignal] = useState<{
+    nonce: number;
+    kind: ReminderPreviewKind;
+  } | null>(null);
+
+  const handleUpdateReminderSettings = (next: SmartReminderSettings) => {
+    setSmartReminderSettings(next);
+    writeSmartReminderSettings(next);
+    syncAudioSoundPreferences({
+      reminderSound: next.reminderSound,
+      tapSound: next.tapSound,
+      customReminderSound: next.customReminderSound,
+      customTapSound: next.customTapSound,
+    });
+  };
+
+  useEffect(() => {
+    syncAudioSoundPreferences({
+      reminderSound: smartReminderSettings.reminderSound,
+      tapSound: smartReminderSettings.tapSound,
+      customReminderSound: smartReminderSettings.customReminderSound,
+      customTapSound: smartReminderSettings.customTapSound,
+    });
+  }, [smartReminderSettings]);
+
+  const updateAndPersistTimetable = (updater: (prev: TimetableState) => TimetableState) => {
+    setTimetableState((prev) => {
+      const next = updater(prev);
+      writeTimetableState(next);
+      return next;
+    });
+  };
+
+  const handleTimetableChangeLayout = (layout: TimetableLayoutId) => {
+    updateAndPersistTimetable((prev) => ({ ...prev, layout }));
+  };
+
+  const handleTimetableChangeDayBounds = (dayStartHour: number, dayEndHour: number) => {
+    const safeStart = Math.max(0, Math.min(12, Math.floor(dayStartHour)));
+    const safeEnd = Math.max(safeStart + 1, Math.min(24, Math.floor(dayEndHour)));
+    updateAndPersistTimetable((prev) =>
+      pushTimetableHistory(prev, (curr) => ({
+        layout: curr.layout,
+        dayStartHour: safeStart,
+        dayEndHour: safeEnd,
+        periods: curr.periods,
+      }))
+    );
+  };
+
+  const handleTimetableUpsertPeriod = (period: TimetablePeriod) => {
+    const cleanPeriod: TimetablePeriod = {
+      ...period,
+      title: period.title.trim().slice(0, 60) || 'Focus Block',
+      ...(period.note ? { note: period.note.slice(0, 200) } : {}),
+    };
+    updateAndPersistTimetable((prev) =>
+      pushTimetableHistory(prev, (curr) => {
+        const exists = curr.periods.some((p) => p.id === cleanPeriod.id);
+        const nextPeriods = exists
+          ? curr.periods.map((p) => (p.id === cleanPeriod.id ? cleanPeriod : p))
+          : [...curr.periods, cleanPeriod];
+        return {
+          layout: curr.layout,
+          dayStartHour: curr.dayStartHour,
+          dayEndHour: curr.dayEndHour,
+          periods: nextPeriods,
+        };
+      })
+    );
+  };
+
+  const handleTimetableDeletePeriod = (periodId: string) => {
+    updateAndPersistTimetable((prev) =>
+      pushTimetableHistory(prev, (curr) => ({
+        layout: curr.layout,
+        dayStartHour: curr.dayStartHour,
+        dayEndHour: curr.dayEndHour,
+        periods: curr.periods.filter((p) => p.id !== periodId),
+      }))
+    );
+  };
+
+  const handleTimetableApplyTemplate = (templateId: string, mode: 'replace' | 'add' = 'replace') => {
+    const tpl = TIMETABLE_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return;
+    const stamp = Date.now();
+    const freshPeriods: TimetablePeriod[] = tpl.periods.map((p, idx) => ({
+      ...p,
+      days: [...p.days],
+      id: `tt_tpl_${stamp}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+    }));
+    updateAndPersistTimetable((prev) =>
+      pushTimetableHistory(prev, (curr) => {
+        if (mode === 'add' && tpl.id !== 'blank') {
+          return {
+            layout: curr.layout,
+            dayStartHour: Math.min(curr.dayStartHour, tpl.dayStartHour),
+            dayEndHour: Math.max(curr.dayEndHour, tpl.dayEndHour),
+            periods: [...curr.periods, ...freshPeriods],
+          };
+        }
+        return {
+          layout: curr.layout,
+          dayStartHour: tpl.dayStartHour,
+          dayEndHour: tpl.dayEndHour,
+          periods: freshPeriods,
+        };
+      })
+    );
+  };
+
+  const handleTimetableToggleComplete = (occurrenceKey: string) => {
+    updateAndPersistTimetable((prev) => {
+      const exists = prev.completedOccurrenceKeys.includes(occurrenceKey);
+      const nextKeys = exists
+        ? prev.completedOccurrenceKeys.filter((k) => k !== occurrenceKey)
+        : [...prev.completedOccurrenceKeys.slice(-399), occurrenceKey];
+      return {
+        ...prev,
+        completedOccurrenceKeys: nextKeys,
+      };
+    });
+  };
+
+  const handleTimetableUndo = () => {
+    updateAndPersistTimetable((prev) => undoTimetableState(prev));
+  };
+
+  const handleTimetableRedo = () => {
+    updateAndPersistTimetable((prev) => redoTimetableState(prev));
+  };
 
   // Tutorial preferences (show on startup unless user clicked Do Not Show Again)
   const initialTutorialPrefs = useMemo(
@@ -426,6 +591,40 @@ export default function App() {
     document.body.style.backgroundColor = bgColor;
     document.documentElement.style.backgroundColor = bgColor;
   }, [studioTheme]);
+
+  // Global tap feedback so every interactive tap across the app plays the chosen Tap Sound once
+  useEffect(() => {
+    const handleGlobalTap = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const interactiveEl = target.closest(
+        'button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], a[href], select, summary, input[type="checkbox"], input[type="radio"], [data-tap-sound]'
+      ) as HTMLElement | null;
+      if (!interactiveEl) return;
+      if (interactiveEl.closest('[data-no-tap-sound="true"]')) return;
+      if (
+        (interactiveEl as HTMLButtonElement).disabled ||
+        interactiveEl.getAttribute('aria-disabled') === 'true'
+      ) {
+        return;
+      }
+      playGlobalPointerTap();
+    };
+
+    const handleGlobalTapEnd = () => {
+      endGlobalPointerTapGesture();
+    };
+
+    document.addEventListener('pointerdown', handleGlobalTap, true);
+    window.addEventListener('pointerup', handleGlobalTapEnd, true);
+    window.addEventListener('pointercancel', handleGlobalTapEnd, true);
+    return () => {
+      document.removeEventListener('pointerdown', handleGlobalTap, true);
+      window.removeEventListener('pointerup', handleGlobalTapEnd, true);
+      window.removeEventListener('pointercancel', handleGlobalTapEnd, true);
+    };
+  }, []);
 
   // Desk Guard: max-shift auto warning threshold (hours; 0 = Off) & unattended sleep/away detection
   const [deskGuardMaxHours, setDeskGuardMaxHours] = useState<number>(() => {
@@ -708,6 +907,8 @@ export default function App() {
                 }
               }
               reloadLayoutPrefs();
+              setTimetableState(readTimetableState());
+              setSmartReminderSettings(readSmartReminderSettings());
             } catch {
               // ignore storage read error
             }
@@ -2100,9 +2301,14 @@ export default function App() {
   const handleApplyLayoutPreset = (presetId: LayoutPresetId) => {
     const prevDesk = layoutPrefsRef.current.deskTimer;
     const preset = LAYOUT_PRESETS[presetId];
-    layoutPrefsRef.current = { ...preset };
+    layoutPrefsRef.current = { ...preset, focusFirst: layoutPrefsRef.current.focusFirst };
     applyLayoutPreset(presetId);
     syncDeskTransition(prevDesk, preset.deskTimer);
+  };
+
+  const handleChangeFocusFirst = (nextFocusFirst: HomepageFocusFirst) => {
+    layoutPrefsRef.current = { ...layoutPrefsRef.current, focusFirst: nextFocusFirst };
+    updateFocusFirst(nextFocusFirst);
   };
 
   // Confirm Day-End Reconciliation -> trigger logout chime + motivation animation
@@ -2187,27 +2393,43 @@ export default function App() {
     ]
   );
 
-  // Automatic section numbering & Desk Flow links based on currently visible sections
-  const layoutNumbers = useMemo(() => {
+  // Ordered Homepage sections based on user's Focus First choice
+  const orderedHomeSections = useMemo<HomepageFocusFirst[]>(() => {
+    const base: HomepageFocusFirst[] = [];
+    if (layoutPrefs.deskTimer) base.push('command');
+    if (layoutPrefs.timetable) base.push('timetable');
+    base.push('focus');
+    if (layoutPrefs.habits) base.push('habits');
+    base.push('timeline');
+
+    const chosen = layoutPrefs.focusFirst;
+    if (!chosen || !base.includes(chosen) || base[0] === chosen) {
+      return base;
+    }
+    return [chosen, ...base.filter((id) => id !== chosen)];
+  }, [
+    layoutPrefs.deskTimer,
+    layoutPrefs.timetable,
+    layoutPrefs.habits,
+    layoutPrefs.focusFirst,
+  ]);
+
+  // Automatic section numbering & Desk Flow links based on dynamic homepage order
+  const { layoutNumbers, visibleFlowSteps } = useMemo(() => {
     let n = 1;
     const fmt = (idx: number) => idx.toString().padStart(2, '0');
-    const command = layoutPrefs.deskTimer ? fmt(n++) : undefined;
-    const focus = fmt(n++);
-    const brk = layoutPrefs.breakBank ? fmt(n++) : undefined;
-    const sleep = layoutPrefs.sleep ? fmt(n++) : undefined;
-    const habitsNum = layoutPrefs.habits ? fmt(n++) : undefined;
-    const timeline = fmt(n++);
-    return {
-      command,
-      focus,
-      break: brk,
-      sleep,
-      habits: habitsNum,
-      timeline,
+    const nums: {
+      command?: string;
+      timetable?: string;
+      focus: string;
+      break?: string;
+      sleep?: string;
+      habits?: string;
+      timeline: string;
+    } = {
+      focus: '01',
+      timeline: '01',
     };
-  }, [layoutPrefs.deskTimer, layoutPrefs.breakBank, layoutPrefs.sleep, layoutPrefs.habits]);
-
-  const visibleFlowSteps = useMemo(() => {
     const steps: Array<{
       href: string;
       num: string;
@@ -2215,63 +2437,81 @@ export default function App() {
       hoverCls: string;
       numCls: string;
     }> = [];
-    if (layoutPrefs.deskTimer && layoutNumbers.command) {
-      steps.push({
-        href: '#section-command',
-        num: layoutNumbers.command,
-        label: 'Command',
-        hoverCls: 'hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200',
-        numCls: 'text-emerald-400',
-      });
+
+    for (const sec of orderedHomeSections) {
+      if (sec === 'command') {
+        nums.command = fmt(n++);
+        steps.push({
+          href: '#section-command',
+          num: nums.command,
+          label: 'Command',
+          hoverCls: 'hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200',
+          numCls: 'text-emerald-400',
+        });
+      } else if (sec === 'timetable') {
+        nums.timetable = fmt(n++);
+        steps.push({
+          href: '#section-timetable',
+          num: nums.timetable,
+          label: 'Timetable',
+          hoverCls: 'hover:bg-cyan-500/10 text-zinc-300 hover:text-cyan-200',
+          numCls: 'text-cyan-400',
+        });
+      } else if (sec === 'focus') {
+        nums.focus = fmt(n++);
+        steps.push({
+          href: '#section-focus',
+          num: nums.focus,
+          label: 'Focus (6h)',
+          hoverCls: 'hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200',
+          numCls: 'text-emerald-400',
+        });
+        if (layoutPrefs.breakBank) {
+          nums.break = fmt(n++);
+          steps.push({
+            href: '#section-break',
+            num: nums.break,
+            label: 'Break Bank',
+            hoverCls: 'hover:bg-amber-500/10 text-zinc-300 hover:text-amber-200',
+            numCls: 'text-amber-400',
+          });
+        }
+        if (layoutPrefs.sleep) {
+          nums.sleep = fmt(n++);
+          steps.push({
+            href: '#section-sleep',
+            num: nums.sleep,
+            label: 'Sleep',
+            hoverCls: 'hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-200',
+            numCls: 'text-indigo-400',
+          });
+        }
+      } else if (sec === 'habits') {
+        nums.habits = fmt(n++);
+        steps.push({
+          href: '#section-habits',
+          num: nums.habits,
+          label: `Habits (${habits.length})`,
+          hoverCls: 'hover:bg-purple-500/10 text-zinc-200 hover:text-purple-200',
+          numCls: 'text-purple-400',
+        });
+      } else if (sec === 'timeline') {
+        nums.timeline = fmt(n++);
+        steps.push({
+          href: '#section-timeline',
+          num: nums.timeline,
+          label: 'Progress',
+          hoverCls: 'hover:bg-cyan-500/10 text-zinc-300 hover:text-cyan-200',
+          numCls: 'text-cyan-400',
+        });
+      }
     }
-    steps.push({
-      href: '#section-focus',
-      num: layoutNumbers.focus,
-      label: 'Focus (6h)',
-      hoverCls: 'hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200',
-      numCls: 'text-emerald-400',
-    });
-    if (layoutPrefs.breakBank && layoutNumbers.break) {
-      steps.push({
-        href: '#section-break',
-        num: layoutNumbers.break,
-        label: 'Break Bank',
-        hoverCls: 'hover:bg-amber-500/10 text-zinc-300 hover:text-amber-200',
-        numCls: 'text-amber-400',
-      });
-    }
-    if (layoutPrefs.sleep && layoutNumbers.sleep) {
-      steps.push({
-        href: '#section-sleep',
-        num: layoutNumbers.sleep,
-        label: 'Sleep',
-        hoverCls: 'hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-200',
-        numCls: 'text-indigo-400',
-      });
-    }
-    if (layoutPrefs.habits && layoutNumbers.habits) {
-      steps.push({
-        href: '#section-habits',
-        num: layoutNumbers.habits,
-        label: `Habits (${habits.length})`,
-        hoverCls: 'hover:bg-purple-500/10 text-zinc-200 hover:text-purple-200',
-        numCls: 'text-purple-400',
-      });
-    }
-    steps.push({
-      href: '#section-timeline',
-      num: layoutNumbers.timeline,
-      label: 'Progress',
-      hoverCls: 'hover:bg-cyan-500/10 text-zinc-300 hover:text-cyan-200',
-      numCls: 'text-cyan-400',
-    });
-    return steps;
+
+    return { layoutNumbers: nums, visibleFlowSteps: steps };
   }, [
-    layoutNumbers,
-    layoutPrefs.deskTimer,
+    orderedHomeSections,
     layoutPrefs.breakBank,
     layoutPrefs.sleep,
-    layoutPrefs.habits,
     habits.length,
   ]);
 
@@ -2384,6 +2624,7 @@ export default function App() {
         showAchievementsTab={layoutPrefs.achievements}
         onOpenSettings={() => {
           playDeskClick();
+          setSettingsInitialTab('layout');
           setIsSettingsOpen(true);
         }}
         onOpenResetInfo={() => setIsResetInfoOpen(true)}
@@ -2404,7 +2645,7 @@ export default function App() {
       {/* Main Content Viewport */}
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
         {/* Date Navigator */}
-        {(currentTab === 'desk' || currentTab === 'timeline') && (
+        {(currentTab === 'desk' || currentTab === 'timeline' || currentTab === 'timetable') && (
           <DateNavigator
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
@@ -2427,10 +2668,10 @@ export default function App() {
           />
         )}
 
-        {/* Tab 1: Desk Cockpit - Cleanly Separated Step-by-Step Sections */}
+        {/* Tab 1: Desk Cockpit - Ordered Dynamically by User's "Focus First" Choice */}
         {currentTab === 'desk' && (
           <div className="space-y-10 sm:space-y-12">
-            {/* Quick Step Navigation Strip + Interactive Studio Design & Personality Switcher */}
+            {/* Quick Step Navigation Strip + Studio Design Picker */}
             <div className="cosmic-surface sticky top-[56px] lg:top-[58px] z-30 py-2.5 px-4 bg-[#101014]/90 backdrop-blur-md border border-zinc-800/80 rounded-xl flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 text-xs shadow-xl shadow-black/50 transition-colors duration-500">
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 overflow-x-auto scrollbar-none pr-1">
                 <span className="label-scandi text-emerald-400 shrink-0">
@@ -2465,292 +2706,377 @@ export default function App() {
               </div>
             </div>
 
-            {/* Step 01: Merged Cosmic Observatory Hero & Desk Command Center */}
-            {layoutPrefs.deskTimer && (
-              <section id="section-command" className="scroll-mt-28 space-y-3">
-                <div className="flex items-center justify-between pb-2.5 border-b border-emerald-500/25">
-                  <div className="flex items-baseline gap-2.5">
-                    <span className="text-sm font-mono font-bold text-emerald-400">
-                      {layoutNumbers.command}.
-                    </span>
-                    <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white">
-                      {studioTheme === 'cosmic'
-                        ? 'Observatory Command & Session Controls'
-                        : 'Desk Command & Session Controls'}
-                    </h2>
-                  </div>
-                  <span className="label-scandi text-emerald-400/80 hidden sm:inline">
-                    Elapsed Login Monitor
-                  </span>
-                </div>
-                <DeskQuickLogger
-                  activeSession={activeSession}
-                  activeSessionSeconds={activeSeconds}
-                  onPauseSession={handlePauseSession}
-                  onResumeSession={handleResumeSession}
-                  onStopSession={handleStopSession}
-                  onAddSessionNote={handleAddSessionNote}
-                  onDayBoundary={handleDayBoundary}
-                  isDeskLoggedIn={isDeskLoggedIn}
-                  deskLoginTimestamp={deskLoginTimestamp}
-                  deskPausedAt={deskPausedAt}
-                  deskAccumulatedPausedMs={deskAccumulatedPausedMs}
-                  deskElapsedSeconds={deskElapsedSeconds}
-                  isDeskTimerPaused={isDeskTimerPaused}
-                  onToggleDeskTimerPause={handleToggleDeskTimerPause}
-                  openDeskOriginDate={openDeskOriginDate}
-                  currentSystemDate={currentSystemDate}
-                  onResetOpenDeskToToday={handleResetOpenDeskToToday}
-                  onOpenDeskProgress={() => setProgressModalActivity('desk')}
-                  lastLoggedEntry={lastLoggedEntry}
-                  onUndoEntry={handleDeleteEntry}
-                  isCosmicTheme={studioTheme === 'cosmic'}
-                  pilotName={profile.displayName || 'Focus Pilot'}
-                  level={profile.level || 1}
-                  totalXp={profile.totalXp || 0}
-                  currentStreak={derivedStreak}
-                  onTrimDeskMinutes={handleTrimDeskMinutes}
-                  onAdjustDeskStartTime={handleAdjustDeskStartTime}
-                  onCheckoutDeskAtCustomTime={handleCheckoutDeskAtCustomTime}
-                  deskGuardMaxHours={deskGuardMaxHours}
-                  onChangeDeskGuardMaxHours={handleChangeDeskGuardMaxHours}
-                  idleJumpDetectedMinutes={idleJumpDetectedMinutes}
-                  deskWarningDismissed={deskWarningDismissed}
-                  onDismissIdleWarning={() => setDeskWarningDismissed(true)}
-                  deskEnabled={layoutPrefs.deskTimer}
-                  visibleSectionNumbers={{
-                    study: layoutNumbers.focus,
-                    break: layoutNumbers.break,
-                    sleep: layoutNumbers.sleep,
-                    habits: layoutNumbers.habits,
-                  }}
-                />
-              </section>
-            )}
+            {orderedHomeSections.map((secId) => {
+              if (secId === 'command' && layoutPrefs.deskTimer) {
+                return (
+                  <section key="sec-command" id="section-command" className="scroll-mt-28 space-y-3">
+                    <div className="flex items-center justify-between pb-2.5 border-b border-emerald-500/25">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="text-sm font-mono font-bold text-emerald-400">
+                          {layoutNumbers.command}.
+                        </span>
+                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white">
+                          {studioTheme === 'cosmic'
+                            ? 'Observatory Command & Session Controls'
+                            : 'Desk Command & Session Controls'}
+                        </h2>
+                      </div>
+                      <span className="label-scandi text-emerald-400/80 hidden sm:inline">
+                        Elapsed Login Monitor
+                      </span>
+                    </div>
+                    <DeskQuickLogger
+                      activeSession={activeSession}
+                      activeSessionSeconds={activeSeconds}
+                      onPauseSession={handlePauseSession}
+                      onResumeSession={handleResumeSession}
+                      onStopSession={handleStopSession}
+                      onAddSessionNote={handleAddSessionNote}
+                      onDayBoundary={handleDayBoundary}
+                      isDeskLoggedIn={isDeskLoggedIn}
+                      deskLoginTimestamp={deskLoginTimestamp}
+                      deskPausedAt={deskPausedAt}
+                      deskAccumulatedPausedMs={deskAccumulatedPausedMs}
+                      deskElapsedSeconds={deskElapsedSeconds}
+                      isDeskTimerPaused={isDeskTimerPaused}
+                      onToggleDeskTimerPause={handleToggleDeskTimerPause}
+                      openDeskOriginDate={openDeskOriginDate}
+                      currentSystemDate={currentSystemDate}
+                      onResetOpenDeskToToday={handleResetOpenDeskToToday}
+                      onOpenDeskProgress={() => setProgressModalActivity('desk')}
+                      lastLoggedEntry={lastLoggedEntry}
+                      onUndoEntry={handleDeleteEntry}
+                      isCosmicTheme={studioTheme === 'cosmic'}
+                      pilotName={profile.displayName || 'Focus Pilot'}
+                      level={profile.level || 1}
+                      totalXp={profile.totalXp || 0}
+                      currentStreak={derivedStreak}
+                      onTrimDeskMinutes={handleTrimDeskMinutes}
+                      onAdjustDeskStartTime={handleAdjustDeskStartTime}
+                      onCheckoutDeskAtCustomTime={handleCheckoutDeskAtCustomTime}
+                      deskGuardMaxHours={deskGuardMaxHours}
+                      onChangeDeskGuardMaxHours={handleChangeDeskGuardMaxHours}
+                      idleJumpDetectedMinutes={idleJumpDetectedMinutes}
+                      deskWarningDismissed={deskWarningDismissed}
+                      onDismissIdleWarning={() => setDeskWarningDismissed(true)}
+                      deskEnabled={layoutPrefs.deskTimer}
+                      visibleSectionNumbers={{
+                        study: layoutNumbers.focus,
+                        break: layoutNumbers.break,
+                        sleep: layoutNumbers.sleep,
+                        habits: layoutNumbers.habits,
+                      }}
+                    />
+                  </section>
+                );
+              }
 
-            {/* The Core Quota Triad (1, 2, or 3 visible cards) */}
-            <div className={`grid ${TRIAD_GRID_CLASSES[visibleTriadCount]} gap-6`}>
-              {/* Study Focus Quota Card */}
-              <section id="section-focus" className="scroll-mt-28 space-y-3">
-                <div className="flex items-baseline gap-2 pb-2 border-b border-emerald-500/25">
-                  <span className="text-sm font-mono font-bold text-emerald-400">
-                    {layoutNumbers.focus}.
-                  </span>
-                  <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-emerald-50">
-                    Focus Quota (6h Target)
-                  </h2>
-                </div>
-                <StudyQuotaCard
-                  completedStudyMinutesToday={studyMinutesToday}
-                  isStudyActive={activeSession?.type === 'study'}
-                  isSessionPaused={!!activeSession?.isPaused}
-                  activeStudyDurationSeconds={activeSession?.type === 'study' ? activeSeconds : 0}
-                  studyDeficitCarryForwardMinutes={studyDeficitCarryForwardMinutes}
-                  currentStreak={derivedStreak}
-                  level={profile.level || 1}
-                  selectedDate={selectedDate}
-                  catchUpMode={
-                    selectedDate === activeDate &&
-                    studyDeficitCarryForwardMinutes > 0 &&
-                    isFreeDay(selectedDate, dayOffDates)
-                      ? isValidYmd(selectedDate) &&
-                        (parseLocalYmd(selectedDate).getDay() === 0 ||
-                          parseLocalYmd(selectedDate).getDay() === 6)
-                        ? 'weekend'
-                        : 'dayoff'
-                      : null
-                  }
-                  isDayOff={
-                    isValidYmd(selectedDate) &&
-                    parseLocalYmd(selectedDate).getDay() >= 1 &&
-                    parseLocalYmd(selectedDate).getDay() <= 5 &&
-                    dayOffDates.includes(selectedDate)
-                  }
-                  canToggleDayOff={
-                    isValidYmd(selectedDate) &&
-                    parseLocalYmd(selectedDate).getDay() >= 1 &&
-                    parseLocalYmd(selectedDate).getDay() <= 5 &&
-                    !rolledOverDates.includes(selectedDate)
-                  }
-                  onToggleDayOff={() => {
-                    if (!isValidYmd(selectedDate)) return;
-                    const dow = parseLocalYmd(selectedDate).getDay();
-                    if (dow === 0 || dow === 6) return;
-                    if (rolledOverDates.includes(selectedDate)) return;
-                    setDayOffDates((prev) => {
-                      const exists = prev.includes(selectedDate);
-                      const next = exists
-                        ? prev.filter((d) => d !== selectedDate)
-                        : [...prev, selectedDate];
-                      return normalizeDayOffDates(next);
-                    });
-                  }}
-                  isCosmicTheme={studioTheme === 'cosmic'}
-                  onStartStudy={(topic) => handleStartSession('study', topic)}
-                  onPauseSession={handlePauseSession}
-                  onResumeSession={handleResumeSession}
-                  onStopSession={handleStopSession}
-                  onLogPastStudy={(opts) => handleLogPastEntry(opts)}
-                  onOpenProgress={() => setProgressModalActivity('study')}
-                />
-              </section>
+              if (secId === 'timetable' && layoutPrefs.timetable && layoutNumbers.timetable) {
+                return (
+                  <section key="sec-timetable" id="section-timetable" className="scroll-mt-28 space-y-3">
+                    <div className="flex items-center justify-between pb-2.5 border-b border-cyan-500/25">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="text-sm font-mono font-bold text-cyan-400">
+                          {layoutNumbers.timetable}.
+                        </span>
+                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white">
+                          Daily Timetable
+                        </h2>
+                      </div>
+                      <span className="label-scandi text-cyan-400/80 hidden sm:inline">
+                        Schedule &amp; Period Timers
+                      </span>
+                    </div>
+                    <TimetableSection
+                      timetableState={timetableState}
+                      selectedDate={selectedDate}
+                      currentSystemDate={currentSystemDate}
+                      habits={habits}
+                      entries={entries}
+                      timetableAlertsEnabled={
+                        smartReminderSettings.enabled && smartReminderSettings.timetableAlertsEnabled
+                      }
+                      onToggleTimetableAlerts={() =>
+                        handleUpdateReminderSettings({
+                          ...smartReminderSettings,
+                          enabled:
+                            !smartReminderSettings.enabled &&
+                            !smartReminderSettings.timetableAlertsEnabled
+                              ? true
+                              : smartReminderSettings.enabled,
+                          timetableAlertsEnabled: !smartReminderSettings.timetableAlertsEnabled,
+                        })
+                      }
+                      reminderSound={smartReminderSettings.reminderSound}
+                      customReminderSound={smartReminderSettings.customReminderSound}
+                      onChangeReminderSound={(preset: ReminderSoundPreset) =>
+                        handleUpdateReminderSettings({
+                          ...smartReminderSettings,
+                          soundEnabled: true,
+                          reminderSound: preset,
+                        })
+                      }
+                      onOpenReminderSoundSettings={() => {
+                        setSettingsInitialTab('reminders');
+                        setIsSettingsOpen(true);
+                      }}
+                      onChangeLayout={handleTimetableChangeLayout}
+                      onChangeDayBounds={handleTimetableChangeDayBounds}
+                      onUpsertPeriod={handleTimetableUpsertPeriod}
+                      onDeletePeriod={handleTimetableDeletePeriod}
+                      onApplyTemplate={handleTimetableApplyTemplate}
+                      onTogglePeriodComplete={handleTimetableToggleComplete}
+                      onUndo={handleTimetableUndo}
+                      onRedo={handleTimetableRedo}
+                      onStartPeriodTimer={(period) => {
+                        if (selectedDate < currentSystemDate) return;
+                        handleStartSession(
+                          mapTimetableCategoryToEntryType(period.category),
+                          period.title,
+                          period.category === 'habit' ? period.linkedHabitId : undefined
+                        );
+                      }}
+                      breakBankEnabled={layoutPrefs.breakBank}
+                      isCosmicTheme={studioTheme === 'cosmic'}
+                      isAmoledTheme={studioTheme === 'amoled'}
+                    />
+                  </section>
+                );
+              }
 
-              {/* 2-Hour Decrementing Break Bank Card */}
-              {layoutPrefs.breakBank && (
-                <section id="section-break" className="scroll-mt-28 space-y-3">
-                  <div className="flex items-baseline gap-2 pb-2 border-b border-amber-500/25">
-                    <span className="text-sm font-mono font-bold text-amber-400">
-                      {layoutNumbers.break}.
-                    </span>
-                    <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-amber-50">
-                      Break Bank &amp; Alerts
-                    </h2>
-                  </div>
-                  <BreakBankCard
-                    usedBreakMinutesToday={breakMinutesToday}
-                    isBreakActive={activeSession?.type === 'break'}
-                    isSessionPaused={!!activeSession?.isPaused}
-                    activeBreakDurationSeconds={activeSession?.type === 'break' ? activeSeconds : 0}
-                    bankedCarryForwardMinutes={bankedCarryForwardMinutes}
-                    selectedDate={selectedDate}
-                    onStartBreak={() => handleStartSession('break', 'Break')}
-                    onPauseSession={handlePauseSession}
-                    onResumeSession={handleResumeSession}
-                    onStopBreak={handleStopSession}
-                    onLogPastBreak={(opts) =>
-                      handleLogPastEntry({
-                        type: 'break',
-                        ...opts,
-                      })
-                    }
-                    onOpenProgress={() => setProgressModalActivity('break')}
-                  />
-                </section>
-              )}
-
-              {/* 8-Hour Restorative Sleep Tracker Card */}
-              {layoutPrefs.sleep && (
-                <section id="section-sleep" className="scroll-mt-28 space-y-3">
-                  <div className="flex items-baseline gap-2 pb-2 border-b border-indigo-500/25">
-                    <span className="text-sm font-mono font-bold text-indigo-400">
-                      {layoutNumbers.sleep}.
-                    </span>
-                    <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-indigo-50">
-                      Restorative Sleep
-                    </h2>
-                  </div>
-                  <SleepTrackerCard
-                    sleepMinutesToday={sleepMinutesToday}
-                    isSleepActive={activeSession?.type === 'sleep'}
-                    isSessionPaused={!!activeSession?.isPaused}
-                    activeSleepDurationSeconds={activeSession?.type === 'sleep' ? activeSeconds : 0}
-                    todaySleepEntry={todaySleepEntry}
-                    onStartSleep={() => handleStartSession('sleep', 'Restorative Sleep')}
-                    onPauseSession={handlePauseSession}
-                    onResumeSession={handleResumeSession}
-                    onStopSleep={handleStopSession}
-                    onLogCustomSleep={handleLogCustomSleep}
-                    onUndoSleep={handleDeleteEntry}
-                    onOpenProgress={() => setProgressModalActivity('sleep')}
-                    selectedDate={selectedDate}
-                  />
-                </section>
-              )}
-            </div>
-
-            {/* Practice & Habits Hub (Riyaz, Gym, Reading, Custom Routines) */}
-            {layoutPrefs.habits && (
-              <section id="section-habits" className="scroll-mt-28 space-y-3 pt-2">
-                <div className="flex items-center justify-between pb-2.5 border-b border-purple-500/25">
-                  <div className="flex items-baseline gap-2.5">
-                    <span className="text-sm font-mono font-bold text-purple-400">
-                      {layoutNumbers.habits}.
-                    </span>
-                    <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-purple-50">
-                      Practice &amp; Habits Hub
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsHabitsManagerOpen(true)}
-                    className="interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-gradient-to-r from-purple-400 to-fuchsia-300 hover:brightness-110 rounded-lg transition-all cursor-pointer shadow-[0_0_18px_-4px_rgba(192,132,252,0.55)]"
-                  >
-                    <Sliders className="w-3.5 h-3.5" />
-                    <span>Customize / Add Habits</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {habits.map((habit) => {
-                    const isThisHabitActive =
-                      !!activeSession &&
-                      (activeSession.habitId === habit.id ||
-                        (habit.id === 'music' && activeSession.type === 'music') ||
-                        (!activeSession.habitId &&
-                          activeSession.type === habit.entryType &&
-                          activeSession.topic?.toLowerCase() === habit.name.toLowerCase()));
-                    return (
-                      <HabitCard
-                        key={habit.id}
-                        habit={habit}
-                        todayEntries={entries}
-                        isHabitActive={isThisHabitActive}
-                        isSessionPaused={isThisHabitActive ? !!activeSession?.isPaused : false}
-                        activeHabitDurationSeconds={isThisHabitActive ? activeSeconds : 0}
-                        onStartHabitTimer={(h) => handleStartSession(h.entryType, h.name, h.id)}
+              if (secId === 'focus') {
+                return (
+                  <div key="sec-focus-triad" className={`grid ${TRIAD_GRID_CLASSES[visibleTriadCount]} gap-6`}>
+                    {/* Study Focus Quota Card */}
+                    <section id="section-focus" className="scroll-mt-28 space-y-3">
+                      <div className="flex items-baseline gap-2 pb-2 border-b border-emerald-500/25">
+                        <span className="text-sm font-mono font-bold text-emerald-400">
+                          {layoutNumbers.focus}.
+                        </span>
+                        <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-emerald-50">
+                          Focus Quota (6h Target)
+                        </h2>
+                      </div>
+                      <StudyQuotaCard
+                        completedStudyMinutesToday={studyMinutesToday}
+                        isStudyActive={activeSession?.type === 'study'}
+                        isSessionPaused={!!activeSession?.isPaused}
+                        activeStudyDurationSeconds={activeSession?.type === 'study' ? activeSeconds : 0}
+                        studyDeficitCarryForwardMinutes={studyDeficitCarryForwardMinutes}
+                        currentStreak={derivedStreak}
+                        level={profile.level || 1}
+                        selectedDate={selectedDate}
+                        catchUpMode={
+                          selectedDate === activeDate &&
+                          studyDeficitCarryForwardMinutes > 0 &&
+                          isFreeDay(selectedDate, dayOffDates)
+                            ? isValidYmd(selectedDate) &&
+                              (parseLocalYmd(selectedDate).getDay() === 0 ||
+                                parseLocalYmd(selectedDate).getDay() === 6)
+                              ? 'weekend'
+                              : 'dayoff'
+                            : null
+                        }
+                        isDayOff={
+                          isValidYmd(selectedDate) &&
+                          parseLocalYmd(selectedDate).getDay() >= 1 &&
+                          parseLocalYmd(selectedDate).getDay() <= 5 &&
+                          dayOffDates.includes(selectedDate)
+                        }
+                        canToggleDayOff={
+                          isValidYmd(selectedDate) &&
+                          parseLocalYmd(selectedDate).getDay() >= 1 &&
+                          parseLocalYmd(selectedDate).getDay() <= 5 &&
+                          !rolledOverDates.includes(selectedDate)
+                        }
+                        onToggleDayOff={() => {
+                          if (!isValidYmd(selectedDate)) return;
+                          const dow = parseLocalYmd(selectedDate).getDay();
+                          if (dow === 0 || dow === 6) return;
+                          if (rolledOverDates.includes(selectedDate)) return;
+                          setDayOffDates((prev) => {
+                            const exists = prev.includes(selectedDate);
+                            const next = exists
+                              ? prev.filter((d) => d !== selectedDate)
+                              : [...prev, selectedDate];
+                            return normalizeDayOffDates(next);
+                          });
+                        }}
+                        isCosmicTheme={studioTheme === 'cosmic'}
+                        onStartStudy={(topic) => handleStartSession('study', topic)}
                         onPauseSession={handlePauseSession}
                         onResumeSession={handleResumeSession}
                         onStopSession={handleStopSession}
-                        onLogCustomHabit={handleToggleHabit}
-                        onUndoEntry={handleDeleteEntry}
-                        onEditHabit={() => setIsHabitsManagerOpen(true)}
-                        onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
-                        selectedDate={selectedDate}
+                        onLogPastStudy={(opts) => handleLogPastEntry(opts)}
+                        onOpenProgress={() => setProgressModalActivity('study')}
                       />
-                    );
-                  })}
-                </div>
-              </section>
-            )}
+                    </section>
 
-            {/* Simple Activity Progress Studio (Hours, Weeks, Months, Years) */}
-            <section id="section-timeline" className="scroll-mt-28 space-y-3 pt-2">
-              <div className="flex items-center justify-between pb-2.5 border-b border-cyan-500/25">
-                <div className="flex items-baseline gap-2.5">
-                  <span className="text-sm font-mono font-bold text-cyan-400">
-                    {layoutNumbers.timeline}.
-                  </span>
-                  <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-cyan-50">
-                    Activity Progress &amp; Hourly Flow
-                  </h2>
-                </div>
-                <span className="label-scandi text-cyan-400/80 hidden sm:inline">
-                  Hours · Weeks · Months · Years
-                </span>
-              </div>
-              <ActivityProgressStudio
-                entries={entries}
-                habits={habits}
-                selectedDate={selectedDate}
-                activeActivityFilter={progressActivityFilter}
-                onChangeActivityFilter={setProgressActivityFilter}
-                template={progressTemplate}
-                onChangeTemplate={handleChangeProgressTemplate}
-                onDeleteEntry={handleDeleteEntry}
-                onReassignEntryToPrevDay={handleReassignEntryToPrevDay}
-                activeDesk={activeDeskTelemetry}
-                vaultEntries={vaultEntries}
-                achievementsCount={achievements.length}
-                profile={profile}
-                activeDate={activeDate}
-                currentStreak={derivedStreak}
-                dayOffDates={dayOffDates}
-                isCosmicTheme={studioTheme === 'cosmic'}
-                isAmoledTheme={studioTheme === 'amoled'}
-                visibility={activityVisibility}
-                rankPulseEnabled={layoutPrefs.rankPulse}
-              />
-            </section>
+                    {/* 2-Hour Decrementing Break Bank Card */}
+                    {layoutPrefs.breakBank && (
+                      <section id="section-break" className="scroll-mt-28 space-y-3">
+                        <div className="flex items-baseline gap-2 pb-2 border-b border-amber-500/25">
+                          <span className="text-sm font-mono font-bold text-amber-400">
+                            {layoutNumbers.break}.
+                          </span>
+                          <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-amber-50">
+                            Break Bank &amp; Alerts
+                          </h2>
+                        </div>
+                        <BreakBankCard
+                          usedBreakMinutesToday={breakMinutesToday}
+                          isBreakActive={activeSession?.type === 'break'}
+                          isSessionPaused={!!activeSession?.isPaused}
+                          activeBreakDurationSeconds={activeSession?.type === 'break' ? activeSeconds : 0}
+                          bankedCarryForwardMinutes={bankedCarryForwardMinutes}
+                          selectedDate={selectedDate}
+                          onStartBreak={() => handleStartSession('break', 'Break')}
+                          onPauseSession={handlePauseSession}
+                          onResumeSession={handleResumeSession}
+                          onStopBreak={handleStopSession}
+                          onLogPastBreak={(opts) =>
+                            handleLogPastEntry({
+                              type: 'break',
+                              ...opts,
+                            })
+                          }
+                          onOpenProgress={() => setProgressModalActivity('break')}
+                        />
+                      </section>
+                    )}
+
+                    {/* 8-Hour Restorative Sleep Tracker Card */}
+                    {layoutPrefs.sleep && (
+                      <section id="section-sleep" className="scroll-mt-28 space-y-3">
+                        <div className="flex items-baseline gap-2 pb-2 border-b border-indigo-500/25">
+                          <span className="text-sm font-mono font-bold text-indigo-400">
+                            {layoutNumbers.sleep}.
+                          </span>
+                          <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-indigo-50">
+                            Restorative Sleep
+                          </h2>
+                        </div>
+                        <SleepTrackerCard
+                          sleepMinutesToday={sleepMinutesToday}
+                          isSleepActive={activeSession?.type === 'sleep'}
+                          isSessionPaused={!!activeSession?.isPaused}
+                          activeSleepDurationSeconds={activeSession?.type === 'sleep' ? activeSeconds : 0}
+                          todaySleepEntry={todaySleepEntry}
+                          onStartSleep={() => handleStartSession('sleep', 'Restorative Sleep')}
+                          onPauseSession={handlePauseSession}
+                          onResumeSession={handleResumeSession}
+                          onStopSleep={handleStopSession}
+                          onLogCustomSleep={handleLogCustomSleep}
+                          onUndoSleep={handleDeleteEntry}
+                          onOpenProgress={() => setProgressModalActivity('sleep')}
+                          selectedDate={selectedDate}
+                        />
+                      </section>
+                    )}
+                  </div>
+                );
+              }
+
+              if (secId === 'habits' && layoutPrefs.habits) {
+                return (
+                  <section key="sec-habits" id="section-habits" className="scroll-mt-28 space-y-3 pt-2">
+                    <div className="flex items-center justify-between pb-2.5 border-b border-purple-500/25">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="text-sm font-mono font-bold text-purple-400">
+                          {layoutNumbers.habits}.
+                        </span>
+                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-purple-50">
+                          Practice &amp; Habits Hub
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsHabitsManagerOpen(true)}
+                        className="interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-gradient-to-r from-purple-400 to-fuchsia-300 hover:brightness-110 rounded-lg transition-all cursor-pointer shadow-[0_0_18px_-4px_rgba(192,132,252,0.55)]"
+                      >
+                        <Sliders className="w-3.5 h-3.5" />
+                        <span>Customize / Add Habits</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                      {habits.map((habit) => {
+                        const isThisHabitActive =
+                          !!activeSession &&
+                          (activeSession.habitId === habit.id ||
+                            (habit.id === 'music' && activeSession.type === 'music') ||
+                            (!activeSession.habitId &&
+                              activeSession.type === habit.entryType &&
+                              activeSession.topic?.toLowerCase() === habit.name.toLowerCase()));
+                        return (
+                          <HabitCard
+                            key={habit.id}
+                            habit={habit}
+                            todayEntries={entries}
+                            isHabitActive={isThisHabitActive}
+                            isSessionPaused={isThisHabitActive ? !!activeSession?.isPaused : false}
+                            activeHabitDurationSeconds={isThisHabitActive ? activeSeconds : 0}
+                            onStartHabitTimer={(h) => handleStartSession(h.entryType, h.name, h.id)}
+                            onPauseSession={handlePauseSession}
+                            onResumeSession={handleResumeSession}
+                            onStopSession={handleStopSession}
+                            onLogCustomHabit={handleToggleHabit}
+                            onUndoEntry={handleDeleteEntry}
+                            onEditHabit={() => setIsHabitsManagerOpen(true)}
+                            onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
+                            selectedDate={selectedDate}
+                          />
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              }
+
+              if (secId === 'timeline') {
+                return (
+                  <section key="sec-timeline" id="section-timeline" className="scroll-mt-28 space-y-3 pt-2">
+                    <div className="flex items-center justify-between pb-2.5 border-b border-cyan-500/25">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="text-sm font-mono font-bold text-cyan-400">
+                          {layoutNumbers.timeline}.
+                        </span>
+                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-cyan-50">
+                          Activity Progress &amp; Hourly Flow
+                        </h2>
+                      </div>
+                      <span className="label-scandi text-cyan-400/80 hidden sm:inline">
+                        Hours · Weeks · Months · Years
+                      </span>
+                    </div>
+                    <ActivityProgressStudio
+                      entries={entries}
+                      habits={habits}
+                      selectedDate={selectedDate}
+                      activeActivityFilter={progressActivityFilter}
+                      onChangeActivityFilter={setProgressActivityFilter}
+                      template={progressTemplate}
+                      onChangeTemplate={handleChangeProgressTemplate}
+                      onDeleteEntry={handleDeleteEntry}
+                      onReassignEntryToPrevDay={handleReassignEntryToPrevDay}
+                      activeDesk={activeDeskTelemetry}
+                      vaultEntries={vaultEntries}
+                      achievementsCount={achievements.length}
+                      profile={profile}
+                      activeDate={activeDate}
+                      currentStreak={derivedStreak}
+                      dayOffDates={dayOffDates}
+                      isCosmicTheme={studioTheme === 'cosmic'}
+                      isAmoledTheme={studioTheme === 'amoled'}
+                      visibility={activityVisibility}
+                      rankPulseEnabled={layoutPrefs.rankPulse}
+                    />
+                  </section>
+                );
+              }
+
+              return null;
+            })}
           </div>
         )}
 
@@ -2777,6 +3103,63 @@ export default function App() {
             isAmoledTheme={studioTheme === 'amoled'}
             visibility={activityVisibility}
             rankPulseEnabled={layoutPrefs.rankPulse}
+          />
+        )}
+
+        {/* Tab 3 (Right next to Progress & Graphs): Dedicated Timetable & Focus Workspace */}
+        {currentTab === 'timetable' && (
+          <TimetableSection
+            timetableState={timetableState}
+            selectedDate={selectedDate}
+            currentSystemDate={currentSystemDate}
+            habits={habits}
+            entries={entries}
+            timetableAlertsEnabled={
+              smartReminderSettings.enabled && smartReminderSettings.timetableAlertsEnabled
+            }
+            onToggleTimetableAlerts={() =>
+              handleUpdateReminderSettings({
+                ...smartReminderSettings,
+                enabled:
+                  !smartReminderSettings.enabled &&
+                  !smartReminderSettings.timetableAlertsEnabled
+                    ? true
+                    : smartReminderSettings.enabled,
+                timetableAlertsEnabled: !smartReminderSettings.timetableAlertsEnabled,
+              })
+            }
+            reminderSound={smartReminderSettings.reminderSound}
+            customReminderSound={smartReminderSettings.customReminderSound}
+            onChangeReminderSound={(preset: ReminderSoundPreset) =>
+              handleUpdateReminderSettings({
+                ...smartReminderSettings,
+                soundEnabled: true,
+                reminderSound: preset,
+              })
+            }
+            onOpenReminderSoundSettings={() => {
+              setSettingsInitialTab('reminders');
+              setIsSettingsOpen(true);
+            }}
+            onChangeLayout={handleTimetableChangeLayout}
+            onChangeDayBounds={handleTimetableChangeDayBounds}
+            onUpsertPeriod={handleTimetableUpsertPeriod}
+            onDeletePeriod={handleTimetableDeletePeriod}
+            onApplyTemplate={handleTimetableApplyTemplate}
+            onTogglePeriodComplete={handleTimetableToggleComplete}
+            onUndo={handleTimetableUndo}
+            onRedo={handleTimetableRedo}
+            onStartPeriodTimer={(period) => {
+              if (selectedDate < currentSystemDate) return;
+              handleStartSession(
+                mapTimetableCategoryToEntryType(period.category),
+                period.title,
+                period.category === 'habit' ? period.linkedHabitId : undefined
+              );
+            }}
+            breakBankEnabled={layoutPrefs.breakBank}
+            isCosmicTheme={studioTheme === 'cosmic'}
+            isAmoledTheme={studioTheme === 'amoled'}
           />
         )}
 
@@ -2826,15 +3209,45 @@ export default function App() {
       <SettingsPanel
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
+        initialTab={settingsInitialTab}
         layoutPrefs={layoutPrefs}
         onToggleSection={handleToggleLayoutSection}
+        onChangeFocusFirst={handleChangeFocusFirst}
         onApplyPreset={handleApplyLayoutPreset}
         studioTheme={studioTheme}
         onSelectTheme={handleSelectStudioTheme}
         studioTextStyle={studioTextStyle}
         onSelectTextStyle={handleSelectStudioTextStyle}
         onOpenResetInfo={() => setIsResetInfoOpen(true)}
+        reminderSettings={smartReminderSettings}
+        onUpdateReminderSettings={handleUpdateReminderSettings}
+        onPreviewReminder={(kind) =>
+          setReminderPreviewSignal({ nonce: Date.now(), kind })
+        }
         isBlockingModalOpen={isResetInfoOpen || isDayCloseOpen || motivationModalState.isOpen}
+      />
+
+      {/* Smart Reminder Overlay (silenced unless master switch is enabled) */}
+      <SmartReminderOverlay
+        activeSession={activeSession}
+        activeSeconds={activeSeconds}
+        isDeskLoggedIn={isDeskLoggedIn}
+        isDeskTimerPaused={isDeskTimerPaused}
+        deskTrackerEnabled={layoutPrefs.deskTimer}
+        periods={timetableState.periods}
+        completedOccurrenceKeys={timetableState.completedOccurrenceKeys}
+        settings={smartReminderSettings}
+        onResumeFocusFromBreak={(ctx) =>
+          handleStartSession(ctx.type, ctx.topic, ctx.habitId)
+        }
+        onStartTimetablePeriod={(period) =>
+          handleStartSession(
+            mapTimetableCategoryToEntryType(period.category),
+            period.title,
+            period.category === 'habit' ? period.linkedHabitId : undefined
+          )
+        }
+        previewSignal={reminderPreviewSignal}
       />
 
       {/* Reset Info & Rollover Schedule Modal */}
