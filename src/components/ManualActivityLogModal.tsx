@@ -207,7 +207,7 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
     >
       <form
         onSubmit={handleSave}
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-[#111216] border border-zinc-800 rounded-2xl p-5 sm:p-6 shadow-2xl relative space-y-4"
+        className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-5 sm:p-6 shadow-2xl relative space-y-4"
       >
         <button
           type="button"

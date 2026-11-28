@@ -252,7 +252,7 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
         className={`fixed left-0 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-1.5 px-1.5 py-3 rounded-r-xl border border-l-0 transition-all duration-200 cursor-pointer shadow-xl ${
           isLifeTimerActive
             ? 'bg-gradient-to-b from-pink-500 to-rose-600 border-pink-300 text-white shadow-[0_0_22px_rgba(236,72,153,0.6)]'
-            : 'bg-[#121218]/95 hover:bg-zinc-900 border-pink-500/40 hover:border-pink-400 text-pink-200 hover:pl-2.5'
+            : 'bg-[var(--surface-card)]/95 hover:bg-zinc-900 border-pink-500/40 hover:border-pink-400 text-pink-200 hover:pl-2.5'
         } ${isOpen ? 'opacity-0 pointer-events-none -translate-x-2' : 'opacity-100'}`}
         title={
           openOnHoverSwipe
@@ -285,12 +285,12 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
         onMouseEnter={clearHoverTimer}
         onMouseLeave={handleDrawerMouseLeave}
         aria-label="Life Activity Drawer"
-        className={`fixed top-0 left-0 bottom-0 z-50 w-[90vw] max-w-[380px] bg-[#0e0f14]/98 backdrop-blur-xl border-r border-pink-500/35 shadow-[20px_0_60px_-15px_rgba(0,0,0,0.9)] flex flex-col transition-transform duration-250 ease-out ${
+        className={`fixed top-0 left-0 bottom-0 z-50 w-[90vw] max-w-[380px] bg-[var(--surface-panel)]/98 backdrop-blur-xl border-r border-pink-500/35 shadow-[20px_0_60px_-15px_rgba(0,0,0,0.9)] flex flex-col transition-transform duration-250 ease-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         {/* Drawer Header */}
-        <div className="p-4 border-b border-zinc-800/80 bg-gradient-to-r from-pink-950/35 via-[#121218] to-[#0e0f14] flex items-center justify-between gap-2">
+        <div className="p-4 border-b border-zinc-800/80 bg-gradient-to-r from-pink-950/35 via-[var(--surface-card)] to-[var(--surface-panel)] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-pink-500/15 border border-pink-400/40 flex items-center justify-center text-pink-300 shrink-0">
               <Tv className="w-4 h-4" />
@@ -366,7 +366,7 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
               title={openOnHoverSwipe ? 'Turn off hover/swipe auto-open' : 'Turn on hover/swipe auto-open'}
             >
               <span
-                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-[#ffffff] shadow-xs transition-transform ${
                   openOnHoverSwipe ? 'translate-x-4' : 'translate-x-0.5'
                 }`}
               />

@@ -56,6 +56,7 @@ interface ActivityProgressStudioProps {
   dayOffDates?: string[];
   isCosmicTheme?: boolean;
   isAmoledTheme?: boolean;
+  isPearlTheme?: boolean;
   visibility?: ActivityVisibility;
   rankPulseEnabled?: boolean;
 }
@@ -87,6 +88,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   dayOffDates,
   isCosmicTheme = false,
   isAmoledTheme = false,
+  isPearlTheme = false,
   visibility,
   rankPulseEnabled = true,
 }) => {
@@ -262,13 +264,15 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       {/* Main Studio Card */}
       <div
         className={`studio-card p-6 sm:p-7 rounded-2xl border space-y-6 relative overflow-hidden transition-all duration-500 ${
-          isCosmosTemplate
+          isPearlTheme
+            ? 'bg-[#ffffff] border-[#f0e2e9]'
+            : isCosmosTemplate
             ? 'bg-[#04060d]/85 border-violet-400/35 shadow-[0_0_65px_-20px_rgba(139,92,246,0.38)]'
             : 'bg-gradient-to-br from-[#0e111a] via-[#10121a] to-[#0b0d14] border-zinc-700/75 shadow-[0_22px_50px_-24px_rgba(0,0,0,0.9)]'
         }`}
       >
-        {/* Universe Black Hole / Subtle Starlight Animated Backdrop (skipped in AMOLED Battery Saver) */}
-        {!isAmoledTheme && (
+        {/* Universe Black Hole / Subtle Starlight Animated Backdrop (skipped in AMOLED & Pearl) */}
+        {!isAmoledTheme && !isPearlTheme && (
           <>
             <UniverseBlackHoleCanvas variant={isCosmosTemplate ? 'full' : 'subtle'} />
 
@@ -342,7 +346,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               </button>
 
               {isTemplateMenuOpen && (
-                <div className="absolute right-0 mt-2 w-80 p-2.5 rounded-2xl bg-[#0b0d16]/98 backdrop-blur-xl border border-zinc-700/90 shadow-2xl shadow-black/95 z-50 space-y-1.5">
+                <div className="absolute right-0 mt-2 w-80 p-2.5 rounded-2xl bg-[var(--surface-panel)]/98 backdrop-blur-xl border border-zinc-700/90 shadow-2xl shadow-black/95 z-50 space-y-1.5">
                   <div className="px-2 py-1 flex items-center justify-between">
                     <span className="label-scandi text-zinc-300">Progress View Templates</span>
                     <span className="text-[10px] font-mono text-cyan-300">Instant switch</span>
@@ -497,7 +501,11 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                       setSelectedBucketKey(null);
                     }}
                     className={`text-left px-3.5 py-3 rounded-xl border backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 cursor-pointer ${
-                      isCosmosTemplate ? 'bg-[#060916]/65' : 'bg-[#090b12]/80'
+                      isPearlTheme
+                        ? 'bg-[#fbf7f9]'
+                        : isCosmosTemplate
+                        ? 'bg-[#060916]/65'
+                        : 'bg-[#090b12]/80'
                     } ${isSelectedTile ? tile.borderActive : tile.borderDefault}`}
                     title={`Click to view ${tile.label} chart`}
                   >
@@ -522,7 +530,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             <div
               aria-hidden="true"
               className={`pointer-events-none absolute inset-y-0 left-0 w-7 z-10 bg-gradient-to-r transition-opacity duration-200 ${
-                isCosmosTemplate
+                isPearlTheme
+                  ? 'from-[#ffffff] via-[#ffffff]/75 to-transparent'
+                  : isCosmosTemplate
                   ? 'from-[#04060d] via-[#04060d]/75 to-transparent'
                   : 'from-[#0e111a] via-[#0e111a]/75 to-transparent'
               } ${navEdges.left ? 'opacity-100' : 'opacity-0'}`}
@@ -555,13 +565,15 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                     }}
                     className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all duration-200 ease-out active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
                       isSelected
-                        ? 'bg-white text-zinc-950 border-white font-semibold shadow-[0_2px_14px_rgba(255,255,255,0.22)]'
+                        ? isPearlTheme
+                          ? 'bg-[#be123c] text-[#ffffff] border-[#be123c] font-semibold shadow-xs'
+                          : 'bg-white text-zinc-950 border-white font-semibold shadow-[0_2px_14px_rgba(255,255,255,0.22)]'
                         : 'bg-zinc-950/60 text-zinc-200 border-zinc-700/80 hover:bg-zinc-900/90 hover:text-white hover:border-zinc-500'
                     }`}
                   >
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: act.colorHex }}
+                      style={{ backgroundColor: isSelected && isPearlTheme ? '#ffffff' : act.colorHex }}
                     />
                     <span>{act.label}</span>
                   </button>
@@ -573,7 +585,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             <div
               aria-hidden="true"
               className={`pointer-events-none absolute inset-y-0 right-0 w-8 z-10 bg-gradient-to-l transition-opacity duration-200 ${
-                isCosmosTemplate
+                isPearlTheme
+                  ? 'from-[#ffffff] via-[#ffffff]/75 to-transparent'
+                  : isCosmosTemplate
                   ? 'from-[#04060d] via-[#04060d]/75 to-transparent'
                   : 'from-[#0e111a] via-[#0e111a]/75 to-transparent'
               } ${navEdges.right ? 'opacity-100' : 'opacity-0'}`}
@@ -610,7 +624,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
         <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div
             className={`p-3.5 rounded-xl border backdrop-blur-md transition-colors ${
-              isCosmosTemplate
+              isPearlTheme
+                ? 'bg-[#fbf7f9] border-[#f0e2e9]'
+                : isCosmosTemplate
                 ? 'bg-[#060916]/65 border-cyan-400/25'
                 : 'bg-[#090b12]/80 border-zinc-700/75'
             }`}
@@ -624,7 +640,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
           <div
             className={`p-3.5 rounded-xl border backdrop-blur-md transition-colors ${
-              isCosmosTemplate
+              isPearlTheme
+                ? 'bg-[#fbf7f9] border-[#f0e2e9]'
+                : isCosmosTemplate
                 ? 'bg-[#060916]/65 border-cyan-400/25'
                 : 'bg-[#090b12]/80 border-zinc-700/75'
             }`}
@@ -650,7 +668,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
           <div
             className={`p-3.5 rounded-xl border backdrop-blur-md transition-colors ${
-              isCosmosTemplate
+              isPearlTheme
+                ? 'bg-[#fbf7f9] border-[#f0e2e9]'
+                : isCosmosTemplate
                 ? 'bg-[#060916]/65 border-cyan-400/25'
                 : 'bg-[#090b12]/80 border-zinc-700/75'
             }`}
@@ -664,7 +684,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
           <div
             className={`p-3.5 rounded-xl border backdrop-blur-md transition-colors ${
-              isCosmosTemplate
+              isPearlTheme
+                ? 'bg-[#fbf7f9] border-[#f0e2e9]'
+                : isCosmosTemplate
                 ? 'bg-[#060916]/65 border-cyan-400/25'
                 : 'bg-[#090b12]/80 border-zinc-700/75'
             }`}
@@ -683,6 +705,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           timeframe={timeframe}
           template={template}
           isCosmicTheme={isCosmosTemplate}
+          isPearlTheme={isPearlTheme}
           selectedBucketKey={activeBucket?.key || null}
           onSelectBucket={(b) => setSelectedBucketKey(b.key)}
           onSelectActivity={(actId) => {

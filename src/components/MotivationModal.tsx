@@ -109,7 +109,7 @@ export const MotivationModal: React.FC<MotivationModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-[#121215] border border-zinc-800 rounded-2xl p-6 sm:p-7 shadow-2xl relative text-center animate-in zoom-in-95 duration-200"
+        className="w-full max-w-md bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-6 sm:p-7 shadow-2xl relative text-center animate-in zoom-in-95 duration-200"
       >
         <button
           onClick={onClose}

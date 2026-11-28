@@ -324,9 +324,9 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
 
       {/* Expandable RankPulse Chat Panel */}
       {isOpen && (
-        <div className="w-full max-w-md rounded-2xl bg-[#0c0e13] border border-cyan-500/35 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.85)] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="w-full max-w-md rounded-2xl bg-[var(--surface-panel)] border border-cyan-500/35 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.85)] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
           {/* Header with Gaming Growth Name + Prominent In Beta Highlight */}
-          <div className="px-4 py-3 bg-gradient-to-r from-[#0e1920] via-[#10141c] to-[#17131e] border-b border-zinc-800/90 flex items-center justify-between gap-2">
+          <div className="px-4 py-3 bg-gradient-to-r from-[var(--surface-card)] via-[var(--surface-panel)] to-[var(--surface-well)] border-b border-zinc-800/90 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 text-zinc-950 flex items-center justify-center shrink-0">
                 <Gamepad2 className="w-4 h-4" />
@@ -427,7 +427,7 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
           {/* Chat Feed */}
           <div
             ref={scrollRef}
-            className="p-3.5 space-y-3 max-h-72 overflow-y-auto bg-[#0a0b10]"
+            className="p-3.5 space-y-3 max-h-72 overflow-y-auto bg-[var(--surface-well)]"
           >
             {messages.map((m) => (
               <div
@@ -483,7 +483,7 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
               e.preventDefault();
               void handleSend();
             }}
-            className="p-2.5 bg-[#0e1015] border-t border-zinc-800/90 flex items-center gap-2"
+            className="p-2.5 bg-[var(--surface-panel)] border-t border-zinc-800/90 flex items-center gap-2"
           >
             <input
               type="text"

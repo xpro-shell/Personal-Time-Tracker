@@ -2,6 +2,7 @@
 
 import type {
   CustomSoundClip,
+  IntroSoundPreset,
   ReminderSoundPreset,
   TapSoundPreset,
 } from './timetableAndWorkspace';
@@ -11,8 +12,10 @@ const REMINDERS_KEY = 'ptt_smart_reminders_v1';
 let audioCtx: AudioContext | null = null;
 let cachedReminderSound: ReminderSoundPreset = 'chime';
 let cachedTapSound: TapSoundPreset = 'desk';
+let cachedIntroSound: IntroSoundPreset = 'chime';
 let cachedCustomReminder: CustomSoundClip | null = null;
 let cachedCustomTap: CustomSoundClip | null = null;
+let cachedCustomIntro: CustomSoundClip | null = null;
 let didInitPrefs = false;
 
 const decodedBufferCache = new Map<string, AudioBuffer>();
@@ -90,6 +93,9 @@ function ensurePrefsLoaded(): void {
     if (typeof parsed.tapSound === 'string') {
       cachedTapSound = parsed.tapSound as TapSoundPreset;
     }
+    if (typeof parsed.introSound === 'string') {
+      cachedIntroSound = parsed.introSound as IntroSoundPreset;
+    }
     if (
       parsed.customReminderSound &&
       typeof parsed.customReminderSound === 'object' &&
@@ -106,6 +112,14 @@ function ensurePrefsLoaded(): void {
       cachedCustomTap = parsed.customTapSound as CustomSoundClip;
       preloadAudioClipBuffer(cachedCustomTap);
     }
+    if (
+      parsed.customIntroSound &&
+      typeof parsed.customIntroSound === 'object' &&
+      typeof (parsed.customIntroSound as CustomSoundClip).dataUrl === 'string'
+    ) {
+      cachedCustomIntro = parsed.customIntroSound as CustomSoundClip;
+      preloadAudioClipBuffer(cachedCustomIntro);
+    }
   } catch {
     // ignore storage read error
   }
@@ -114,14 +128,21 @@ function ensurePrefsLoaded(): void {
 export function syncAudioSoundPreferences(prefs: {
   reminderSound: ReminderSoundPreset;
   tapSound: TapSoundPreset;
+  introSound?: IntroSoundPreset;
   customReminderSound: CustomSoundClip | null;
   customTapSound: CustomSoundClip | null;
+  customIntroSound?: CustomSoundClip | null;
 }): void {
   didInitPrefs = true;
   cachedReminderSound = prefs.reminderSound;
   cachedTapSound = prefs.tapSound;
+  if (prefs.introSound) cachedIntroSound = prefs.introSound;
   cachedCustomReminder = prefs.customReminderSound;
   cachedCustomTap = prefs.customTapSound;
+  if (prefs.customIntroSound !== undefined) {
+    cachedCustomIntro = prefs.customIntroSound;
+    preloadAudioClipBuffer(prefs.customIntroSound);
+  }
   preloadAudioClipBuffer(prefs.customReminderSound);
   preloadAudioClipBuffer(prefs.customTapSound);
 }
@@ -698,4 +719,81 @@ export function playTimetableAlertChime() {
 export function playMotivationNudgeChime() {
   ensurePrefsLoaded();
   playReminderPreset(cachedReminderSound, cachedCustomReminder, 'motivation');
+}
+
+export function playIntroPreset(
+  preset: IntroSoundPreset,
+  customClip?: CustomSoundClip | null
+): void {
+  if (preset === 'mute') return;
+
+  if (preset === 'custom' && customClip) {
+    void playCustomAudioClip(customClip, 0.72, 5.2);
+    return;
+  }
+
+  withReadyAudioContext((ctx) => {
+    const now = ctx.currentTime;
+
+    if (preset === 'cosmic') {
+      const tones = [261.63, 392.0, 587.33, 783.99];
+      tones.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = now + idx * 0.16;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.14, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.95);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.95);
+      });
+      return;
+    }
+
+    if (preset === 'rise') {
+      const tones = [329.63, 440.0, 659.25, 880.0];
+      tones.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = now + idx * 0.11;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.16, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.65);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.65);
+      });
+      return;
+    }
+
+    // Default: 'chime' harmonic intro motif
+    const tones = [392.0, 523.25, 659.25, 783.99];
+    tones.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = now + idx * 0.12;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.16, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.72);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.72);
+    });
+  });
+}
+
+export function playIntroSound(): void {
+  ensurePrefsLoaded();
+  playIntroPreset(cachedIntroSound, cachedCustomIntro);
+}
+
+export function stopIntroSound(): void {
+  stopActiveCustomPlayback();
 }

@@ -177,6 +177,20 @@ const CHIP_COLORS: Record<TimetableColor, string> = {
   cosmic: 'border-indigo-400/50 bg-[#080c22] text-indigo-100 hover:border-violet-400/80',
 };
 
+const PEARL_CHIP_COLORS: Record<TimetableColor, string> = {
+  emerald: 'border-[#a7f3d0] bg-[#ecfdf5] text-[#065f46] hover:border-[#059669]',
+  cyan: 'border-[#a5f3fc] bg-[#ecfeff] text-[#155e75] hover:border-[#0e7490]',
+  amber: 'border-[#fde68a] bg-[#fffbeb] text-[#92400e] hover:border-[#b45309]',
+  violet: 'border-[#ddd6fe] bg-[#f5f3ff] text-[#5b21b6] hover:border-[#6d28d9]',
+  rose: 'border-[#fecdd3] bg-[#fff1f2] text-[#9f1239] hover:border-[#be123c]',
+  white: 'border-[#e6d3dc] bg-[#ffffff] text-[#2b1624] hover:border-[#be123c]',
+  gold: 'border-[#fde68a] bg-[#fefce8] text-[#854d0e] hover:border-[#b45309]',
+  royal: 'border-[#fbcfe8] bg-[#fdf2f8] text-[#9d174d] hover:border-[#be185d]',
+  synth: 'border-[#f5d0fe] bg-[#fdf4ff] text-[#86198f] hover:border-[#a21caf]',
+  solar: 'border-[#fef08a] bg-[#fefce8] text-[#854d0e] hover:border-[#a16207]',
+  cosmic: 'border-[#c7d2fe] bg-[#eef2ff] text-[#3730a3] hover:border-[#4338ca]',
+};
+
 const DOT_COLORS: Record<TimetableColor, string> = {
   emerald: 'bg-emerald-400',
   cyan: 'bg-cyan-400',
@@ -216,6 +230,7 @@ interface TimetableActivityBankProps {
   isOverRemoveZone?: boolean;
   isDragging?: boolean;
   isAmoledTheme?: boolean;
+  isPearlTheme?: boolean;
   canUndo?: boolean;
   canRedo?: boolean;
   onUndo?: () => void;
@@ -233,6 +248,7 @@ export const TimetableActivityBank: React.FC<TimetableActivityBankProps> = ({
   isOverRemoveZone = false,
   isDragging = false,
   isAmoledTheme = false,
+  isPearlTheme = false,
   canUndo = false,
   canRedo = false,
   onUndo,
@@ -248,7 +264,8 @@ export const TimetableActivityBank: React.FC<TimetableActivityBankProps> = ({
 
   const renderChipButton = (chip: ActivityBankChip, isMobile: boolean) => {
     const isArmed = armedChip?.key === chip.key;
-    const colorCls = CHIP_COLORS[chip.color] || CHIP_COLORS.emerald;
+    const palette = isPearlTheme ? PEARL_CHIP_COLORS : CHIP_COLORS;
+    const colorCls = palette[chip.color] || palette.emerald;
     return (
       <button
         key={chip.key}
@@ -290,6 +307,8 @@ export const TimetableActivityBank: React.FC<TimetableActivityBankProps> = ({
             ? 'bg-zinc-950/90 border-dashed border-rose-400/60'
             : isAmoledTheme
             ? 'bg-black border-white/20'
+            : isPearlTheme
+            ? 'bg-[#fbf7f9] border-[#f0e2e9]'
             : 'bg-zinc-950/75 border-zinc-800/90'
         }`}
       >
@@ -378,6 +397,8 @@ export const TimetableActivityBank: React.FC<TimetableActivityBankProps> = ({
               ? 'bg-rose-950/35 border-dashed border-rose-400/70'
               : isAmoledTheme
               ? 'bg-black border-white/20'
+              : isPearlTheme
+              ? 'bg-[#fbf7f9] border-[#f0e2e9]'
               : 'bg-zinc-950/80 border-zinc-800'
           }`}
         >
@@ -478,7 +499,7 @@ export const TimetableActivityBank: React.FC<TimetableActivityBankProps> = ({
                 className={`w-full rounded-t-2xl border-t p-4 pb-6 shadow-2xl max-h-[62vh] overflow-y-auto space-y-3 ${
                   isAmoledTheme
                     ? 'bg-black border-white/25'
-                    : 'bg-[#111216] border-zinc-800'
+                    : 'bg-[var(--surface-panel)] border-zinc-800'
                 }`}
               >
                 <div className="flex justify-center" aria-hidden="true">
@@ -521,6 +542,7 @@ interface TimetableQuickEditPopoverProps {
   onOpenFullModal: (period: TimetablePeriod) => void;
   onClose: () => void;
   isAmoledTheme?: boolean;
+  isPearlTheme?: boolean;
 }
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -541,6 +563,7 @@ export const TimetableQuickEditPopover: React.FC<TimetableQuickEditPopoverProps>
   onOpenFullModal,
   onClose,
   isAmoledTheme = false,
+  isPearlTheme: _isPearlTheme = false,
 }) => {
   const [title, setTitle] = useState(period.title);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -611,7 +634,7 @@ export const TimetableQuickEditPopover: React.FC<TimetableQuickEditPopoverProps>
       className={`fixed bottom-4 right-4 left-4 sm:left-auto sm:w-80 z-[60] rounded-2xl border p-4 shadow-2xl space-y-3 ${
         isAmoledTheme
           ? 'bg-black border-white/30'
-          : 'bg-[#111216]/98 backdrop-blur-xl border-zinc-700/90'
+          : 'bg-[var(--surface-panel)]/98 backdrop-blur-xl border-zinc-700/90'
       }`}
     >
       <div className="flex items-center justify-between gap-2">

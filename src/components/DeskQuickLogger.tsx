@@ -48,6 +48,7 @@ interface DeskQuickLoggerProps {
   lastLoggedEntry?: TimeEntry | null;
   onUndoEntry?: (entryId: string) => void;
   isCosmicTheme?: boolean;
+  isPearlTheme?: boolean;
   pilotName?: string;
   level?: number;
   totalXp?: number;
@@ -105,6 +106,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   lastLoggedEntry,
   onUndoEntry,
   isCosmicTheme = false,
+  isPearlTheme = false,
   pilotName = 'Focus Pilot',
   level = 1,
   totalXp = 0,
@@ -418,7 +420,9 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   return (
     <div
       className={`studio-card relative overflow-hidden p-5 sm:p-7 rounded-2xl border space-y-5 ${
-        isCosmicTheme
+        isPearlTheme
+          ? 'bg-[#ffffff] border-[#f0e2e9] hover:border-[#e6d3dc]'
+          : isCosmicTheme
           ? 'bg-[#060916]/82 border-violet-400/25 hover:border-violet-300/45 shadow-[0_24px_60px_-24px_rgba(99,102,241,0.38)]'
           : 'bg-gradient-to-br from-[#0e1c17] via-[#121216] to-[#101218] border-emerald-500/25 hover:border-emerald-400/50 shadow-[0_14px_40px_-18px_rgba(16,185,129,0.28)]'
       }`}
@@ -538,10 +542,12 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
       {/* Single Clean Date, Live Clock & Active Desk Elapsed Bar */}
       {deskEnabled && (
       <div
-        className={`relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border shadow-lg shadow-black/40 ${
-          isCosmicTheme
-            ? 'bg-[#050816]/72 border-indigo-400/20 backdrop-blur-md'
-            : 'bg-gradient-to-r from-zinc-950/95 via-[#0f1614] to-zinc-950/95 border-emerald-500/20'
+        className={`relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border ${
+          isPearlTheme
+            ? 'bg-[#fbf7f9] border-[#f0e2e9]'
+            : isCosmicTheme
+            ? 'bg-[#050816]/72 border-indigo-400/20 backdrop-blur-md shadow-lg shadow-black/40'
+            : 'bg-gradient-to-r from-zinc-950/95 via-[#0f1614] to-zinc-950/95 border-emerald-500/20 shadow-lg shadow-black/40'
         }`}
       >
         <div>
@@ -755,7 +761,11 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
       {activeSession ? (
         <div
           className={`relative z-10 p-4 sm:p-5 rounded-xl border space-y-3 ${
-            isCosmicTheme
+            isPearlTheme
+              ? activeSession.isPaused
+                ? 'bg-[#fffbeb] border-amber-300'
+                : 'bg-[#fdf2f6] border-[#f4c6d7]'
+              : isCosmicTheme
               ? activeSession.isPaused
                 ? 'bg-[#0b0c1c]/85 border-amber-400/40'
                 : isBreakSession
@@ -899,6 +909,8 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                   className={`mt-1 text-2xl sm:text-3xl font-mono font-bold tabular-nums tracking-tight ${
                     activeSession.isPaused
                       ? 'text-amber-200'
+                      : isPearlTheme
+                      ? 'pearl-hero-number'
                       : isCosmicTheme && isBreakSession
                       ? 'text-amber-200 drop-shadow-[0_0_12px_rgba(251,191,36,0.28)]'
                       : isCosmicTheme
@@ -996,7 +1008,9 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
       ) : (
         <div
           className={`relative z-10 py-3 px-4 rounded-xl border text-xs font-sans flex flex-wrap items-center justify-between gap-2 ${
-            isCosmicTheme
+            isPearlTheme
+              ? 'bg-[#fbf7f9] border-[#f0e2e9] text-[#5b3f50]'
+              : isCosmicTheme
               ? 'bg-[#050816]/72 border-indigo-400/20 text-slate-300 backdrop-blur-md'
               : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-400'
           }`}
@@ -1041,7 +1055,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
             if (e.target === e.currentTarget) setIsFixModalOpen(false);
           }}
         >
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[#111216] border border-zinc-800 rounded-2xl p-5 shadow-2xl relative space-y-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-5 shadow-2xl relative space-y-4">
             {/* Header */}
             <div className="flex items-start justify-between gap-3">
               <div>

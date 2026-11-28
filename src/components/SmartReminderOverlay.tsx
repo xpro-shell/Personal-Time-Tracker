@@ -473,7 +473,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         return (
           <div
             key={alert.id}
-            className={`pointer-events-auto rounded-2xl bg-[#0e1015]/95 backdrop-blur-xl border ${borderAccent} p-4 shadow-2xl shadow-black/80 space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-200`}
+            className={`pointer-events-auto rounded-2xl bg-[var(--surface-panel)]/95 backdrop-blur-xl border ${borderAccent} p-4 shadow-2xl shadow-black/80 space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-200`}
           >
             <div className="flex items-start justify-between gap-2.5">
               <div className="flex items-start gap-2.5 min-w-0">

@@ -23,10 +23,12 @@ import {
 import {
   importShortAudioClip,
   playDeskClick,
+  playIntroPreset,
   playReminderPreset,
   playTapPreset,
 } from '../lib/audioAlert';
 import {
+  IntroSoundPreset,
   ReminderSoundPreset,
   SmartReminderSettings,
   TapSoundPreset,
@@ -145,6 +147,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [soundImportError, setSoundImportError] = useState<string | null>(null);
   const reminderFileRef = useRef<HTMLInputElement>(null);
   const tapFileRef = useRef<HTMLInputElement>(null);
+  const introFileRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -158,16 +161,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const activePreset = getActiveLayoutPreset(layoutPrefs);
   const isCosmic = studioTheme === 'cosmic';
   const isAmoled = studioTheme === 'amoled';
+  const isPearl = studioTheme === 'pearl';
 
   const handleImportAudioFile = async (
     file: File | undefined,
-    target: 'reminder' | 'tap'
+    target: 'reminder' | 'tap' | 'intro'
   ) => {
     if (!file) return;
     setSoundImportNotice(null);
     setSoundImportError(null);
     try {
-      const { clip, wasTrimmed, originalDurationSec } = await importShortAudioClip(file, 4.0);
+      const maxSecs = target === 'intro' ? 5.0 : 4.0;
+      const { clip, wasTrimmed, originalDurationSec } = await importShortAudioClip(file, maxSecs);
       if (target === 'reminder') {
         onUpdateReminderSettings({
           ...reminderSettings,
@@ -176,13 +181,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           customReminderSound: clip,
         });
         playReminderPreset('custom', clip, 'timetable');
-      } else {
+      } else if (target === 'tap') {
         onUpdateReminderSettings({
           ...reminderSettings,
           tapSound: 'custom',
           customTapSound: clip,
         });
         playTapPreset('custom', clip);
+      } else {
+        onUpdateReminderSettings({
+          ...reminderSettings,
+          introSound: 'custom',
+          customIntroSound: clip,
+        });
+        playIntroPreset('custom', clip);
       }
       setSoundImportNotice(
         wasTrimmed
@@ -286,13 +298,17 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   if (!isOpen) return null;
 
-  const surfaceCls = isAmoled
+  const surfaceCls = isPearl
+    ? 'bg-[#ffffff] border-[#e6d3dc] text-[#2b1624]'
+    : isAmoled
     ? 'bg-black border-white/25 text-white'
     : isCosmic
     ? 'bg-[#060916]/95 backdrop-blur-xl border-violet-400/35 text-zinc-100'
     : 'bg-[#111216] border-zinc-800 text-zinc-100';
 
-  const subCardCls = isAmoled
+  const subCardCls = isPearl
+    ? 'bg-[#fbf7f9] border-[#e6d3dc]'
+    : isAmoled
     ? 'bg-black border-white/20'
     : isCosmic
     ? 'bg-[#0a0f22]/85 border-indigo-400/20'
@@ -324,7 +340,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         {/* Drawer Header */}
         <div
           className={`px-5 py-4 border-b flex items-center justify-between gap-3 shrink-0 ${
-            isAmoled
+            isPearl
+              ? 'border-[#f0e2e9]'
+              : isAmoled
               ? 'border-white/18'
               : isCosmic
               ? 'border-violet-400/20'
@@ -334,7 +352,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`p-2 rounded-xl border shrink-0 ${
-                isAmoled
+                isPearl
+                  ? 'bg-rose-50 border-rose-200 text-rose-700'
+                  : isAmoled
                   ? 'bg-black border-white/25 text-white'
                   : isCosmic
                   ? 'bg-violet-500/15 border-violet-400/35 text-violet-300'
@@ -375,7 +395,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           role="tablist"
           aria-label="Settings categories"
           className={`px-4 py-2.5 border-b grid grid-cols-4 gap-1.5 shrink-0 ${
-            isAmoled
+            isPearl
+              ? 'bg-[#fbf7f9] border-[#f0e2e9]'
+              : isAmoled
               ? 'bg-black border-white/15'
               : isCosmic
               ? 'bg-[#040610]/80 border-violet-400/20'
@@ -404,9 +426,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 }}
                 className={`flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer ${
                   isSelected
-                    ? isAmoled
+                    ? isPearl
+                      ? 'bg-[#be123c] text-[#ffffff] border-[#be123c] font-semibold shadow-xs'
+                      : isAmoled
                       ? 'bg-white text-black border-white font-bold'
                       : 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200 font-semibold'
+                    : isPearl
+                    ? 'bg-transparent border-transparent text-[#5b3f50] hover:text-[#2b1624] hover:bg-[#f5ebf0]'
                     : 'bg-transparent border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/70'
                 }`}
               >
@@ -452,7 +478,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         aria-pressed={isSelected}
                         className={`interactive-press p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                           isSelected
-                            ? isAmoled
+                            ? isPearl
+                              ? 'bg-[#fff1f2] border-[#e11d48] text-[#9f1239]'
+                              : isAmoled
                               ? 'bg-white text-black border-white'
                               : 'bg-emerald-500/15 border-emerald-400/70 text-white shadow-[0_0_18px_-6px_rgba(52,211,153,0.45)]'
                             : `${subCardCls} text-zinc-300 hover:border-zinc-600`
@@ -506,7 +534,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         }}
                         className={`py-2 px-1 rounded-lg border text-[11px] font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
                           active
-                            ? isAmoled
+                            ? isPearl
+                              ? 'bg-[#be123c] text-[#ffffff] border-[#be123c] font-semibold'
+                              : isAmoled
                               ? 'bg-white text-black border-white font-bold'
                               : 'bg-cyan-500/20 border-cyan-400 text-cyan-200 font-semibold'
                             : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
@@ -522,12 +552,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               {/* Safety Notice */}
               <div
                 className={`px-3 py-2.5 rounded-xl border flex items-start gap-2.5 text-xs ${
-                  isAmoled
+                  isPearl
+                    ? 'bg-[#fff1f2] border-[#fecdd3] text-[#881337]'
+                    : isAmoled
                     ? 'bg-black border-white/20 text-zinc-200'
                     : 'bg-emerald-950/20 border-emerald-500/30 text-emerald-200/95'
                 }`}
               >
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <ShieldCheck className={`w-4 h-4 shrink-0 mt-0.5 ${isPearl ? 'text-[#be123c]' : 'text-emerald-400'}`} />
                 <p className="text-[11px] font-sans leading-relaxed">
                   Hidden sections keep their saved data. Turn them back on anytime.
                 </p>
@@ -538,7 +570,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-300 font-semibold">
                   Optional Sections
                 </h3>
-                <div className={`divide-y rounded-xl border overflow-hidden ${subCardCls} ${isAmoled ? 'divide-white/15' : 'divide-zinc-800/80'}`}>
+                <div className={`divide-y rounded-xl border overflow-hidden ${subCardCls} ${isPearl ? 'divide-[#f0e2e9]' : isAmoled ? 'divide-white/15' : 'divide-zinc-800/80'}`}>
                   {OPTIONAL_SWITCHES.map((item) => {
                     const isOn = layoutPrefs[item.key];
                     return (
@@ -564,18 +596,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                           }}
                           className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                             isOn
-                              ? isAmoled
+                              ? isPearl
+                                ? 'bg-[#be123c] border-[#be123c]'
+                                : isAmoled
                                 ? 'bg-white border-white'
                                 : 'bg-emerald-500 border-emerald-400'
+                              : isPearl
+                              ? 'bg-[#e6d3dc] border-[#d6bcc8]'
                               : 'bg-zinc-800 border-zinc-700'
                           }`}
                         >
                           <span
                             className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
                               isOn
-                                ? isAmoled
+                                ? isPearl
+                                  ? 'translate-x-5 bg-[#ffffff] shadow-xs'
+                                  : isAmoled
                                   ? 'translate-x-5 bg-black'
                                   : 'translate-x-5 bg-zinc-950'
+                                : isPearl
+                                ? 'translate-x-1 bg-[#ffffff] shadow-xs'
                                 : 'translate-x-1 bg-zinc-400'
                             }`}
                           />
@@ -678,18 +718,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   }}
                   className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     reminderSettings.enabled
-                      ? isAmoled
+                      ? isPearl
+                        ? 'bg-[#be123c] border-[#be123c]'
+                        : isAmoled
                         ? 'bg-white border-white'
                         : 'bg-emerald-500 border-emerald-400'
+                      : isPearl
+                      ? 'bg-[#e6d3dc] border-[#d6bcc8]'
                       : 'bg-zinc-800 border-zinc-700'
                   }`}
                 >
                   <span
                     className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
                       reminderSettings.enabled
-                        ? isAmoled
+                        ? isPearl
+                          ? 'translate-x-5 bg-[#ffffff] shadow-xs'
+                          : isAmoled
                           ? 'translate-x-5 bg-black'
                           : 'translate-x-5 bg-zinc-950'
+                        : isPearl
+                        ? 'translate-x-1 bg-[#ffffff] shadow-xs'
                         : 'translate-x-1 bg-zinc-400'
                     }`}
                   />
@@ -798,7 +846,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               </div>
 
               {/* Channel & Alert Switches */}
-              <div className={`divide-y rounded-xl border overflow-hidden ${subCardCls} ${isAmoled ? 'divide-white/15' : 'divide-zinc-800/80'}`}>
+              <div className={`divide-y rounded-xl border overflow-hidden ${subCardCls} ${isPearl ? 'divide-[#f0e2e9]' : isAmoled ? 'divide-white/15' : 'divide-zinc-800/80'}`}>
                 {/* Timetable alerts */}
                 <div className="px-3.5 py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -821,18 +869,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     }}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                       reminderSettings.timetableAlertsEnabled
-                        ? isAmoled
+                        ? isPearl
+                          ? 'bg-[#be123c] border-[#be123c]'
+                          : isAmoled
                           ? 'bg-white border-white'
                           : 'bg-emerald-500 border-emerald-400'
+                        : isPearl
+                        ? 'bg-[#e6d3dc] border-[#d6bcc8]'
                         : 'bg-zinc-800 border-zinc-700'
                     }`}
                   >
                     <span
                       className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
                         reminderSettings.timetableAlertsEnabled
-                          ? isAmoled
+                          ? isPearl
+                            ? 'translate-x-5 bg-[#ffffff] shadow-xs'
+                            : isAmoled
                             ? 'translate-x-5 bg-black'
                             : 'translate-x-5 bg-zinc-950'
+                          : isPearl
+                          ? 'translate-x-1 bg-[#ffffff] shadow-xs'
                           : 'translate-x-1 bg-zinc-400'
                       }`}
                     />
@@ -861,18 +917,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     }}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                       reminderSettings.soundEnabled
-                        ? isAmoled
+                        ? isPearl
+                          ? 'bg-[#be123c] border-[#be123c]'
+                          : isAmoled
                           ? 'bg-white border-white'
                           : 'bg-emerald-500 border-emerald-400'
+                        : isPearl
+                        ? 'bg-[#e6d3dc] border-[#d6bcc8]'
                         : 'bg-zinc-800 border-zinc-700'
                     }`}
                   >
                     <span
                       className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
                         reminderSettings.soundEnabled
-                          ? isAmoled
+                          ? isPearl
+                            ? 'translate-x-5 bg-[#ffffff] shadow-xs'
+                            : isAmoled
                             ? 'translate-x-5 bg-black'
                             : 'translate-x-5 bg-zinc-950'
+                          : isPearl
+                          ? 'translate-x-1 bg-[#ffffff] shadow-xs'
                           : 'translate-x-1 bg-zinc-400'
                       }`}
                     />
@@ -880,17 +944,17 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
               </div>
 
-              {/* Sound Options & Custom 3–4s Audio Import */}
+              {/* Sound Options & Custom Audio Import */}
               <div className={`p-3.5 rounded-xl border space-y-4 ${subCardCls}`}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Volume2 className="w-4 h-4 text-cyan-300 shrink-0" />
                     <div>
                       <div className="text-xs font-semibold text-zinc-100">
-                        Reminder &amp; Tap Sounds
+                        Reminder, Intro &amp; Tap Sounds
                       </div>
                       <p className="text-[11px] font-sans text-zinc-400">
-                        Pick built-in chimes or import your own 3–4s audio clips.
+                        Pick built-in chimes or import your own short audio clips (up to 5s intro).
                       </p>
                     </div>
                   </div>
@@ -1135,6 +1199,123 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   )}
                 </div>
 
+                {/* 3. Intro Startup Sound Presets + Custom (up to 5s) */}
+                <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-zinc-200">Intro Sound (Startup)</span>
+                    <button
+                      type="button"
+                      data-no-tap-sound="true"
+                      onClick={() =>
+                        playIntroPreset(reminderSettings.introSound, reminderSettings.customIntroSound)
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] font-mono text-cyan-300 hover:text-white cursor-pointer"
+                    >
+                      <Play className="w-2.5 h-2.5 fill-current" />
+                      <span>Preview</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'chime', label: 'Chime' },
+                        { id: 'cosmic', label: 'Cosmic' },
+                        { id: 'rise', label: 'Rise' },
+                        { id: 'mute', label: 'Silent' },
+                      ] as Array<{ id: IntroSoundPreset; label: string }>
+                    ).map((opt) => {
+                      const active = reminderSettings.introSound === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-no-tap-sound="true"
+                          onClick={() => {
+                            onUpdateReminderSettings({
+                              ...reminderSettings,
+                              introSound: opt.id,
+                            });
+                            playIntroPreset(opt.id, reminderSettings.customIntroSound);
+                          }}
+                          className={`py-1.5 px-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                            active
+                              ? isAmoled
+                                ? 'bg-white text-black border-white font-bold'
+                                : 'bg-violet-500/20 border-violet-400 text-violet-200 font-semibold'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => introFileRef.current?.click()}
+                      className={`col-span-2 py-1.5 px-2 rounded-lg border text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                        reminderSettings.introSound === 'custom' &&
+                        reminderSettings.customIntroSound
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-semibold'
+                          : 'bg-zinc-950 border-dashed border-zinc-700 text-zinc-300 hover:border-violet-400'
+                      }`}
+                    >
+                      <Upload className="w-3 h-3 shrink-0" />
+                      <span>Upload Intro Sound (≤5s)</span>
+                    </button>
+                  </div>
+
+                  <input
+                    ref={introFileRef}
+                    type="file"
+                    accept="audio/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      void handleImportAudioFile(f, 'intro');
+                      e.target.value = '';
+                    }}
+                  />
+
+                  {reminderSettings.customIntroSound && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateReminderSettings({
+                            ...reminderSettings,
+                            introSound: 'custom',
+                          });
+                          playIntroPreset('custom', reminderSettings.customIntroSound);
+                        }}
+                        className="flex items-center gap-1.5 text-emerald-300 hover:text-emerald-200 truncate cursor-pointer"
+                      >
+                        <Play className="w-3 h-3 fill-current shrink-0" />
+                        <span className="truncate">
+                          {reminderSettings.customIntroSound.name} ({reminderSettings.customIntroSound.durationSec}s)
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateReminderSettings({
+                            ...reminderSettings,
+                            introSound:
+                              reminderSettings.introSound === 'custom'
+                                ? 'chime'
+                                : reminderSettings.introSound,
+                            customIntroSound: null,
+                          })
+                        }
+                        className="p-1 text-zinc-400 hover:text-rose-300 cursor-pointer shrink-0"
+                        title="Remove custom intro sound"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {soundImportNotice && (
                   <p className="text-[11px] font-sans text-emerald-300 leading-snug">
                     {soundImportNotice}
@@ -1166,18 +1347,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     }}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                       reminderSettings.browserNotificationsEnabled
-                        ? isAmoled
+                        ? isPearl
+                          ? 'bg-[#be123c] border-[#be123c]'
+                          : isAmoled
                           ? 'bg-white border-white'
                           : 'bg-emerald-500 border-emerald-400'
+                        : isPearl
+                        ? 'bg-[#e6d3dc] border-[#d6bcc8]'
                         : 'bg-zinc-800 border-zinc-700'
                     }`}
                   >
                     <span
                       className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
                         reminderSettings.browserNotificationsEnabled
-                          ? isAmoled
+                          ? isPearl
+                            ? 'translate-x-5 bg-[#ffffff] shadow-xs'
+                            : isAmoled
                             ? 'translate-x-5 bg-black'
                             : 'translate-x-5 bg-zinc-950'
+                          : isPearl
+                          ? 'translate-x-1 bg-[#ffffff] shadow-xs'
                           : 'translate-x-1 bg-zinc-400'
                       }`}
                     />

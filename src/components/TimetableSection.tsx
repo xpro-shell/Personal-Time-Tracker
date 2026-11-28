@@ -83,6 +83,7 @@ interface TimetableSectionProps {
   breakBankEnabled?: boolean;
   isCosmicTheme?: boolean;
   isAmoledTheme?: boolean;
+  isPearlTheme?: boolean;
 }
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -177,6 +178,95 @@ const COLOR_STYLES: Record<
   },
 };
 
+const PEARL_COLOR_STYLES: Record<
+  TimetableColor,
+  {
+    surface: string;
+    border: string;
+    accentText: string;
+    dot: string;
+    button: string;
+  }
+> = {
+  emerald: {
+    surface: 'bg-[#ecfdf5] hover:bg-[#d1fae5]',
+    border: 'border-[#a7f3d0]',
+    accentText: 'text-[#065f46]',
+    dot: 'bg-[#059669]',
+    button: 'bg-[#047857] text-[#ffffff] hover:bg-[#065f46]',
+  },
+  cyan: {
+    surface: 'bg-[#ecfeff] hover:bg-[#cffafe]',
+    border: 'border-[#a5f3fc]',
+    accentText: 'text-[#155e75]',
+    dot: 'bg-[#0e7490]',
+    button: 'bg-[#0e7490] text-[#ffffff] hover:bg-[#155e75]',
+  },
+  amber: {
+    surface: 'bg-[#fffbeb] hover:bg-[#fef3c7]',
+    border: 'border-[#fde68a]',
+    accentText: 'text-[#92400e]',
+    dot: 'bg-[#b45309]',
+    button: 'bg-[#b45309] text-[#ffffff] hover:bg-[#92400e]',
+  },
+  violet: {
+    surface: 'bg-[#f5f3ff] hover:bg-[#ede9fe]',
+    border: 'border-[#ddd6fe]',
+    accentText: 'text-[#5b21b6]',
+    dot: 'bg-[#6d28d9]',
+    button: 'bg-[#6d28d9] text-[#ffffff] hover:bg-[#5b21b6]',
+  },
+  rose: {
+    surface: 'bg-[#fff1f2] hover:bg-[#ffe4e6]',
+    border: 'border-[#fecdd3]',
+    accentText: 'text-[#9f1239]',
+    dot: 'bg-[#be123c]',
+    button: 'bg-[#be123c] text-[#ffffff] hover:bg-[#9f1239]',
+  },
+  white: {
+    surface: 'bg-[#ffffff] hover:bg-[#fbf7f9]',
+    border: 'border-[#e6d3dc]',
+    accentText: 'text-[#2b1624]',
+    dot: 'bg-[#be123c]',
+    button: 'bg-[#2b1624] text-[#ffffff] hover:bg-[#3f2235]',
+  },
+  gold: {
+    surface: 'bg-[#fefce8] hover:bg-[#fef9c3]',
+    border: 'border-[#fde68a]',
+    accentText: 'text-[#854d0e]',
+    dot: 'bg-[#b45309]',
+    button: 'bg-[#92400e] text-[#ffffff] hover:bg-[#78350f]',
+  },
+  royal: {
+    surface: 'bg-[#fdf2f8] hover:bg-[#fce7f3]',
+    border: 'border-[#fbcfe8]',
+    accentText: 'text-[#9d174d]',
+    dot: 'bg-[#be185d]',
+    button: 'bg-[#9d174d] text-[#ffffff] hover:bg-[#831843]',
+  },
+  synth: {
+    surface: 'bg-[#fdf4ff] hover:bg-[#fae8ff]',
+    border: 'border-[#f5d0fe]',
+    accentText: 'text-[#86198f]',
+    dot: 'bg-[#a21caf]',
+    button: 'bg-[#86198f] text-[#ffffff] hover:bg-[#701a75]',
+  },
+  solar: {
+    surface: 'bg-[#fefce8] hover:bg-[#fef08a]',
+    border: 'border-[#fde047]',
+    accentText: 'text-[#854d0e]',
+    dot: 'bg-[#a16207]',
+    button: 'bg-[#854d0e] text-[#ffffff] hover:bg-[#713f12]',
+  },
+  cosmic: {
+    surface: 'bg-[#eef2ff] hover:bg-[#e0e7ff]',
+    border: 'border-[#c7d2fe]',
+    accentText: 'text-[#3730a3]',
+    dot: 'bg-[#4338ca]',
+    button: 'bg-[#3730a3] text-[#ffffff] hover:bg-[#312e81]',
+  },
+};
+
 const CATEGORY_OPTIONS: Array<{ id: TimetableCategory; label: string }> = [
   { id: 'study', label: 'Focus / Study' },
   { id: 'break', label: 'Break' },
@@ -228,7 +318,9 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
   breakBankEnabled = true,
   isCosmicTheme = false,
   isAmoledTheme = false,
+  isPearlTheme = false,
 }) => {
+  const paletteMap = isPearlTheme ? PEARL_COLOR_STYLES : COLOR_STYLES;
   const [nowClock, setNowClock] = useState(() => new Date());
   const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [isSoundMenuOpen, setIsSoundMenuOpen] = useState(false);
@@ -579,7 +671,9 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
     );
   };
 
-  const cardSurfaceClass = isAmoledTheme
+  const cardSurfaceClass = isPearlTheme
+    ? 'bg-[#ffffff] border-[#f0e2e9]'
+    : isAmoledTheme
     ? 'bg-black border-white/20'
     : isCosmicTheme
     ? 'bg-[#070a18]/80 border-violet-400/25'
@@ -1515,7 +1609,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                       36,
                       ((clampedEnd - clampedStart) / 60) * HOUR_HEIGHT_PX - 4
                     );
-                    const cStyle = COLOR_STYLES[period.color] || COLOR_STYLES.emerald;
+                    const cStyle = paletteMap[period.color] || paletteMap.emerald;
                     const occKey = getTodayOccurrenceKey(selectedDate, period.id);
                     const isDone = completedSet.has(occKey);
                     const doneMins = actualMinutesByPeriodId.get(period.id) || 0;
@@ -1772,6 +1866,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
             isOverRemoveZone={dragPreview?.mode === 'remove'}
             isDragging={!!dragPreview}
             isAmoledTheme={isAmoledTheme}
+            isPearlTheme={isPearlTheme}
             canUndo={canUndo}
             canRedo={canRedo}
             onUndo={onUndo}
@@ -1847,7 +1942,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                   ) : (
                     <div className="space-y-2">
                       {col.list.map((period) => {
-                        const cStyle = COLOR_STYLES[period.color] || COLOR_STYLES.emerald;
+                        const cStyle = paletteMap[period.color] || paletteMap.emerald;
                         const occKey = getTodayOccurrenceKey(selectedDate, period.id);
                         const isDone = completedSet.has(occKey);
                         const plannedMins = getPeriodDurationMinutes(period);
@@ -2102,7 +2197,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                               26,
                               ((clampedEnd - clampedStart) / 60) * WEEKLY_HOUR_HEIGHT_PX - 2
                             );
-                            const cStyle = COLOR_STYLES[period.color] || COLOR_STYLES.emerald;
+                            const cStyle = paletteMap[period.color] || paletteMap.emerald;
                             const lane = dayLanes.get(period.id) || { laneIndex: 0, laneCount: 1 };
                             const isOverlapping = dayOverlaps.has(period.id);
                             const isSelected = selectedPeriodId === period.id;
@@ -2222,6 +2317,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
             isOverRemoveZone={dragPreview?.mode === 'remove'}
             isDragging={!!dragPreview}
             isAmoledTheme={isAmoledTheme}
+            isPearlTheme={isPearlTheme}
             canUndo={canUndo}
             canRedo={canRedo}
             onUndo={onUndo}
@@ -2249,7 +2345,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
           ) : (
             <div className="divide-y divide-zinc-800/80 border border-zinc-800/80 rounded-xl bg-zinc-950/60 overflow-hidden">
               {periodsForSelectedDate.map((period) => {
-                const cStyle = COLOR_STYLES[period.color] || COLOR_STYLES.emerald;
+                const cStyle = paletteMap[period.color] || paletteMap.emerald;
                 const occKey = getTodayOccurrenceKey(selectedDate, period.id);
                 const isDone = completedSet.has(occKey);
                 const plannedMins = getPeriodDurationMinutes(period);
@@ -2382,6 +2478,8 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
             className={`pointer-events-none fixed z-[9998] px-3 py-1.5 rounded-lg border text-xs font-mono text-white shadow-2xl flex items-center gap-2 ${
               dragPreview.mode === 'remove'
                 ? 'border-rose-400 bg-rose-950/95 text-rose-100'
+                : isPearlTheme
+                ? 'border-[#e6d3dc] bg-[#ffffff]'
                 : 'border-cyan-300/80 bg-[#0d1218]/95'
             }`}
           >
@@ -2425,7 +2523,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
             className={`fixed z-[80] w-[calc(100vw-24px)] sm:w-[390px] overflow-y-auto rounded-2xl border p-4 shadow-2xl space-y-4 ${
               isAmoledTheme
                 ? 'bg-black border-white/30'
-                : 'bg-[#111216]/98 backdrop-blur-xl border-zinc-700/85'
+                : 'bg-[var(--surface-panel)]/98 backdrop-blur-xl border-zinc-700/85'
             }`}
           >
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800">
@@ -2522,7 +2620,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
             className={`fixed z-[80] w-[270px] rounded-2xl border p-3.5 shadow-2xl space-y-2.5 ${
               isAmoledTheme
                 ? 'bg-black border-white/30'
-                : 'bg-[#111216]/98 backdrop-blur-xl border-zinc-700/85'
+                : 'bg-[var(--surface-panel)]/98 backdrop-blur-xl border-zinc-700/85'
             }`}
           >
             <div className="flex items-center justify-between pb-1.5 border-b border-zinc-800">
@@ -2604,6 +2702,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
           }}
           onClose={() => setQuickEditState(null)}
           isAmoledTheme={isAmoledTheme}
+          isPearlTheme={isPearlTheme}
         />
       )}
 
@@ -2618,7 +2717,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
             className={`fixed bottom-3 left-3 right-3 sm:left-auto sm:bottom-auto sm:top-20 sm:right-4 z-[85] w-auto sm:w-[400px] max-h-[75vh] sm:max-h-[calc(100vh-96px)] overflow-y-auto rounded-2xl border p-5 shadow-2xl space-y-4 ${
               isAmoledTheme
                 ? 'bg-black border-white/30'
-                : 'bg-[#111216]/98 backdrop-blur-xl border-zinc-700/85'
+                : 'bg-[var(--surface-panel)]/98 backdrop-blur-xl border-zinc-700/85'
             }`}
           >
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">

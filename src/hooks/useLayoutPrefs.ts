@@ -38,7 +38,7 @@ const VALID_FOCUS_FIRST: ReadonlySet<HomepageFocusFirst> = new Set([
 
 export const DEFAULT_LAYOUT_PREFS: LayoutPrefs = {
   deskTimer: true,
-  timetable: true,
+  timetable: false,
   breakBank: true,
   sleep: true,
   habits: true,
@@ -61,7 +61,7 @@ export const LAYOUT_PRESETS: Record<LayoutPresetId, Omit<LayoutPrefs, 'focusFirs
   },
   balanced: {
     deskTimer: true,
-    timetable: true,
+    timetable: false,
     breakBank: true,
     sleep: true,
     habits: true,
@@ -71,7 +71,7 @@ export const LAYOUT_PRESETS: Record<LayoutPresetId, Omit<LayoutPrefs, 'focusFirs
   },
   pure_focus: {
     deskTimer: false,
-    timetable: true,
+    timetable: false,
     breakBank: false,
     sleep: false,
     habits: false,
@@ -99,7 +99,8 @@ export function sanitizeLayoutPrefs(raw: unknown): LayoutPrefs {
   const obj = raw as Record<string, unknown>;
   const result: LayoutPrefs = { ...DEFAULT_LAYOUT_PREFS };
   for (const key of LAYOUT_KEYS) {
-    result[key] = typeof obj[key] === 'boolean' ? (obj[key] as boolean) : true;
+    result[key] =
+      typeof obj[key] === 'boolean' ? (obj[key] as boolean) : DEFAULT_LAYOUT_PREFS[key];
   }
   const rawFocusFirst = obj.focusFirst as HomepageFocusFirst;
   result.focusFirst =

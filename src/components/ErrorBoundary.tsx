@@ -32,8 +32,8 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#09090b] text-zinc-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-[#141416] border border-red-900/60 rounded-xl p-6 shadow-2xl text-center space-y-4">
+        <div className="min-h-screen bg-[var(--studio-canvas)] text-[var(--studio-ink)] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-[var(--surface-panel)] border border-red-900/60 rounded-xl p-6 shadow-2xl text-center space-y-4">
             <div className="w-12 h-12 bg-red-950/60 border border-red-800/80 rounded-full flex items-center justify-center mx-auto text-red-400">
               <AlertTriangle className="w-6 h-6" />
             </div>

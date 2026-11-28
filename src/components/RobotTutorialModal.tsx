@@ -272,7 +272,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
       aria-label="Interactive Section Walkthrough"
     >
       <div
-        className={`rounded-2xl bg-[#111114]/95 backdrop-blur-xl border ${step.borderClass} shadow-[0_20px_60px_rgba(0,0,0,0.9)] overflow-hidden`}
+        className={`rounded-2xl bg-[var(--surface-panel)]/95 backdrop-blur-xl border ${step.borderClass} shadow-[0_20px_60px_rgba(0,0,0,0.9)] overflow-hidden`}
       >
         {/* Top Progress Bar */}
         <div className="w-full h-1 bg-zinc-900">

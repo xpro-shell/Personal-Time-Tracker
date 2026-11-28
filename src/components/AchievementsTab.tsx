@@ -542,7 +542,7 @@ export const AchievementsTab: React.FC<AchievementsTabProps> = ({
         </div>
 
         {achievements.length === 0 ? (
-          <div className="p-10 rounded-2xl bg-[#121215] border border-dashed border-zinc-800 text-center space-y-2">
+          <div className="p-10 rounded-2xl bg-[var(--surface-card)] border border-dashed border-zinc-800 text-center space-y-2">
             <Flame className="w-8 h-8 text-emerald-400/70 mx-auto" />
             <p className="font-display text-lg font-medium text-zinc-200">
               No achievements written yet.
@@ -565,7 +565,7 @@ export const AchievementsTab: React.FC<AchievementsTabProps> = ({
                   className={`studio-card p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
                     item.showInTicker
                       ? 'bg-gradient-to-br from-[#0f1c17] via-[#121216] to-[#111216] border-emerald-500/35 shadow-md shadow-black/40'
-                      : 'bg-[#111114] border-zinc-800/80 opacity-80'
+                      : 'bg-[var(--surface-card)] border-zinc-800/80 opacity-80'
                   }`}
                 >
                   {isEditing ? (

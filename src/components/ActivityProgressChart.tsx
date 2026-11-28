@@ -32,6 +32,7 @@ interface ActivityProgressChartProps {
   onChangeTimeframe?: (tf: ProgressTimeframe) => void;
   compact?: boolean;
   isCosmicTheme?: boolean;
+  isPearlTheme?: boolean;
 }
 
 export const PROGRESS_TEMPLATES: Array<{
@@ -134,6 +135,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
   onChangeTimeframe,
   compact = false,
   isCosmicTheme = false,
+  isPearlTheme = false,
 }) => {
   const { activity, buckets, maxBucketMinutes, yesterdayComparison, activityCards, activityMatrix } =
     series;
@@ -201,7 +203,9 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
       {activeBucket && (
         <div
           className={`flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 rounded-xl border text-xs backdrop-blur-md transition-colors ${
-            isCosmicTheme
+            isPearlTheme
+              ? 'bg-[var(--surface-well)] border-[#f0e2e9]'
+              : isCosmicTheme
               ? 'bg-[#060916]/60 border-violet-400/25 shadow-[0_0_28px_-12px_rgba(139,92,246,0.28)]'
               : 'bg-[#0b0e16]/85 border-zinc-700/75 shadow-inner shadow-black/30'
           }`}
@@ -268,7 +272,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
       {/* TEMPLATE 1: MINIMAL BARS (Default — Simple, Readable, Accurate + Mixed Premium Polish) */}
       {template === 'clean-bars' && (
         <div
-          className={`relative rounded-xl bg-[#0c0e13] border border-zinc-800/90 p-4 ${
+          className={`relative rounded-xl bg-[var(--surface-well)] border border-zinc-800/90 p-4 ${
             compact ? 'pt-6' : 'pt-7'
           }`}
         >
@@ -287,7 +291,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                 }px`,
               }}
             >
-              <span className="text-[10px] font-mono text-zinc-400 bg-[#0c0e13] px-1.5 -mt-2.5 rounded">
+              <span className="text-[10px] font-mono text-zinc-400 bg-[var(--surface-well)] px-1.5 -mt-2.5 rounded">
                 Goal {formatMinutesHm(targetRefMins)}
               </span>
             </div>
@@ -435,7 +439,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                     key={card.activity.id}
                     type="button"
                     onClick={() => onSelectActivity?.(card.activity.id)}
-                    className="group text-left p-4 sm:p-5 rounded-2xl bg-[#0c0e13] border border-zinc-800/85 hover:border-zinc-600/90 transition-all duration-200 space-y-3 cursor-pointer shadow-[0_8px_24px_-16px_rgba(0,0,0,0.85)]"
+                    className="group text-left p-4 sm:p-5 rounded-2xl bg-[var(--surface-well)] border border-zinc-800/85 hover:border-zinc-600/90 transition-all duration-200 space-y-3 cursor-pointer shadow-[0_8px_24px_-16px_rgba(0,0,0,0.85)]"
                   >
                     {/* Row 1: Dot + Name | Bold % + Growth/Degrowth vs Yesterday */}
                     <div className="flex items-center justify-between gap-3">
@@ -482,7 +486,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                       >
                         {showGlowKnob && card.pct > 6 && (
                           <span
-                            className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white"
+                            className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#ffffff]"
                             style={{ boxShadow: `0 0 10px #ffffff, 0 0 14px ${card.activity.colorHex}` }}
                           />
                         )}
@@ -510,7 +514,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
             /* Single-Activity Growth Cards: Today vs Yesterday Hero + Period Breakdown Cards */
             <div className="space-y-3.5">
               {/* Featured Yesterday Comparison Card */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-[#0c0e13] border border-zinc-800/90 space-y-3">
+              <div className="p-4 sm:p-5 rounded-2xl bg-[var(--surface-well)] border border-zinc-800/90 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <span
@@ -585,8 +589,8 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                         onClick={() => onSelectBucket(bucket)}
                         className={`text-left p-4 rounded-2xl border transition-all duration-200 space-y-2.5 cursor-pointer ${
                           isSelected
-                            ? 'bg-[#12151d] border-zinc-600'
-                            : 'bg-[#0c0e13] border-zinc-800/85 hover:border-zinc-700'
+                            ? 'bg-[var(--surface-panel)] border-zinc-600'
+                            : 'bg-[var(--surface-well)] border-zinc-800/85 hover:border-zinc-700'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -644,7 +648,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
 
       {/* TEMPLATE 3: NEXT-GEN WAVE (Smooth Area Curve) */}
       {template === 'smooth-wave' && (
-        <div className="rounded-xl bg-[#0c0e13] border border-zinc-800/90 p-4 space-y-2">
+        <div className="rounded-xl bg-[var(--surface-well)] border border-zinc-800/90 p-4 space-y-2">
           <div className="w-full overflow-x-auto">
             <svg
               viewBox={`0 0 ${waveData.W} ${waveData.H}`}
@@ -668,7 +672,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                     x2={waveData.W - 16}
                     y1={y}
                     y2={y}
-                    stroke="#27272a"
+                    stroke="var(--chart-grid)"
                     strokeWidth="1"
                   />
                 );
@@ -716,8 +720,8 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                       cx={x}
                       cy={y}
                       r={isSelected ? 6 : bucket.minutes > 0 ? 4 : 2.5}
-                      fill={bucket.minutes > 0 ? activity.colorHex : '#3f3f46'}
-                      stroke={isSelected ? '#ffffff' : '#09090b'}
+                      fill={bucket.minutes > 0 ? activity.colorHex : 'var(--chart-empty)'}
+                      stroke={isSelected ? 'var(--studio-ink)' : 'var(--chart-dot-stroke)'}
                       strokeWidth={isSelected ? 2.5 : 1.5}
                     />
                   </g>
@@ -757,7 +761,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
 
       {/* TEMPLATE 4: ACTIVITY RINGS GRID (With Growth Delta) */}
       {template === 'rings-grid' && (
-        <div className="rounded-xl bg-[#0c0e13] border border-zinc-800/90 p-4">
+        <div className="rounded-xl bg-[var(--surface-well)] border border-zinc-800/90 p-4">
           <div
             className={`grid gap-2.5 ${
               buckets.length >= 16
@@ -793,7 +797,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                         cx="24"
                         cy="24"
                         r={radius}
-                        stroke="#27272a"
+                        stroke="var(--chart-grid)"
                         strokeWidth="4.5"
                         fill="transparent"
                       />
@@ -801,7 +805,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                         cx="24"
                         cy="24"
                         r={radius}
-                        stroke={bucket.minutes > 0 ? activity.colorHex : '#3f3f46'}
+                        stroke={bucket.minutes > 0 ? activity.colorHex : 'var(--chart-empty)'}
                         strokeWidth="4.5"
                         strokeLinecap="round"
                         strokeDasharray={circ}
@@ -830,7 +834,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
 
       {/* TEMPLATE 5: PULSE BLOCKS & HORIZONTAL PROGRESS (Mixed Growth Card Styling) */}
       {template === 'pulse-blocks' && (
-        <div className="rounded-xl bg-[#0c0e13] border border-zinc-800/90 p-4 space-y-2.5 max-h-[290px] overflow-y-auto pr-2">
+        <div className="rounded-xl bg-[var(--surface-well)] border border-zinc-800/90 p-4 space-y-2.5 max-h-[290px] overflow-y-auto pr-2">
           {buckets.map((bucket) => {
             const pct = Math.min(
               100,
@@ -902,8 +906,8 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                     }
                     className={`group text-left p-3.5 rounded-2xl border transition-all duration-150 cursor-pointer flex flex-col justify-between gap-2.5 ${
                       isSelectedAct
-                        ? 'bg-[#12161f] border-zinc-500 shadow-[0_6px_20px_-10px_rgba(0,0,0,0.9)]'
-                        : 'bg-[#0c0e13] border-zinc-800/85 hover:border-zinc-700'
+                        ? 'bg-[var(--surface-panel)] border-zinc-500 shadow-[0_6px_20px_-10px_rgba(0,0,0,0.9)]'
+                        : 'bg-[var(--surface-well)] border-zinc-800/85 hover:border-zinc-700'
                     }`}
                     title={`Click to focus ${card.activity.label}`}
                   >
@@ -952,7 +956,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
           )}
 
           {/* 2. Middle Activity Consistency Matrix */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#0c0e13] border border-zinc-800/90 space-y-3.5">
+          <div className="p-4 sm:p-5 rounded-2xl bg-[var(--surface-well)] border border-zinc-800/90 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <CalendarDays className="w-4 h-4 text-zinc-300" />
@@ -1066,7 +1070,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                           const colMeta = activityMatrix.columns[cIdx];
                           const bgStyle =
                             cell.intensity === 0
-                              ? '#16181f'
+                              ? 'var(--chart-cell-empty)'
                               : cell.intensity === 1
                               ? `${row.activity.colorHex}33`
                               : cell.intensity === 2
@@ -1104,7 +1108,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
           {/* 3. Bottom Split: Detailed Progress Bars + Live Insights */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             {/* Left: Detailed Progress */}
-            <div className="lg:col-span-8 p-4 sm:p-5 rounded-2xl bg-[#0c0e13] border border-zinc-800/90 space-y-3.5">
+            <div className="lg:col-span-8 p-4 sm:p-5 rounded-2xl bg-[var(--surface-well)] border border-zinc-800/90 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <BarChart3 className="w-4 h-4 text-zinc-300" />
@@ -1174,7 +1178,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
               const absCmp = cmp.pctChange === null ? null : Math.abs(cmp.pctChange);
 
               return (
-                <div className="lg:col-span-4 p-4 sm:p-5 rounded-2xl bg-[#0c0e13] border border-zinc-800/90 flex flex-col justify-between gap-4">
+                <div className="lg:col-span-4 p-4 sm:p-5 rounded-2xl bg-[var(--surface-well)] border border-zinc-800/90 flex flex-col justify-between gap-4">
                   <div className="space-y-4">
                     <div className="flex items-center gap-2">
                       <Lightbulb className="w-4 h-4 text-zinc-300" />

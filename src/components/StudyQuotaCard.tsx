@@ -34,6 +34,7 @@ interface StudyQuotaCardProps {
   canToggleDayOff?: boolean;
   onToggleDayOff?: () => void;
   isCosmicTheme?: boolean;
+  isPearlTheme?: boolean;
   onStartStudy: (topic: string) => void;
   onPauseSession?: () => void;
   onResumeSession?: () => void;
@@ -91,6 +92,7 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
   canToggleDayOff = false,
   onToggleDayOff,
   isCosmicTheme = false,
+  isPearlTheme = false,
   onStartStudy,
   onPauseSession,
   onResumeSession,
@@ -425,7 +427,7 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
                   {isCatchUpCleared ? 'Carried Debt Cleared' : 'Remaining to Clear'}
                 </span>
                 <div className="flex flex-wrap items-baseline gap-2.5">
-                  <span className="text-2xl sm:text-3xl font-mono font-bold tracking-tight text-white tabular-nums">
+                  <span className={`text-2xl sm:text-3xl font-mono font-bold tracking-tight tabular-nums ${isPearlTheme ? 'pearl-hero-number' : 'text-white'}`}>
                     {isCatchUpCleared ? '0h 00m left' : `${formatHm(leftMinutes)} left`}
                   </span>
                   <span
@@ -532,7 +534,7 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
                   {isGoalReached ? 'Daily Target Completed' : 'Focus Hours Completed'}
                 </span>
                 <div className="flex items-baseline gap-2">
-                  <span className="text-3xl font-mono font-bold tracking-tight text-white tabular-nums">
+                  <span className={`text-3xl font-mono font-bold tracking-tight tabular-nums ${isPearlTheme ? 'pearl-hero-number' : 'text-white'}`}>
                     {formatHm(currentStudyMinutes)}
                   </span>
                   <span className="text-xs font-mono text-zinc-400 tabular-nums">

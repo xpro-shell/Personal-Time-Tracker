@@ -7,6 +7,7 @@ interface DateNavigatorProps {
   unreconciledCount?: number;
   isCosmicTheme?: boolean;
   isAmoledTheme?: boolean;
+  isPearlTheme?: boolean;
 }
 
 export function formatLocalYMD(date: Date): string {
@@ -40,6 +41,7 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
   onSelectDate,
   isCosmicTheme = false,
   isAmoledTheme = false,
+  isPearlTheme = false,
 }) => {
   const pickerContainerRef = useRef<HTMLDivElement>(null);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -170,25 +172,33 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
     setIsPickerOpen(false);
   };
 
-  const containerClasses = isCosmicTheme
+  const containerClasses = isPearlTheme
+    ? 'cosmic-surface bg-[#ffffff] border border-[#f0e2e9]'
+    : isCosmicTheme
     ? 'cosmic-surface bg-[#070a18]/72 border border-violet-400/20 shadow-[0_12px_36px_-20px_rgba(79,70,229,0.28)]'
     : isAmoledTheme
     ? 'cosmic-surface bg-black border border-white/15'
     : 'cosmic-surface bg-[#121216]/85 border border-zinc-800/75';
 
-  const segmentedShellClasses = isCosmicTheme
+  const segmentedShellClasses = isPearlTheme
+    ? 'bg-[#f5ebf0] border border-[#e6d3dc]'
+    : isCosmicTheme
     ? 'bg-[#040611]/70 border border-violet-400/15'
     : isAmoledTheme
     ? 'bg-black border border-white/15'
     : 'bg-zinc-950/65 border border-zinc-800/80';
 
-  const activeSegmentClasses = isCosmicTheme
+  const activeSegmentClasses = isPearlTheme
+    ? 'bg-[#ffffff] text-[#be123c] font-semibold border border-[#e6d3dc] shadow-xs'
+    : isCosmicTheme
     ? 'bg-violet-500/20 text-violet-100 border border-violet-400/30 shadow-xs'
     : isAmoledTheme
     ? 'bg-white text-black font-semibold border border-white'
     : 'bg-zinc-800/90 text-zinc-100 border border-zinc-700/70 shadow-xs';
 
-  const inactiveSegmentClasses = isCosmicTheme
+  const inactiveSegmentClasses = isPearlTheme
+    ? 'text-[#5b3f50] hover:text-[#2b1624] hover:bg-[#ffffff]/70 border border-transparent'
+    : isCosmicTheme
     ? 'text-zinc-400 hover:text-violet-100 hover:bg-violet-400/10 border border-transparent'
     : isAmoledTheme
     ? 'text-zinc-300 hover:text-white hover:bg-white/10 border border-transparent'
@@ -327,7 +337,9 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
               role="dialog"
               aria-label="Pick a calendar date"
               className={`absolute left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-0 top-full mt-2 w-[276px] sm:w-[292px] max-w-[calc(100vw-2rem)] rounded-2xl p-3.5 shadow-2xl border z-50 ${
-                isCosmicTheme
+                isPearlTheme
+                  ? 'bg-[#ffffff] border-[#e6d3dc] shadow-xl'
+                  : isCosmicTheme
                   ? 'bg-[#090c1e]/98 border-violet-400/30 shadow-[0_20px_50px_-12px_rgba(79,70,229,0.5)] backdrop-blur-xl'
                   : isAmoledTheme
                   ? 'bg-black border-white/25 shadow-[0_16px_44px_-12px_rgba(255,255,255,0.12)]'
@@ -388,7 +400,9 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
                       onClick={() => handlePickDate(cell.ymd)}
                       className={`h-8 w-full rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                         isSelectedCell
-                          ? isCosmicTheme
+                          ? isPearlTheme
+                            ? 'bg-[#be123c] text-[#ffffff] font-bold'
+                            : isCosmicTheme
                             ? 'bg-violet-400 text-zinc-950 font-bold shadow-[0_0_12px_rgba(167,139,250,0.55)]'
                             : 'bg-emerald-400 text-zinc-950 font-bold shadow-[0_0_12px_rgba(52,211,153,0.5)]'
                           : isTodayCell

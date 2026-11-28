@@ -50,6 +50,7 @@ export interface TimetableState extends TimetableSnapshot {
 
 export type ReminderSoundPreset = 'chime' | 'crystal' | 'cosmic' | 'zen' | 'alert' | 'custom';
 export type TapSoundPreset = 'desk' | 'mechanical' | 'wood' | 'bubble' | 'mute' | 'custom';
+export type IntroSoundPreset = 'chime' | 'cosmic' | 'rise' | 'mute' | 'custom';
 
 export interface CustomSoundClip {
   name: string;
@@ -67,8 +68,10 @@ export interface SmartReminderSettings {
   browserNotificationsEnabled: boolean;
   reminderSound: ReminderSoundPreset;
   tapSound: TapSoundPreset;
+  introSound: IntroSoundPreset;
   customReminderSound: CustomSoundClip | null;
   customTapSound: CustomSoundClip | null;
+  customIntroSound: CustomSoundClip | null;
 }
 
 export interface TimetableTemplateDefinition {
@@ -286,8 +289,10 @@ export const DEFAULT_SMART_REMINDER_SETTINGS: SmartReminderSettings = {
   browserNotificationsEnabled: false,
   reminderSound: 'chime',
   tapSound: 'desk',
+  introSound: 'chime',
   customReminderSound: null,
   customTapSound: null,
+  customIntroSound: null,
 };
 
 const VALID_TIMETABLE_CATEGORIES: ReadonlySet<TimetableCategory> = new Set([
@@ -327,6 +332,14 @@ const VALID_TAP_SOUNDS: ReadonlySet<TapSoundPreset> = new Set([
   'mechanical',
   'wood',
   'bubble',
+  'mute',
+  'custom',
+]);
+
+const VALID_INTRO_SOUNDS: ReadonlySet<IntroSoundPreset> = new Set([
+  'chime',
+  'cosmic',
+  'rise',
   'mute',
   'custom',
 ]);
@@ -633,13 +646,16 @@ function coerceReminderBoolean(value: unknown, fallback: boolean): boolean {
   return Boolean(value);
 }
 
-function sanitizeCustomSoundClip(raw: unknown): CustomSoundClip | null {
+function sanitizeCustomSoundClip(
+  raw: unknown,
+  maxDurationSec = 4.5
+): CustomSoundClip | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.dataUrl !== 'string' || !obj.dataUrl.startsWith('data:audio/')) {
     return null;
   }
-  if (obj.dataUrl.length > 900_000) {
+  if (obj.dataUrl.length > 1_200_000) {
     return null;
   }
   const name =
@@ -648,7 +664,7 @@ function sanitizeCustomSoundClip(raw: unknown): CustomSoundClip | null {
       : 'Custom Sound';
   const durationSec =
     typeof obj.durationSec === 'number' && Number.isFinite(obj.durationSec)
-      ? Math.max(0.1, Math.min(4.5, Math.round(obj.durationSec * 10) / 10))
+      ? Math.max(0.1, Math.min(maxDurationSec, Math.round(obj.durationSec * 10) / 10))
       : 3.0;
   return { name, durationSec, dataUrl: obj.dataUrl };
 }
@@ -662,8 +678,9 @@ export function readSmartReminderSettings(): SmartReminderSettings {
       return DEFAULT_SMART_REMINDER_SETTINGS;
     }
     const obj = parsed as Record<string, unknown>;
-    const customReminderSound = sanitizeCustomSoundClip(obj.customReminderSound);
-    const customTapSound = sanitizeCustomSoundClip(obj.customTapSound);
+    const customReminderSound = sanitizeCustomSoundClip(obj.customReminderSound, 4.5);
+    const customTapSound = sanitizeCustomSoundClip(obj.customTapSound, 4.5);
+    const customIntroSound = sanitizeCustomSoundClip(obj.customIntroSound, 5.5);
 
     const rawRemSound = obj.reminderSound as ReminderSoundPreset;
     const reminderSound: ReminderSoundPreset =
@@ -680,6 +697,14 @@ export function readSmartReminderSettings(): SmartReminderSettings {
           ? 'desk'
           : rawTapSound
         : DEFAULT_SMART_REMINDER_SETTINGS.tapSound;
+
+    const rawIntroSound = obj.introSound as IntroSoundPreset;
+    const introSound: IntroSoundPreset =
+      typeof rawIntroSound === 'string' && VALID_INTRO_SOUNDS.has(rawIntroSound)
+        ? rawIntroSound === 'custom' && !customIntroSound
+          ? 'chime'
+          : rawIntroSound
+        : DEFAULT_SMART_REMINDER_SETTINGS.introSound;
 
     return {
       enabled: coerceReminderBoolean(obj.enabled, DEFAULT_SMART_REMINDER_SETTINGS.enabled),
@@ -709,8 +734,10 @@ export function readSmartReminderSettings(): SmartReminderSettings {
       ),
       reminderSound,
       tapSound,
+      introSound,
       customReminderSound,
       customTapSound,
+      customIntroSound,
     };
   } catch {
     return DEFAULT_SMART_REMINDER_SETTINGS;

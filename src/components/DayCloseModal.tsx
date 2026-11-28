@@ -109,7 +109,7 @@ export const DayCloseModal: React.FC<DayCloseModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
-      <div className="w-full max-w-lg bg-[#121215] border border-zinc-800 rounded-2xl p-6 shadow-2xl relative my-4">
+      <div className="w-full max-w-lg bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-6 shadow-2xl relative my-4">
         <button
           type="button"
           onClick={onClose}

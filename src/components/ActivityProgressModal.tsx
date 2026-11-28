@@ -27,6 +27,7 @@ interface ActivityProgressModalProps {
   activeDesk?: ActiveDeskTelemetry;
   visibility?: ActivityVisibility;
   isCosmicTheme?: boolean;
+  isPearlTheme?: boolean;
 }
 
 const MODAL_TIMEFRAMES: Array<{ id: ProgressTimeframe; label: string }> = [
@@ -49,6 +50,7 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
   activeDesk,
   visibility,
   isCosmicTheme = false,
+  isPearlTheme = false,
 }) => {
   const [timeframe, setTimeframe] = useState<ProgressTimeframe>('week');
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl rounded-2xl bg-[#101116] border border-zinc-700/80 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="w-full max-w-3xl rounded-2xl bg-[var(--surface-elevated)] border border-zinc-700/80 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -174,13 +176,13 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
 
           {/* Summary Row */}
           <div className="grid grid-cols-3 gap-3 text-xs">
-            <div className="p-3 rounded-xl bg-[#0c0e13] border border-zinc-800/85">
+            <div className="p-3 rounded-xl bg-[var(--surface-well)] border border-zinc-800/85">
               <span className="label-scandi text-zinc-400 block">Period Total</span>
               <span className="font-mono text-base sm:text-lg font-bold text-white tabular-nums mt-0.5 block">
                 {formatMinutesHm(series.totalMinutes)}
               </span>
             </div>
-            <div className="p-3 rounded-xl bg-[#0c0e13] border border-zinc-800/85">
+            <div className="p-3 rounded-xl bg-[var(--surface-well)] border border-zinc-800/85">
               <span className="label-scandi text-zinc-400 block">vs Yesterday</span>
               <span
                 className={`font-mono text-base sm:text-lg font-bold tabular-nums mt-0.5 block ${
@@ -200,7 +202,7 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
                   : '0% (Same)'}
               </span>
             </div>
-            <div className="p-3 rounded-xl bg-[#0c0e13] border border-zinc-800/85">
+            <div className="p-3 rounded-xl bg-[var(--surface-well)] border border-zinc-800/85">
               <span className="label-scandi text-zinc-400 block">Peak</span>
               <span
                 className="font-mono text-base sm:text-lg font-bold tabular-nums mt-0.5 block truncate"
@@ -219,6 +221,7 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
             timeframe={timeframe}
             template={template}
             isCosmicTheme={isCosmicTheme}
+            isPearlTheme={isPearlTheme}
             selectedBucketKey={selectedBucketKey}
             onSelectBucket={(b) => setSelectedBucketKey(b.key)}
             onChangeTimeframe={(tf) => {

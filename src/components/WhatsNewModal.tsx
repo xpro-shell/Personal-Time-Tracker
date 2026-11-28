@@ -30,8 +30,8 @@ import {
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
-export const CURRENT_APP_VERSION = '2.8.0';
-export const RELEASE_CODENAME = 'Timetable Studio & Smart Reminders';
+export const CURRENT_APP_VERSION = '2.9.0';
+export const RELEASE_CODENAME = 'Pearl Light Theme';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -41,39 +41,32 @@ interface WhatsNewModalProps {
 
 const RELEASE_HIGHLIGHTS = [
   {
+    icon: Sun,
+    accent: 'text-rose-400',
+    title: 'Pearl — Clean Light Theme',
+    detail:
+      'Pick the new crisp white & blush Pearl theme anytime in Settings > Look with softly colored rose & plum typography — your data is untouched.',
+  },
+  {
+    icon: Sparkles,
+    accent: 'text-violet-300',
+    title: 'Custom Startup Intro Sound (Up to 5s)',
+    detail:
+      'Choose Chime, Cosmic, Rise, or Silent for the welcome intro screen, or upload your own ≤5s sound clip in Settings > Reminders.',
+  },
+  {
     icon: CalendarClock,
     accent: 'text-cyan-300',
-    title: 'Timetable & Focus Tab',
+    title: 'Cleaner Default Layout (Timetable Opt-In)',
     detail:
-      'New Timetable tab next to Progress & Graphs with Timeline, Day Blocks, Weekly Grid, Focus Queue, Zoom, and 1-tap Start Timers.',
-  },
-  {
-    icon: LayoutGrid,
-    accent: 'text-emerald-400',
-    title: 'Drag, Drop Back & Undo/Redo',
-    detail:
-      'Drag Activity Bank chips onto slots, drag periods back to the bank to remove, and undo/redo from the Activity Bank corners.',
-  },
-  {
-    icon: Bell,
-    accent: 'text-amber-300',
-    title: 'Custom Tap & Reminder Sounds',
-    detail:
-      'Pick Reminder & Tap sound presets or import your own ≤4s audio clips in Settings > Reminders, plus non-blocking Templates.',
-  },
-  {
-    icon: Settings,
-    accent: 'text-violet-300',
-    title: 'Focus First in Settings',
-    detail:
-      'Choose which section opens first (#01) on your homepage inside Settings > Layout.',
+      'Timetable now starts off by default for a streamlined homepage — flip it on anytime in Settings > Layout.',
   },
   {
     icon: ShieldCheck,
     accent: 'text-emerald-400',
-    title: 'All Data Stays Safe',
+    title: 'All Saved Data Stays Untouched',
     detail:
-      'Existing logs, Vault hours, carried debt, habits, and XP stay untouched and included in local backups.',
+      'Existing logs, Vault hours, carried debt, habits, and XP stay 100% intact across theme switches and backups.',
   },
 ];
 
@@ -105,6 +98,25 @@ const COMING_SOON_ITEMS = [
 ];
 
 const EARLIER_RELEASES = [
+  {
+    version: 'v2.8.0 · Timetable Studio & Smart Reminders',
+    items: [
+      {
+        icon: CalendarClock,
+        accent: 'text-cyan-300',
+        title: 'Timetable & Focus Tab',
+        detail:
+          'Added Timetable tab next to Progress & Graphs with Timeline, Day Blocks, Weekly Grid, Focus Queue, Zoom, Drag & Drop Back, Undo/Redo, and 1-tap Start Timers.',
+      },
+      {
+        icon: Bell,
+        accent: 'text-amber-300',
+        title: 'Custom Tap & Reminder Sounds + Focus First',
+        detail:
+          'Reminder & tap presets or ≤4s custom audio clips in Settings > Reminders, plus Focus First home tab ordering in Settings > Layout.',
+      },
+    ],
+  },
   {
     version: 'v2.7.0 · Settings & Your Layout',
     items: [
@@ -351,7 +363,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
       aria-modal="true"
       aria-labelledby="whats-new-title"
     >
-      <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-[#111216] border border-zinc-800 rounded-2xl p-6 shadow-2xl relative space-y-5">
+      <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-6 shadow-2xl relative space-y-5">
         <button
           type="button"
           onClick={() => {
@@ -384,7 +396,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
         </div>
 
         {/* Current Release Feature List */}
-        <div className="divide-y divide-zinc-800/80 border border-zinc-800/90 rounded-xl bg-[#0b0c10] overflow-hidden">
+        <div className="divide-y divide-zinc-800/80 border border-zinc-800/90 rounded-xl bg-[var(--surface-sub)] overflow-hidden">
           {RELEASE_HIGHLIGHTS.map((item) => {
             const Icon = item.icon;
             return (
@@ -406,7 +418,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
         </div>
 
         {/* Next Big Update · Coming Soon Showcase */}
-        <div className="p-4 rounded-xl border border-violet-400/35 bg-gradient-to-br from-violet-950/35 via-[#0d0f1a] to-cyan-950/25 space-y-3">
+        <div className="p-4 rounded-xl border border-violet-400/35 bg-gradient-to-br from-violet-950/35 via-[var(--surface-well)] to-cyan-950/25 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-mono font-bold text-violet-200 uppercase tracking-wider">
               <Rocket className="w-3.5 h-3.5 text-cyan-300" />
@@ -440,7 +452,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
         </div>
 
         {/* Collapsible Earlier Release Notes */}
-        <div className="border border-zinc-800/70 rounded-xl bg-[#0b0c10]/70 overflow-hidden">
+        <div className="border border-zinc-800/70 rounded-xl bg-[var(--surface-sub)]/90 overflow-hidden">
           <button
             type="button"
             onClick={() => {
@@ -449,7 +461,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
             }}
             className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
           >
-            <span>Earlier Releases (v2.7.0, v2.6.3, v2.6.2, v2.6.1, v2.6.0, v2.5.x &amp; v2.4.0)</span>
+            <span>Earlier Releases (v2.8.0, v2.7.0, v2.6.x, v2.5.x &amp; v2.4.0)</span>
             <ChevronDown
               className={`w-3.5 h-3.5 transition-transform duration-200 ${
                 showPrevious ? 'rotate-180' : ''

@@ -60,7 +60,7 @@ export const PastDayAuditBanner: React.FC<PastDayAuditBannerProps> = ({
   };
 
   return (
-    <div className="p-4 sm:p-5 rounded-xl bg-[#121215] border border-zinc-700/80 shadow-lg space-y-3 animate-in fade-in duration-200">
+    <div className="p-4 sm:p-5 rounded-xl bg-[var(--surface-card)] border border-zinc-700/80 shadow-lg space-y-3 animate-in fade-in duration-200">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center gap-2">

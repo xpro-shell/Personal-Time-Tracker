@@ -356,8 +356,10 @@ export default function App() {
     syncAudioSoundPreferences({
       reminderSound: next.reminderSound,
       tapSound: next.tapSound,
+      introSound: next.introSound,
       customReminderSound: next.customReminderSound,
       customTapSound: next.customTapSound,
+      customIntroSound: next.customIntroSound,
     });
   };
 
@@ -365,8 +367,10 @@ export default function App() {
     syncAudioSoundPreferences({
       reminderSound: smartReminderSettings.reminderSound,
       tapSound: smartReminderSettings.tapSound,
+      introSound: smartReminderSettings.introSound,
       customReminderSound: smartReminderSettings.customReminderSound,
       customTapSound: smartReminderSettings.customTapSound,
+      customIntroSound: smartReminderSettings.customIntroSound,
     });
   }, [smartReminderSettings]);
 
@@ -528,7 +532,8 @@ export default function App() {
         saved === 'royal' ||
         saved === 'synth' ||
         saved === 'cosmic' ||
-        saved === 'amoled'
+        saved === 'amoled' ||
+        saved === 'pearl'
       ) {
         return saved;
       }
@@ -587,10 +592,27 @@ export default function App() {
     studioTextStyle === 'auto' ? THEME_DEFAULT_TEXT_STYLE[studioTheme] : studioTextStyle;
 
   useEffect(() => {
-    const bgColor = studioTheme === 'amoled' ? '#000000' : '#09090b';
+    const isPearl = studioTheme === 'pearl';
+    const bgColor = isPearl
+      ? '#fbf7f9'
+      : studioTheme === 'amoled'
+      ? '#000000'
+      : studioTheme === 'cosmic'
+      ? '#03040a'
+      : '#09090b';
+    const rootEl = document.documentElement;
+    rootEl.setAttribute('data-studio-theme', studioTheme);
+    rootEl.setAttribute('data-studio-font', effectiveStudioFont);
+    rootEl.classList.toggle('dark', !isPearl);
+    rootEl.style.colorScheme = isPearl ? 'light' : 'dark';
+    rootEl.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
-    document.documentElement.style.backgroundColor = bgColor;
-  }, [studioTheme]);
+    document.body.style.color = isPearl ? '#2b1624' : studioTheme === 'amoled' ? '#ffffff' : '#f4f4f5';
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', bgColor);
+    }
+  }, [studioTheme, effectiveStudioFont]);
 
   // Global tap feedback so every interactive tap across the app plays the chosen Tap Sound once
   useEffect(() => {
@@ -2579,10 +2601,10 @@ export default function App() {
       data-studio-font={effectiveStudioFont}
       className="min-h-screen studio-root-canvas text-zinc-100 flex flex-col font-sans selection:bg-emerald-500/25 selection:text-emerald-100 relative overflow-x-clip"
     >
-      {/* Fixed Ambient Studio Lighting Backdrop / Global Deep-Space Observatory / Pure AMOLED Void */}
+      {/* Fixed Ambient Studio Lighting Backdrop / Global Deep-Space Observatory / Pure AMOLED & Pearl */}
       {studioTheme === 'cosmic' ? (
         <CosmicObservatoryBackdrop />
-      ) : studioTheme === 'amoled' ? null : (
+      ) : studioTheme === 'amoled' || studioTheme === 'pearl' ? null : (
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">
           <div
             className="animate-studio-float absolute -top-40 left-[-10%] w-[520px] h-[520px] rounded-full blur-[120px] transition-colors duration-700"
@@ -2610,6 +2632,7 @@ export default function App() {
         forceShow={forceShowIntro}
         autoShowOnMount={true}
         onComplete={handleIntroComplete}
+        isPearlTheme={studioTheme === 'pearl'}
       />
 
       {/* Offline Status Banner */}
@@ -2630,6 +2653,7 @@ export default function App() {
         onOpenResetInfo={() => setIsResetInfoOpen(true)}
         onReplayIntro={handleReplayIntroBundle}
         onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
+        isPearlTheme={studioTheme === 'pearl'}
       />
 
       {/* News-Channel Moving Achievement Ticker at the Top */}
@@ -2652,6 +2676,7 @@ export default function App() {
             unreconciledCount={unreconciledDays.length}
             isCosmicTheme={studioTheme === 'cosmic'}
             isAmoledTheme={studioTheme === 'amoled'}
+            isPearlTheme={studioTheme === 'pearl'}
           />
         )}
 
@@ -2672,7 +2697,7 @@ export default function App() {
         {currentTab === 'desk' && (
           <div className="space-y-10 sm:space-y-12">
             {/* Quick Step Navigation Strip + Studio Design Picker */}
-            <div className="cosmic-surface sticky top-[56px] lg:top-[58px] z-30 py-2.5 px-4 bg-[#101014]/90 backdrop-blur-md border border-zinc-800/80 rounded-xl flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 text-xs shadow-xl shadow-black/50 transition-colors duration-500">
+            <div className="cosmic-surface sticky top-[56px] lg:top-[58px] z-30 py-2.5 px-4 bg-[var(--surface-nav)] backdrop-blur-md border border-zinc-800/80 rounded-xl flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 text-xs shadow-xl shadow-black/50 transition-colors duration-500">
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 overflow-x-auto scrollbar-none pr-1">
                 <span className="label-scandi text-emerald-400 shrink-0">
                   Desk Flow
@@ -2747,6 +2772,7 @@ export default function App() {
                       lastLoggedEntry={lastLoggedEntry}
                       onUndoEntry={handleDeleteEntry}
                       isCosmicTheme={studioTheme === 'cosmic'}
+                      isPearlTheme={studioTheme === 'pearl'}
                       pilotName={profile.displayName || 'Focus Pilot'}
                       level={profile.level || 1}
                       totalXp={profile.totalXp || 0}
@@ -2839,6 +2865,7 @@ export default function App() {
                       breakBankEnabled={layoutPrefs.breakBank}
                       isCosmicTheme={studioTheme === 'cosmic'}
                       isAmoledTheme={studioTheme === 'amoled'}
+                      isPearlTheme={studioTheme === 'pearl'}
                     />
                   </section>
                 );
@@ -2903,6 +2930,7 @@ export default function App() {
                           });
                         }}
                         isCosmicTheme={studioTheme === 'cosmic'}
+                        isPearlTheme={studioTheme === 'pearl'}
                         onStartStudy={(topic) => handleStartSession('study', topic)}
                         onPauseSession={handlePauseSession}
                         onResumeSession={handleResumeSession}
@@ -3068,6 +3096,7 @@ export default function App() {
                       dayOffDates={dayOffDates}
                       isCosmicTheme={studioTheme === 'cosmic'}
                       isAmoledTheme={studioTheme === 'amoled'}
+                      isPearlTheme={studioTheme === 'pearl'}
                       visibility={activityVisibility}
                       rankPulseEnabled={layoutPrefs.rankPulse}
                     />
@@ -3101,6 +3130,7 @@ export default function App() {
             dayOffDates={dayOffDates}
             isCosmicTheme={studioTheme === 'cosmic'}
             isAmoledTheme={studioTheme === 'amoled'}
+            isPearlTheme={studioTheme === 'pearl'}
             visibility={activityVisibility}
             rankPulseEnabled={layoutPrefs.rankPulse}
           />
@@ -3160,6 +3190,7 @@ export default function App() {
             breakBankEnabled={layoutPrefs.breakBank}
             isCosmicTheme={studioTheme === 'cosmic'}
             isAmoledTheme={studioTheme === 'amoled'}
+            isPearlTheme={studioTheme === 'pearl'}
           />
         )}
 
@@ -3318,6 +3349,7 @@ export default function App() {
         activeDesk={activeDeskTelemetry}
         visibility={activityVisibility}
         isCosmicTheme={studioTheme === 'cosmic'}
+        isPearlTheme={studioTheme === 'pearl'}
       />
     </div>
   );

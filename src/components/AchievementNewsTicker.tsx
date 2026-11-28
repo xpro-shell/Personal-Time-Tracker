@@ -144,8 +144,8 @@ export const AchievementNewsTicker: React.FC<AchievementNewsTickerProps> = ({
           : 'opacity-0 max-h-0 -translate-y-1 border-b-0 pointer-events-none'
       } ${
         flashPulse
-          ? 'bg-gradient-to-r from-emerald-950/80 via-[#10231b] to-amber-950/50 border-emerald-400/75 shadow-[0_6px_24px_-6px_rgba(52,211,153,0.5)]'
-          : 'bg-gradient-to-r from-[#0c1412] via-[#0e0f14] to-[#131018] border-zinc-800/80 hover:border-emerald-500/40'
+          ? 'bg-gradient-to-r from-emerald-950/80 via-[var(--surface-well)] to-amber-950/50 border-emerald-400/75 shadow-[0_6px_24px_-6px_rgba(52,211,153,0.5)]'
+          : 'bg-gradient-to-r from-[var(--surface-well)] via-[var(--surface-card)] to-[var(--surface-well)] border-zinc-800/80 hover:border-emerald-500/40'
       }`}
     >
       <div

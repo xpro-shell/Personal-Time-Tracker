@@ -47,7 +47,7 @@ export const PWAInstallButton: React.FC = () => {
       {/* Windows Chrome & Edge Installation Guidance Modal */}
       {showGuideModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-[#121215] border border-zinc-800 rounded-xl p-5 shadow-2xl relative">
+          <div className="w-full max-w-md bg-[var(--surface-panel)] border border-zinc-800 rounded-xl p-5 shadow-2xl relative">
             <button
               onClick={() => setShowGuideModal(false)}
               className="absolute top-3.5 right-3.5 text-zinc-400 hover:text-white cursor-pointer"

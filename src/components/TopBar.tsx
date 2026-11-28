@@ -15,6 +15,7 @@ interface TopBarProps {
   onOpenResetInfo?: () => void;
   onReplayIntro?: () => void;
   onOpenWhatsNew?: () => void;
+  isPearlTheme?: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -27,6 +28,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenResetInfo,
   onReplayIntro,
   onOpenWhatsNew,
+  isPearlTheme = false,
 }) => {
   const { profile, updateDisplayName } = useLocalProfile();
   const [isEditingName, setIsEditingName] = useState(false);
@@ -50,11 +52,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="cosmic-topbar sticky top-0 z-40 bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-800/80 transition-colors duration-500">
+    <header className="cosmic-topbar sticky top-0 z-40 bg-[var(--surface-topbar)] backdrop-blur-md border-b border-zinc-800/80 transition-colors duration-500">
       <div className="flex items-center justify-between gap-3 lg:gap-6 px-4 sm:px-6 py-3">
         {/* Zone 1: Editorial Luxury Brand Wordmark + Time Core Logo */}
         <div className="flex items-center gap-2.5 shrink-0">
-          <TimeCoreLogo size={22} className="shrink-0" />
+          <TimeCoreLogo size={22} className="shrink-0" isPearlTheme={isPearlTheme} />
           <button
             type="button"
             onClick={() => {
@@ -92,7 +94,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onOpenResetInfo}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono text-zinc-300 hover:text-white bg-[#121215] border border-zinc-800 hover:border-emerald-500/50 rounded-lg transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono text-zinc-300 hover:text-white bg-[var(--surface-card)] border border-zinc-800 hover:border-emerald-500/50 rounded-lg transition-colors cursor-pointer"
               title="When does tracker reset? Midnight 00:00 & Day Logout info"
             >
               <Clock className="w-3.5 h-3.5 text-emerald-400" />
@@ -105,7 +107,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onOpenWhatsNew}
-              className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono text-cyan-300 hover:text-cyan-200 bg-[#121215] border border-zinc-800 hover:border-cyan-400/50 rounded-lg transition-colors cursor-pointer"
+              className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono text-cyan-300 hover:text-cyan-200 bg-[var(--surface-card)] border border-zinc-800 hover:border-cyan-400/50 rounded-lg transition-colors cursor-pointer"
               title={`See what changed in v${CURRENT_APP_VERSION}`}
             >
               <span>v{CURRENT_APP_VERSION}</span>
@@ -116,7 +118,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onReplayIntro}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono text-zinc-300 hover:text-white bg-[#121215] border border-zinc-800 hover:border-emerald-500/50 rounded-lg transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono text-zinc-300 hover:text-white bg-[var(--surface-card)] border border-zinc-800 hover:border-emerald-500/50 rounded-lg transition-colors cursor-pointer"
               title="Play intro animation & guided tour"
             >
               <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
@@ -128,7 +130,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono text-zinc-300 hover:text-white bg-[#121215] border border-zinc-800 hover:border-emerald-500/50 rounded-lg transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono text-zinc-300 hover:text-white bg-[var(--surface-card)] border border-zinc-800 hover:border-emerald-500/50 rounded-lg transition-colors cursor-pointer"
               title="Settings"
               aria-label="Settings"
             >

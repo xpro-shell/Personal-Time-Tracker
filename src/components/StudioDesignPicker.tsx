@@ -111,6 +111,7 @@ export const THEME_DEFAULT_TEXT_STYLE: Record<StudioThemeId, Exclude<StudioTextS
   synth: 'orbit',
   cosmic: 'observatory',
   amoled: 'observatory',
+  pearl: 'minimal',
 };
 
 interface StudioThemeDefinition {
@@ -260,6 +261,16 @@ export const STUDIO_THEMES: StudioThemeDefinition[] = [
     accentText: 'text-white',
     pairedTextStyle: 'observatory',
   },
+  {
+    id: 'pearl',
+    name: 'Pearl — Clean Light',
+    personality: 'Bright · Minimal · Rose Ink',
+    description: 'Crisp white planner cards over soft blush paper with refined rose and plum ink.',
+    dotClass: 'bg-rose-500 shadow-[0_0_8px_rgba(225,29,72,0.45)]',
+    previewBg: '#fbf7f9',
+    accentText: 'text-rose-300',
+    pairedTextStyle: 'minimal',
+  },
 ];
 
 interface StudioDesignPickerProps {
@@ -315,6 +326,7 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
 
           {/* Featured COSMIC — Beyond Time Observatory Preview + Use Template */}
           <div
+            data-preserve-dark="true"
             className={`relative overflow-hidden rounded-xl border p-3.5 transition-all duration-300 ${
               currentTheme === 'cosmic'
                 ? 'border-violet-400/75 bg-[#050816] shadow-[0_0_28px_-8px_rgba(139,92,246,0.55)]'
@@ -406,6 +418,7 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
 
           {/* Featured AMOLED — Pure Void Battery Saver Template */}
           <div
+            data-preserve-dark="true"
             className={`relative overflow-hidden rounded-xl border p-3.5 transition-all duration-300 ${
               currentTheme === 'amoled'
                 ? 'border-white/80 bg-black shadow-[0_0_24px_-10px_rgba(255,255,255,0.4)]'
@@ -481,11 +494,16 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
                 >
                   {/* Visual Background Texture + Live Typographic "Aa" Preview */}
                   <div
-                    className="w-12 h-12 rounded-lg border border-zinc-700/80 shrink-0 flex flex-col items-center justify-center relative overflow-hidden"
+                    data-preserve-dark={theme.id === 'pearl' ? undefined : 'true'}
+                    className={`w-12 h-12 rounded-lg border shrink-0 flex flex-col items-center justify-center relative overflow-hidden ${
+                      theme.id === 'pearl' ? 'border-rose-200' : 'border-zinc-700/80'
+                    }`}
                     style={{ backgroundColor: theme.previewBg, ...theme.previewStyle }}
                   >
                     <span
-                      className={`text-base leading-none ${theme.accentText}`}
+                      className={`text-base leading-none ${
+                        theme.id === 'pearl' ? 'text-[#be123c]' : theme.accentText
+                      }`}
                       style={{
                         fontFamily: pairedText?.previewFont,
                         ...pairedText?.previewStyle,
@@ -493,7 +511,11 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
                     >
                       Aa
                     </span>
-                    <span className={`w-2 h-2 rounded-full mt-1 ${theme.dotClass}`} />
+                    <span
+                      className={`w-2 h-2 rounded-full mt-1 ${
+                        theme.id === 'pearl' ? 'bg-[#e11d48]' : theme.dotClass
+                      }`}
+                    />
                   </div>
 
                   <div className="min-w-0 flex-1">
@@ -625,7 +647,7 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
 
       {/* Rich Theme, Background & Bundled Royal/Crazy Font Gallery Popover */}
       {isOpen && (
-        <div className="fixed sm:absolute right-3 sm:right-0 top-[118px] sm:top-full sm:mt-3 w-[calc(100vw-24px)] sm:w-[440px] max-h-[80vh] overflow-y-auto z-50 p-4 rounded-2xl bg-[#111116]/98 backdrop-blur-xl border border-zinc-700/80 shadow-2xl shadow-black/90 animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="fixed sm:absolute right-3 sm:right-0 top-[118px] sm:top-full sm:mt-3 w-[calc(100vw-24px)] sm:w-[440px] max-h-[80vh] overflow-y-auto z-50 p-4 rounded-2xl bg-[var(--surface-panel)]/98 backdrop-blur-xl border border-zinc-700/80 shadow-2xl shadow-black/90 animate-in fade-in slide-in-from-top-2 duration-150">
           {pickerContent}
         </div>
       )}
