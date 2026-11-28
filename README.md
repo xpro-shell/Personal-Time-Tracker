@@ -111,20 +111,33 @@ Most local tracking features do not require a `.env` file. Some AI Studio or Gem
 **🔒 Your Data Is Safe**
 - Updating never changes your logs, Vault hours, carried-forward balances, habits or XP.
 
-### v2.7.0 "Timetable Studio & Pure Focus" (27 Nov 2026)
+### v2.7.0 "Settings & Your Layout" (27 Nov 2026)
 
-**🗓 Customizable Timetable & Built-In Alerts**
-- Switch cleanly between 4 layouts: **Timeline** (click any empty hour to plot), **Day Blocks** (Morning / Afternoon / Evening), **Weekly Grid** (Mon–Sun), and **Focus Queue**.
-- Add custom periods, apply 1-click starter templates, launch real session timers straight from any period, and use **Undo / Redo** anytime.
+**⚙️ New Settings**
+- A new gear button in the top bar opens Settings, with tabs for Layout, Look and Data.
 
-**🔔 Context-Aware Session & Break Reminders**
-- **Study Motivation Check-ins:** Encourages momentum after customizable focus intervals.
-- **Break Return Alerts:** Remembers what you were working on before taking a break and gives a 1-click **Resume** button.
-- **Built-In Period Alerts:** Chimes and pops up at or before scheduled timetable periods (with optional desktop notifications).
+**🧩 Your Layout, Your Rules**
+- Switch sections on or off: Desk Timer, Break Bank, Sleep, Habits, Life shortcuts, Achievements and the RankPulse chatbot. The layout adjusts automatically.
+- Three presets: Everything, Balanced and Pure Focus.
+- Hidden sections keep their saved data. Desk Timer and Break Bank also stop adding new time while they are off.
 
-**🧩 Modular Workspace & Pure Work Focus**
-- Click **Customize** in Desk Flow to hide Desk Elapsed Timer, the Life/Leisure drawer, Sleep, Habits, or Ticker individually, reorder sections, or switch to **Pure Work Focus** with full **Undo / Redo / Reset**.
+**🔒 Your Data Is Safe**
+- Updating never changes your logs, Vault hours, carried-forward balances, habits or XP.
 
+### v2.8.0 "Timetable Studio & Smart Reminders" (28 Nov 2026)
+
+**🗓 Timetable**
+- There is a new Timetable section on the Desk page and a Timetable tab. Choose from four layouts: Timeline, Day Blocks, Weekly Grid and Focus Queue.
+- Drag blocks from the Activity Bank onto the grid. Move or resize them and undo or redo any change. It works with mouse and touch.
+- Start a real timer from any block. Each block shows planned and done time.
+- Your timetable starts empty. Use a starter template or build your own.
+
+**🔔 Smart Reminders (off by default)**
+- Get study check-ins, a "break is over" reminder with a one-tap Resume button, an optional desk-idle nudge, and alerts before your timetable blocks.
+- Turn them on in Settings → Reminders. You can choose sounds, upload your own, and enable desktop notifications. Reminders only work while the app is open.
+
+**🔒 Your Data Is Safe**
+- Updating never changes your logs, Vault hours, carried-forward balances, habits or XP. Your timetable and reminder settings are now included in backups.
 ## Developer commands
 
 ```sh
