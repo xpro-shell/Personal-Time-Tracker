@@ -140,6 +140,29 @@ Most local tracking features do not require a `.env` file. Some AI Studio or Gem
 - Updating never changes your logs, Vault hours, carried-forward balances, habits or XP. Your timetable and reminder settings are now included in backups.
 ## Developer commands
 
+### v2.10.0 "Tasks, Your Order & Cleaner Vault" (29 Nov 2026)
+
+**✅ Premium Tasks**
+- A new Today Focus card with a progress ring, an "Up next" task and quick add. Type "tomorrow" at the end of a task to set its date.
+- A new Tasks tab with a Task Board: Today, Tomorrow, Later and Done. Drag a card between columns to change its date, and star your top tasks.
+
+**🧩 Choose Your Order**
+- In Settings → Layout → Section order, set which sections come first using drag or arrows. Presets: Tracker first, Planner first and Tasks first.
+
+**🗃 Cleaner Vault**
+- This Week keeps the full list. Older weeks are summarized as one total. The first time, the app asks before tidying and offers a backup. You can turn it off in Settings → Data.
+
+**🗓 Simpler Timetable**
+- The Timetable is now just for planning and reminders. The Start button was removed.
+
+**🎮 Games (coming soon)**
+- A locked Game Modes button shows what's coming in the next update.
+
+**🧹 Less Interruption**
+- The robot tutorial no longer opens by itself. You can replay it from Settings.
+
+**🔒 Your Data Is Safe**
+- Updating never changes your logs, carried-forward balances, habits or XP. Vault entries are only summarized after you confirm.
 ```sh
 npm run build   # Build for production
 npm run preview # Preview the production build locally
