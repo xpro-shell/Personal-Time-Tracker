@@ -138,7 +138,6 @@ Most local tracking features do not require a `.env` file. Some AI Studio or Gem
 
 **🔒 Your Data Is Safe**
 - Updating never changes your logs, Vault hours, carried-forward balances, habits or XP. Your timetable and reminder settings are now included in backups.
-## Developer commands
 
 ### v2.10.0 "Tasks, Your Order & Cleaner Vault" (29 Nov 2026)
 
@@ -164,6 +163,8 @@ Most local tracking features do not require a `.env` file. Some AI Studio or Gem
 **🔒 Your Data Is Safe**
 - Updating never changes your logs, carried-forward balances, habits or XP. Vault entries are only summarized after you confirm.
 ```sh
+## Developer commands
+
 npm run build   # Build for production
 npm run preview # Preview the production build locally
 npm run lint    # Check TypeScript
