@@ -1,24 +1,37 @@
 import {
+  ArrowDown,
+  ArrowUp,
   Bell,
+  ChevronDown,
   Database,
+  Gamepad2,
+  GripVertical,
   LayoutGrid,
   Lock,
   Palette,
   Play,
+  RotateCcw,
   Settings,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   Volume2,
   X,
 } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import { Reorder, useDragControls } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocalProfile } from '../context/LocalProfileContext';
 import {
+  AppTabId,
+  DEFAULT_SECTION_ORDER,
+  DeskSectionId,
   getActiveLayoutPreset,
-  HomepageFocusFirst,
+  HomeSectionId,
   LayoutPrefs,
   LayoutPresetId,
   LayoutSectionKey,
+  SECTION_ORDER_PRESETS,
 } from '../hooks/useLayoutPrefs';
 import {
   importShortAudioClip,
@@ -37,7 +50,7 @@ import { StudioTextStyleId, StudioThemeId } from '../types/tracker';
 import { ReminderPreviewKind } from './SmartReminderOverlay';
 import { StudioDesignPicker } from './StudioDesignPicker';
 
-export type SettingsTabId = 'layout' | 'look' | 'data' | 'reminders';
+export type SettingsTabId = 'layout' | 'look' | 'data' | 'reminders' | 'games';
 
 interface SettingsPanelProps {
   isOpen: boolean;
@@ -45,13 +58,17 @@ interface SettingsPanelProps {
   initialTab?: SettingsTabId;
   layoutPrefs: LayoutPrefs;
   onToggleSection: (key: LayoutSectionKey, nextValue: boolean) => void;
-  onChangeFocusFirst: (focusFirst: HomepageFocusFirst) => void;
+  onReorderSections: (visibleOrder: HomeSectionId[]) => void;
+  onReorderTabs: (visibleOrder: AppTabId[]) => void;
+  onResetLayoutOrder: () => void;
   onApplyPreset: (presetId: LayoutPresetId) => void;
+  onToggleVaultAutoSummarize?: (enabled: boolean) => void;
   studioTheme: StudioThemeId;
   onSelectTheme: (theme: StudioThemeId) => void;
   studioTextStyle: StudioTextStyleId;
   onSelectTextStyle: (style: StudioTextStyleId) => void;
   onOpenResetInfo: () => void;
+  onOpenTutorial?: () => void;
   reminderSettings: SmartReminderSettings;
   onUpdateReminderSettings: (next: SmartReminderSettings) => void;
   onPreviewReminder: (kind: ReminderPreviewKind) => void;
@@ -63,7 +80,7 @@ const PRESET_OPTIONS: Array<{
   label: string;
   subtitle: string;
 }> = [
-  { id: 'everything', label: 'Everything', subtitle: 'All 8 sections on' },
+  { id: 'everything', label: 'Everything', subtitle: 'All 9 sections on' },
   { id: 'balanced', label: 'Balanced', subtitle: 'Core + habits' },
   { id: 'pure_focus', label: 'Pure Focus', subtitle: 'Study & progress only' },
 ];
@@ -82,6 +99,11 @@ const OPTIONAL_SWITCHES: Array<{
     key: 'timetable',
     label: 'Timetable',
     description: 'Daily schedule timeline, day blocks, weekly grid, and focus queue.',
+  },
+  {
+    key: 'tasks',
+    label: 'Tasks',
+    description: 'Homepage Today Focus card. The Tasks tab stays in the top bar.',
   },
   {
     key: 'breakBank',
@@ -110,8 +132,8 @@ const OPTIONAL_SWITCHES: Array<{
   },
   {
     key: 'rankPulse',
-    label: 'RankPulse chatbot',
-    description: 'Growth assistant launcher inside Progress & Graphs.',
+    label: 'RankPulse AI (Coming soon)',
+    description: 'Locked growth assistant preview inside Progress & Graphs.',
   },
 ];
 
@@ -123,25 +145,155 @@ const CORE_LOCKED_SECTIONS = [
   'Past Day Audit banner',
 ];
 
+interface DraggableOrderRowProps<T extends string> {
+  value: T;
+  index: number;
+  total: number;
+  label: string;
+  isHidden?: boolean;
+  showIndex?: boolean;
+  onMove: (delta: -1 | 1) => void;
+  isPearl?: boolean;
+}
+
+function DraggableOrderRow<T extends string>({
+  value,
+  index,
+  total,
+  label,
+  isHidden = false,
+  showIndex = false,
+  onMove,
+  isPearl = false,
+}: DraggableOrderRowProps<T>) {
+  const dragControls = useDragControls();
+
+  return (
+    <Reorder.Item
+      value={value}
+      dragListener={false}
+      dragControls={dragControls}
+      transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+      whileDrag={{ scale: 1.015 }}
+      className={`px-3 py-2 flex items-center justify-between gap-2 select-none bg-transparent ${
+        isHidden ? 'opacity-55' : ''
+      }`}
+    >
+      <div
+        className="flex items-center gap-2 min-w-0 flex-1"
+        onPointerDown={(e) => {
+          if (e.pointerType === 'mouse') {
+            dragControls.start(e);
+          }
+        }}
+      >
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            dragControls.start(e);
+          }}
+          aria-label={`Drag ${label} to reorder`}
+          title="Drag to reorder"
+          className="p-1 -ml-1 rounded text-zinc-500 hover:text-white cursor-grab active:cursor-grabbing touch-none shrink-0"
+        >
+          <GripVertical className="w-3.5 h-3.5" />
+        </button>
+        {showIndex && (
+          <span className="text-[11px] font-mono font-bold text-emerald-400 w-5 shrink-0 tabular-nums">
+            {String(index + 1).padStart(2, '0')}.
+          </span>
+        )}
+        <span className="text-xs font-medium text-zinc-100 truncate">{label}</span>
+        {isHidden && (
+          <span
+            className={`text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0 ${
+              isPearl
+                ? 'bg-[#f5ebf0] border-[#e6d3dc] text-[#5b3f50]'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+            }`}
+          >
+            Hidden
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          disabled={index === 0}
+          onClick={(e) => {
+            e.stopPropagation();
+            onMove(-1);
+          }}
+          aria-label={`Move ${label} up`}
+          className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <ArrowUp className="w-3 h-3" />
+        </button>
+        <button
+          type="button"
+          disabled={index === total - 1}
+          onClick={(e) => {
+            e.stopPropagation();
+            onMove(1);
+          }}
+          aria-label={`Move ${label} down`}
+          className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <ArrowDown className="w-3 h-3" />
+        </button>
+      </div>
+    </Reorder.Item>
+  );
+}
+
+function formatStorageBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(2)} MB`;
+}
+
+function formatJoinedSince(iso?: string): string {
+  if (!iso) return '—';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   isOpen,
   onClose,
   initialTab,
   layoutPrefs,
   onToggleSection,
-  onChangeFocusFirst,
+  onReorderSections,
+  onReorderTabs,
+  onResetLayoutOrder,
   onApplyPreset,
+  onToggleVaultAutoSummarize,
   studioTheme,
   onSelectTheme,
   studioTextStyle,
   onSelectTextStyle,
   onOpenResetInfo,
+  onOpenTutorial,
   reminderSettings,
   onUpdateReminderSettings,
   onPreviewReminder,
   isBlockingModalOpen = false,
 }) => {
+  const { profile } = useLocalProfile();
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab || 'layout');
+  const [isTopBarDropdownOpen, setIsTopBarDropdownOpen] = useState(false);
+  const [softwareSizeLabel, setSoftwareSizeLabel] = useState<string>('—');
   const [notifExplanation, setNotifExplanation] = useState<string | null>(null);
   const [soundImportNotice, setSoundImportNotice] = useState<string | null>(null);
   const [soundImportError, setSoundImportError] = useState<string | null>(null);
@@ -157,6 +309,71 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       setActiveTab(initialTab);
     }
   }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    const measureSoftwareSize = async () => {
+      let localBytes = 0;
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('ptt_')) {
+            const val = localStorage.getItem(key) || '';
+            localBytes += (key.length + val.length) * 2;
+          }
+        }
+      } catch {
+        // ignore storage read error
+      }
+
+      let appBytes = 0;
+      try {
+        if (typeof performance !== 'undefined' && performance.getEntriesByType) {
+          const origin = window.location.origin;
+          const entries = [
+            ...performance.getEntriesByType('navigation'),
+            ...performance.getEntriesByType('resource'),
+          ] as PerformanceResourceTiming[];
+          for (const entry of entries) {
+            if (entry.name && entry.name.startsWith(origin)) {
+              appBytes +=
+                entry.decodedBodySize || entry.encodedBodySize || entry.transferSize || 0;
+            }
+          }
+        }
+      } catch {
+        // ignore performance API error
+      }
+
+      let totalBytes = appBytes + localBytes;
+      try {
+        if (navigator.storage?.estimate) {
+          const estimate = await navigator.storage.estimate();
+          if (typeof estimate.usage === 'number' && estimate.usage > 0) {
+            totalBytes = Math.max(totalBytes, appBytes + estimate.usage);
+          }
+        }
+      } catch {
+        // ignore storage estimate error
+      }
+
+      if (!cancelled) {
+        setSoftwareSizeLabel(formatStorageBytes(totalBytes));
+      }
+    };
+
+    void measureSoftwareSize();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
+  const joinedSinceLabel = useMemo(
+    () => formatJoinedSince(profile.createdAt),
+    [profile.createdAt]
+  );
 
   const activePreset = getActiveLayoutPreset(layoutPrefs);
   const isCosmic = studioTheme === 'cosmic';
@@ -394,7 +611,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div
           role="tablist"
           aria-label="Settings categories"
-          className={`px-4 py-2.5 border-b grid grid-cols-4 gap-1.5 shrink-0 ${
+          className={`px-3 sm:px-4 py-2.5 border-b grid grid-cols-5 gap-1 shrink-0 ${
             isPearl
               ? 'bg-[#fbf7f9] border-[#f0e2e9]'
               : isAmoled
@@ -410,6 +627,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               { id: 'look' as const, label: 'Look', icon: Palette },
               { id: 'data' as const, label: 'Data', icon: Database },
               { id: 'reminders' as const, label: 'Reminders', icon: Bell },
+              { id: 'games' as const, label: 'Games', icon: Gamepad2 },
             ]
           ).map((tab) => {
             const Icon = tab.icon;
@@ -424,7 +642,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   playDeskClick();
                   setActiveTab(tab.id);
                 }}
-                className={`flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-1 px-1.5 py-2 rounded-xl text-[10px] sm:text-[11px] font-medium border transition-all cursor-pointer ${
                   isSelected
                     ? isPearl
                       ? 'bg-[#be123c] text-[#ffffff] border-[#be123c] font-semibold shadow-xs'
@@ -437,7 +655,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{tab.label}</span>
+                <span className="truncate max-w-full">{tab.label}</span>
               </button>
             );
           })}
@@ -500,53 +718,236 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
               </section>
 
-              {/* Homepage Focus First Priority */}
-              <section className="space-y-2" aria-label="Homepage focus first">
+              {/* Section order (Full Drag/Arrow Order + Presets + Hidden Dimmed) */}
+              <section className="space-y-3" aria-label="Section order">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-300 font-semibold">
-                      Focus First (Homepage #01)
+                      Section order
                     </h3>
                     <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
-                      Pick which section opens first at the top of your homepage.
+                      Drag handle or use arrows. Hidden sections stay in place until re-enabled.
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onResetLayoutOrder();
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-zinc-800 bg-zinc-950 text-[10px] font-mono text-zinc-300 hover:text-white cursor-pointer shrink-0 whitespace-nowrap"
+                    title="Reset section order to default"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset order</span>
+                  </button>
                 </div>
-                <div className="grid grid-cols-5 gap-1.5">
+
+                {/* Quick Section Order Presets */}
+                <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { id: 'command', label: 'Desk', visible: layoutPrefs.deskTimer },
-                      { id: 'timetable', label: 'Timetable', visible: layoutPrefs.timetable },
-                      { id: 'focus', label: 'Quota', visible: true },
-                      { id: 'habits', label: 'Habits', visible: layoutPrefs.habits },
-                      { id: 'timeline', label: 'Graphs', visible: true },
+                      { id: 'tracker_first' as const, label: 'Tracker first' },
+                      { id: 'planner_first' as const, label: 'Planner first' },
+                      { id: 'tasks_first' as const, label: 'Tasks first' },
                     ] as const
-                  ).map((opt) => {
-                    const active = layoutPrefs.focusFirst === opt.id;
+                  ).map((preset) => {
+                    const presetOrder = SECTION_ORDER_PRESETS[preset.id];
+                    const isActiveOrder =
+                      layoutPrefs.sectionOrder.length === presetOrder.length &&
+                      layoutPrefs.sectionOrder.every((id, i) => id === presetOrder[i]);
                     return (
                       <button
-                        key={opt.id}
+                        key={preset.id}
                         type="button"
-                        disabled={!opt.visible}
                         onClick={() => {
                           playDeskClick();
-                          onChangeFocusFirst(opt.id);
+                          onReorderSections([...presetOrder]);
                         }}
-                        className={`py-2 px-1 rounded-lg border text-[11px] font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
-                          active
+                        aria-pressed={isActiveOrder}
+                        className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
+                          isActiveOrder
                             ? isPearl
-                              ? 'bg-[#be123c] text-[#ffffff] border-[#be123c] font-semibold'
+                              ? 'bg-[#fff1f2] border-[#e11d48] text-[#9f1239] font-semibold'
                               : isAmoled
                               ? 'bg-white text-black border-white font-bold'
-                              : 'bg-cyan-500/20 border-cyan-400 text-cyan-200 font-semibold'
-                            : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                              : 'bg-emerald-500/15 border-emerald-400/70 text-emerald-200 font-semibold'
+                            : `${subCardCls} text-zinc-300 hover:border-zinc-600`
                         }`}
                       >
-                        {opt.label}
+                        {preset.label}
                       </button>
                     );
                   })}
                 </div>
+
+                {/* Full Homepage Section Order (including hidden dimmed rows) */}
+                {(() => {
+                  const sectionLabels: Record<DeskSectionId, string> = {
+                    command: 'Desk Command & Controls',
+                    timetable: 'Timetable',
+                    tasks: 'Tasks',
+                    focus: 'Focus, Break & Sleep',
+                    habits: 'Habits',
+                    timeline: 'Progress & Graphs',
+                  };
+                  const isSectionHidden = (id: DeskSectionId): boolean => {
+                    if (id === 'command') return !layoutPrefs.deskTimer;
+                    if (id === 'timetable') return !layoutPrefs.timetable;
+                    if (id === 'tasks') return !layoutPrefs.tasks;
+                    if (id === 'habits') return !layoutPrefs.habits;
+                    return false;
+                  };
+                  const allSections =
+                    layoutPrefs.sectionOrder.length === DEFAULT_SECTION_ORDER.length
+                      ? layoutPrefs.sectionOrder
+                      : DEFAULT_SECTION_ORDER;
+
+                  const moveSec = (idx: number, delta: -1 | 1) => {
+                    const target = idx + delta;
+                    if (target < 0 || target >= allSections.length) return;
+                    const next = [...allSections];
+                    const [moved] = next.splice(idx, 1);
+                    next.splice(target, 0, moved);
+                    playDeskClick();
+                    onReorderSections(next);
+                  };
+
+                  return (
+                    <Reorder.Group
+                      axis="y"
+                      values={allSections}
+                      onReorder={(nextOrder) => onReorderSections(nextOrder)}
+                      className={`rounded-xl border divide-y overflow-hidden ${subCardCls} ${
+                        isPearl
+                          ? 'divide-[#f0e2e9]'
+                          : isAmoled
+                          ? 'divide-white/15'
+                          : 'divide-zinc-800/80'
+                      }`}
+                    >
+                      {allSections.map((secId, idx) => (
+                        <DraggableOrderRow
+                          key={secId}
+                          value={secId}
+                          index={idx}
+                          total={allSections.length}
+                          label={sectionLabels[secId]}
+                          isHidden={isSectionHidden(secId)}
+                          showIndex
+                          isPearl={isPearl}
+                          onMove={(delta) => moveSec(idx, delta)}
+                        />
+                      ))}
+                    </Reorder.Group>
+                  );
+                })()}
+
+                {/* Top Navigation Tab Order (Collapsible Dropdown) */}
+                {(() => {
+                  const tabLabels: Record<AppTabId, string> = {
+                    desk: 'Homepage',
+                    timeline: 'Progress & Graphs',
+                    timetable: 'Timetable & Focus',
+                    tasks: 'Tasks',
+                    achievements: 'Achievements',
+                    vault: 'Vault of Lost Time',
+                  };
+                  const visibleTabs = layoutPrefs.tabOrder.filter((id) => {
+                    if (id === 'achievements') return layoutPrefs.achievements;
+                    return true;
+                  });
+
+                  const moveTab = (idx: number, delta: -1 | 1) => {
+                    const target = idx + delta;
+                    if (target < 0 || target >= visibleTabs.length) return;
+                    const next = [...visibleTabs];
+                    const [moved] = next.splice(idx, 1);
+                    next.splice(target, 0, moved);
+                    playDeskClick();
+                    onReorderTabs(next);
+                  };
+
+                  return (
+                    <div
+                      className={`rounded-xl border overflow-hidden ${subCardCls}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playDeskClick();
+                          setIsTopBarDropdownOpen((v) => !v);
+                        }}
+                        aria-expanded={isTopBarDropdownOpen}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors hover:bg-zinc-900/40 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-zinc-100">
+                            Top Bar Customization
+                          </div>
+                          <div className="text-[11px] font-sans text-zinc-400 truncate">
+                            Tap to reorder top navigation tabs
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-mono border ${
+                              isPearl
+                                ? 'bg-[#f5ebf0] border-[#e6d3dc] text-[#5b3f50]'
+                                : isAmoled
+                                ? 'bg-black border-white/25 text-zinc-200'
+                                : 'bg-zinc-900 border-zinc-800 text-zinc-300'
+                            }`}
+                          >
+                            {visibleTabs.length} tabs
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-zinc-400 transition-transform duration-200 ${
+                              isTopBarDropdownOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {isTopBarDropdownOpen && (
+                        <div
+                          className={`border-t ${
+                            isPearl
+                              ? 'border-[#f0e2e9]'
+                              : isAmoled
+                              ? 'border-white/15'
+                              : 'border-zinc-800/80'
+                          }`}
+                        >
+                          <Reorder.Group
+                            axis="y"
+                            values={visibleTabs}
+                            onReorder={onReorderTabs}
+                            className={`divide-y ${
+                              isPearl
+                                ? 'divide-[#f0e2e9]'
+                                : isAmoled
+                                ? 'divide-white/15'
+                                : 'divide-zinc-800/80'
+                            }`}
+                          >
+                            {visibleTabs.map((tabId, idx) => (
+                              <DraggableOrderRow
+                                key={tabId}
+                                value={tabId}
+                                index={idx}
+                                total={visibleTabs.length}
+                                label={tabLabels[tabId]}
+                                isPearl={isPearl}
+                                onMove={(delta) => moveTab(idx, delta)}
+                              />
+                            ))}
+                          </Reorder.Group>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </section>
 
               {/* Safety Notice */}
@@ -688,6 +1089,76 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   Open Backup, Reset &amp; Data Tools
                 </button>
               </div>
+
+              {onToggleVaultAutoSummarize && (
+                <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${subCardCls}`}>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white">
+                      Summarize older Vault weeks (recommended)
+                    </div>
+                    <p className="text-[11px] font-sans text-zinc-400 mt-0.5 leading-snug">
+                      Keep only a weekly total for past weeks after confirmation. Turning this off keeps all old entries as-is.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={layoutPrefs.vaultAutoSummarize}
+                    aria-label="Summarize older Vault weeks (recommended)"
+                    onClick={() => {
+                      playDeskClick();
+                      onToggleVaultAutoSummarize(!layoutPrefs.vaultAutoSummarize);
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      layoutPrefs.vaultAutoSummarize
+                        ? isPearl
+                          ? 'bg-[#be123c] border-[#be123c]'
+                          : isAmoled
+                          ? 'bg-white border-white'
+                          : 'bg-emerald-500 border-emerald-400'
+                        : isPearl
+                        ? 'bg-[#e6d3dc] border-[#d6bcc8]'
+                        : 'bg-zinc-800 border-zinc-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                        layoutPrefs.vaultAutoSummarize
+                          ? isPearl
+                            ? 'translate-x-5 bg-[#ffffff] shadow-xs'
+                            : isAmoled
+                            ? 'translate-x-5 bg-black'
+                            : 'translate-x-5 bg-zinc-950'
+                          : isPearl
+                          ? 'translate-x-1 bg-[#ffffff] shadow-xs'
+                          : 'translate-x-1 bg-zinc-400'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+
+              {onOpenTutorial && (
+                <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${subCardCls}`}>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white">Interactive Guide</div>
+                    <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
+                      Step through the main tracker cards anytime.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onOpenTutorial();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-emerald-400/60 text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>Replay tutorial</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1423,6 +1894,100 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               </p>
             </div>
           )}
+
+          {activeTab === 'games' && (
+            <div className="space-y-4">
+              {/* Active Bank Game Card */}
+              <div
+                className={`p-4 rounded-xl border space-y-2 ${
+                  isPearl
+                    ? 'bg-[#fff1f2] border-[#fecdd3]'
+                    : isAmoled
+                    ? 'bg-black border-white/30'
+                    : 'bg-emerald-500/10 border-emerald-500/35'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Gamepad2
+                      className={`w-4 h-4 shrink-0 ${
+                        isPearl ? 'text-[#be123c]' : 'text-emerald-400'
+                      }`}
+                    />
+                    <span className="text-xs font-mono uppercase tracking-wider text-emerald-400 font-semibold">
+                      Active Mode
+                    </span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                      isPearl
+                        ? 'bg-[#ffffff] border-[#fda4af] text-[#be123c]'
+                        : isAmoled
+                        ? 'bg-white text-black border-white'
+                        : 'bg-emerald-400/20 border-emerald-400/50 text-emerald-200'
+                    }`}
+                  >
+                    Active
+                  </span>
+                </div>
+                <div className="text-sm font-semibold text-white">
+                  Bank Game - 6h study, 2h break
+                </div>
+                <p className="text-xs font-sans text-zinc-400 leading-relaxed">
+                  Daily 6-hour Study Quota paired with your 2-hour Break Bank and Vault reconciliation.
+                </p>
+              </div>
+
+              {/* Large Locked Game Modes Button */}
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                title="Available in the next update"
+                className={`w-full p-5 rounded-xl border border-dashed flex items-center gap-3.5 text-left opacity-75 cursor-not-allowed ${subCardCls}`}
+              >
+                <div
+                  className={`p-2.5 rounded-xl border shrink-0 ${
+                    isPearl
+                      ? 'bg-[#f5ebf0] border-[#e6d3dc] text-[#5b3f50]'
+                      : isAmoled
+                      ? 'bg-black border-white/25 text-white'
+                      : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                  }`}
+                >
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-zinc-100">
+                    Game Modes &amp; Custom Games - Available in the next update
+                  </div>
+                  <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
+                    Locked until the next release.
+                  </p>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Corner Metadata Footer: Software Size & Joined Since */}
+        <div
+          className={`px-5 py-2.5 border-t flex items-center justify-between gap-3 shrink-0 text-[11px] font-mono tabular-nums ${
+            isPearl
+              ? 'bg-[#fbf7f9] border-[#f0e2e9] text-[#5b3f50]'
+              : isAmoled
+              ? 'bg-black border-white/15 text-zinc-400'
+              : isCosmic
+              ? 'bg-[#040610]/90 border-violet-400/20 text-zinc-400'
+              : 'bg-zinc-950/85 border-zinc-800/80 text-zinc-400'
+          }`}
+        >
+          <span title="Local app bundle and browser storage size">
+            Software size: <span className="text-zinc-200 font-semibold">{softwareSizeLabel}</span>
+          </span>
+          <span title="Date your local profile started">
+            Joined since <span className="text-zinc-200 font-semibold">{joinedSinceLabel}</span>
+          </span>
         </div>
       </div>
     </div>

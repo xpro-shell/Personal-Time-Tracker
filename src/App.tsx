@@ -1,5 +1,7 @@
-import { Sliders } from 'lucide-react';
+import { Archive, ChevronDown, ChevronUp, GripVertical, Sliders, X } from 'lucide-react';
+import { motion, MotionConfig, Reorder } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AchievementNewsTicker } from './components/AchievementNewsTicker';
 import { AchievementsTab } from './components/AchievementsTab';
 import { BreakBankCard } from './components/BreakBankCard';
@@ -21,6 +23,8 @@ import { SleepTrackerCard } from './components/SleepTrackerCard';
 import { ReminderPreviewKind, SmartReminderOverlay } from './components/SmartReminderOverlay';
 import { StudioDesignPicker, THEME_DEFAULT_TEXT_STYLE } from './components/StudioDesignPicker';
 import { StudyQuotaCard } from './components/StudyQuotaCard';
+import { TaskBoardTab } from './components/TaskBoardTab';
+import { TasksSection } from './components/TasksSection';
 import { TimetableSection } from './components/TimetableSection';
 import { ActivityProgressModal } from './components/ActivityProgressModal';
 import { ActivityProgressStudio } from './components/ActivityProgressStudio';
@@ -31,11 +35,13 @@ import {
   WhatsNewModal,
 } from './components/WhatsNewModal';
 import {
-  HomepageFocusFirst,
+  AppTabId,
+  HomeSectionId,
   LAYOUT_PRESETS,
   LayoutPrefs,
   LayoutPresetId,
   LayoutSectionKey,
+  mergeVisibleOrder,
   readLayoutPrefs,
   useLayoutPrefs,
 } from './hooks/useLayoutPrefs';
@@ -77,8 +83,8 @@ import {
   shiftYmd,
 } from './lib/sessionRollover';
 import { computeCurrentStreak } from './lib/streak';
+import { readTasks, Task, writeTasks } from './lib/tasks';
 import {
-  mapTimetableCategoryToEntryType,
   pushTimetableHistory,
   readSmartReminderSettings,
   readTimetableState,
@@ -94,6 +100,14 @@ import {
   writeTimetableState,
 } from './lib/timetableAndWorkspace';
 import {
+  compactVaultEntries,
+  hasConfirmedVaultCompaction,
+  isVaultCompactionSnoozed,
+  markVaultCompactionConfirmed,
+  normalizeVaultWeeklySummaries,
+  snoozeVaultCompaction24h,
+} from './lib/vaultSummary';
+import {
   AchievementItem,
   ActiveSession,
   CustomHabit,
@@ -104,6 +118,7 @@ import {
   TickerSettings,
   TimeEntry,
   VaultEntry,
+  VaultWeekSummary,
 } from './types/tracker';
 
 function normalizeDayOffDates(list: unknown): string[] {
@@ -119,6 +134,7 @@ interface PersistedAppState {
   rolledOverDates?: string[];
   reconciledDates?: string[];
   dayOffDates?: string[];
+  vaultWeeklySummaries?: VaultWeekSummary[];
   isDeskLoggedIn: boolean;
   deskLoginTimestamp: string | null;
   isDeskTimerPaused?: boolean;
@@ -136,6 +152,7 @@ const getDefaultAppState = (): PersistedAppState => ({
   rolledOverDates: [],
   reconciledDates: [],
   dayOffDates: [],
+  vaultWeeklySummaries: [],
   isDeskLoggedIn: true,
   deskLoginTimestamp: new Date().toISOString(),
   isDeskTimerPaused: false,
@@ -196,14 +213,17 @@ export default function App() {
   const { profile, addXp } = useLocalProfile();
 
   const [currentTab, setCurrentTab] = useState<
-    'desk' | 'timeline' | 'timetable' | 'achievements' | 'vault'
+    'desk' | 'timeline' | 'timetable' | 'tasks' | 'achievements' | 'vault'
   >('desk');
 
   const {
     layoutPrefs,
     updateLayoutPref,
-    updateFocusFirst,
+    updateSectionOrder,
+    updateTabOrder,
+    resetLayoutOrder,
     applyLayoutPreset,
+    updateVaultAutoSummarize,
     reloadLayoutPrefs,
   } = useLayoutPrefs();
   const layoutPrefsRef = useRef<LayoutPrefs>(layoutPrefs);
@@ -325,6 +345,14 @@ export default function App() {
   const [vaultEntries, setVaultEntries] = useState<VaultEntry[]>(() =>
     readLocalSync<VaultEntry[]>(STORAGE_KEYS.VAULT_ENTRIES, [])
   );
+  const [vaultWeeklySummaries, setVaultWeeklySummaries] = useState<VaultWeekSummary[]>(() =>
+    normalizeVaultWeeklySummaries(initialAppState.vaultWeeklySummaries)
+  );
+  const [vaultCompactPrompt, setVaultCompactPrompt] = useState<{
+    entryCount: number;
+    weeksCount: number;
+    totalHours: number;
+  } | null>(null);
   const [toFillGaps, setToFillGaps] = useState<GapItem[]>(() =>
     readLocalSync<GapItem[]>(STORAGE_KEYS.TO_FILL_GAPS, [])
   );
@@ -345,10 +373,25 @@ export default function App() {
   const [smartReminderSettings, setSmartReminderSettings] = useState<SmartReminderSettings>(() =>
     readSmartReminderSettings()
   );
+  const [tasks, setTasks] = useState<Task[]>(() => readTasks());
+  const [tasksStorageError, setTasksStorageError] = useState<string | null>(null);
   const [reminderPreviewSignal, setReminderPreviewSignal] = useState<{
     nonce: number;
     kind: ReminderPreviewKind;
   } | null>(null);
+
+  const handleCommitTasks = (updater: (prev: Task[]) => Task[]) => {
+    setTasks((prev) => {
+      const next = updater(prev);
+      const saved = writeTasks(next);
+      if (!saved) {
+        setTasksStorageError("Couldn't save tasks (browser storage is full)");
+      } else {
+        setTasksStorageError(null);
+      }
+      return next;
+    });
+  };
 
   const handleUpdateReminderSettings = (next: SmartReminderSettings) => {
     setSmartReminderSettings(next);
@@ -492,7 +535,7 @@ export default function App() {
   );
   const [tutorialPrefs, setTutorialPrefs] = useState<TutorialPrefs>(initialTutorialPrefs);
   const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
-  const pendingTutorialAfterIntroRef = useRef<boolean>(!initialTutorialPrefs.doNotShowAgain);
+  const pendingTutorialAfterIntroRef = useRef<boolean>(false);
 
   // Modals & Version Update Changelog
   const initialHasUnseenUpdate = useMemo(() => {
@@ -803,6 +846,9 @@ export default function App() {
               const loadedRolledOverDates = loadedAppState.rolledOverDates || [];
               const loadedReconciledDates = loadedAppState.reconciledDates || [];
               const loadedDayOffDates = normalizeDayOffDates(loadedAppState.dayOffDates);
+              const loadedVaultWeeklySummaries = normalizeVaultWeeklySummaries(
+                loadedAppState.vaultWeeklySummaries
+              );
               const loadedLastRolloverDate = loadedAppState.lastRolloverDate || '';
 
               setActiveSession(normalizedSession);
@@ -823,6 +869,7 @@ export default function App() {
                 setRolledOverDates(loadedRolledOverDates);
                 setReconciledDates(loadedReconciledDates);
                 setDayOffDates(loadedDayOffDates);
+                setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                 setLastRolloverDate(loadedLastRolloverDate);
               } else {
                 const loadedOpenDeskOrigin = activeLayoutPrefs.deskTimer
@@ -847,6 +894,7 @@ export default function App() {
                   setRolledOverDates(loadedRolledOverDates);
                   setReconciledDates(loadedReconciledDates);
                   setDayOffDates(loadedDayOffDates);
+                  setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                   setLastRolloverDate(loadedLastRolloverDate);
                   setActiveDate(loadedOpenDeskOrigin);
                   setSelectedDate(loadedOpenDeskOrigin);
@@ -891,6 +939,7 @@ export default function App() {
                     setRolledOverDates(rollover.nextRolledOverDates);
                     setReconciledDates(loadedReconciledDates);
                     setDayOffDates(loadedDayOffDates);
+                    setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                     setLastRolloverDate(rollover.nextLastRolloverDate);
                     setActiveDate(rollover.nextActiveDate);
                     setSelectedDate(rollover.nextActiveDate);
@@ -905,6 +954,7 @@ export default function App() {
                     setRolledOverDates(loadedRolledOverDates);
                     setReconciledDates(loadedReconciledDates);
                     setDayOffDates(loadedDayOffDates);
+                    setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                     setLastRolloverDate(loadedLastRolloverDate);
                     setActiveDate(candidateActiveDate);
                   }
@@ -931,6 +981,8 @@ export default function App() {
               reloadLayoutPrefs();
               setTimetableState(readTimetableState());
               setSmartReminderSettings(readSmartReminderSettings());
+              setTasks(readTasks());
+              setTasksStorageError(null);
             } catch {
               // ignore storage read error
             }
@@ -1004,6 +1056,7 @@ export default function App() {
       rolledOverDates,
       reconciledDates,
       dayOffDates,
+      vaultWeeklySummaries,
       isDeskLoggedIn,
       deskLoginTimestamp,
       isDeskTimerPaused,
@@ -1020,6 +1073,7 @@ export default function App() {
     rolledOverDates,
     reconciledDates,
     dayOffDates,
+    vaultWeeklySummaries,
     isDeskLoggedIn,
     deskLoginTimestamp,
     isDeskTimerPaused,
@@ -1249,6 +1303,62 @@ export default function App() {
     layoutPrefs.deskTimer,
     layoutPrefs.breakBank,
   ]);
+
+  // Guarded Vault Compaction: never deletes anything until user confirms once
+  useEffect(() => {
+    if (!isHydrated || !layoutPrefs.vaultAutoSummarize) {
+      setVaultCompactPrompt(null);
+      return;
+    }
+
+    const result = compactVaultEntries(vaultEntries, vaultWeeklySummaries, currentSystemDate);
+    if (result.compactedCount === 0) {
+      setVaultCompactPrompt(null);
+      if (result.didChange) {
+        setVaultWeeklySummaries(result.nextSummaries);
+      }
+      return;
+    }
+
+    if (hasConfirmedVaultCompaction()) {
+      setVaultCompactPrompt(null);
+      setVaultEntries(result.nextEntries);
+      setVaultWeeklySummaries(result.nextSummaries);
+      return;
+    }
+
+    if (!isVaultCompactionSnoozed()) {
+      setVaultCompactPrompt({
+        entryCount: result.compactedCount,
+        weeksCount: result.compactedWeeksCount,
+        totalHours: result.compactedHoursTotal,
+      });
+    }
+  }, [
+    isHydrated,
+    activeDate,
+    currentSystemDate,
+    vaultEntries,
+    vaultWeeklySummaries,
+    layoutPrefs.vaultAutoSummarize,
+  ]);
+
+  const handleConfirmVaultCompaction = () => {
+    playEarnedChime();
+    markVaultCompactionConfirmed();
+    const result = compactVaultEntries(vaultEntries, vaultWeeklySummaries, currentSystemDate);
+    setVaultCompactPrompt(null);
+    if (result.didChange) {
+      setVaultEntries(result.nextEntries);
+      setVaultWeeklySummaries(result.nextSummaries);
+    }
+  };
+
+  const handleSnoozeVaultCompaction = () => {
+    playDeskClick();
+    snoozeVaultCompaction24h();
+    setVaultCompactPrompt(null);
+  };
 
   // Fallbacks when hidden sections make active filters or tabs invalid
   useEffect(() => {
@@ -2323,14 +2433,31 @@ export default function App() {
   const handleApplyLayoutPreset = (presetId: LayoutPresetId) => {
     const prevDesk = layoutPrefsRef.current.deskTimer;
     const preset = LAYOUT_PRESETS[presetId];
-    layoutPrefsRef.current = { ...preset, focusFirst: layoutPrefsRef.current.focusFirst };
+    layoutPrefsRef.current = {
+      ...preset,
+      focusFirst: layoutPrefsRef.current.focusFirst,
+      sectionOrder: layoutPrefsRef.current.sectionOrder,
+      tabOrder: layoutPrefsRef.current.tabOrder,
+      vaultAutoSummarize: layoutPrefsRef.current.vaultAutoSummarize,
+    };
     applyLayoutPreset(presetId);
     syncDeskTransition(prevDesk, preset.deskTimer);
   };
 
-  const handleChangeFocusFirst = (nextFocusFirst: HomepageFocusFirst) => {
-    layoutPrefsRef.current = { ...layoutPrefsRef.current, focusFirst: nextFocusFirst };
-    updateFocusFirst(nextFocusFirst);
+  const handleReorderVisibleHomeSections = (visibleOrder: HomeSectionId[]) => {
+    const merged = mergeVisibleOrder(layoutPrefsRef.current.sectionOrder, visibleOrder);
+    layoutPrefsRef.current = { ...layoutPrefsRef.current, sectionOrder: merged };
+    updateSectionOrder(merged);
+  };
+
+  const handleReorderVisibleTabs = (visibleOrder: AppTabId[]) => {
+    const merged = mergeVisibleOrder(layoutPrefsRef.current.tabOrder, visibleOrder);
+    layoutPrefsRef.current = { ...layoutPrefsRef.current, tabOrder: merged };
+    updateTabOrder(merged);
+  };
+
+  const handleResetLayoutOrder = () => {
+    resetLayoutOrder();
   };
 
   // Confirm Day-End Reconciliation -> trigger logout chime + motivation animation
@@ -2415,34 +2542,167 @@ export default function App() {
     ]
   );
 
-  // Ordered Homepage sections based on user's Focus First choice
-  const orderedHomeSections = useMemo<HomepageFocusFirst[]>(() => {
-    const base: HomepageFocusFirst[] = [];
-    if (layoutPrefs.deskTimer) base.push('command');
-    if (layoutPrefs.timetable) base.push('timetable');
-    base.push('focus');
-    if (layoutPrefs.habits) base.push('habits');
-    base.push('timeline');
-
-    const chosen = layoutPrefs.focusFirst;
-    if (!chosen || !base.includes(chosen) || base[0] === chosen) {
-      return base;
-    }
-    return [chosen, ...base.filter((id) => id !== chosen)];
+  // Ordered Homepage sections based on user's sectionOrder (drag-and-drop / Settings)
+  const orderedHomeSections = useMemo<HomeSectionId[]>(() => {
+    return layoutPrefs.sectionOrder.filter((id) => {
+      if (id === 'command') return layoutPrefs.deskTimer;
+      if (id === 'timetable') return layoutPrefs.timetable;
+      if (id === 'tasks') return layoutPrefs.tasks;
+      if (id === 'habits') return layoutPrefs.habits;
+      return true;
+    });
   }, [
+    layoutPrefs.sectionOrder,
     layoutPrefs.deskTimer,
     layoutPrefs.timetable,
+    layoutPrefs.tasks,
     layoutPrefs.habits,
-    layoutPrefs.focusFirst,
   ]);
 
-  // Automatic section numbering & Desk Flow links based on dynamic homepage order
+  // Drag-and-drop state for Homepage section headers & Flow bar chips
+  const sectionContainerRefs = useRef<Partial<Record<HomeSectionId, HTMLDivElement | null>>>({});
+  const lastFlowDragEndedAtRef = useRef(0);
+  const [sectionDrag, setSectionDrag] = useState<{
+    draggedId: HomeSectionId;
+    label: string;
+    startX: number;
+    startY: number;
+    clientX: number;
+    clientY: number;
+    isDragging: boolean;
+    targetSlot: number;
+  } | null>(null);
+  const sectionDragRef = useRef(sectionDrag);
+  sectionDragRef.current = sectionDrag;
+
+  const handleStartSectionHeaderDrag = (
+    secId: HomeSectionId,
+    label: string,
+    e: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const initialIdx = orderedHomeSections.indexOf(secId);
+    setSectionDrag({
+      draggedId: secId,
+      label,
+      startX: e.clientX,
+      startY: e.clientY,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      isDragging: false,
+      targetSlot: initialIdx >= 0 ? initialIdx : 0,
+    });
+  };
+
+  const handleMoveSectionStep = (secId: HomeSectionId, delta: -1 | 1) => {
+    const idx = orderedHomeSections.indexOf(secId);
+    const nextIdx = idx + delta;
+    if (idx === -1 || nextIdx < 0 || nextIdx >= orderedHomeSections.length) return;
+    const nextVisible = [...orderedHomeSections];
+    const [moved] = nextVisible.splice(idx, 1);
+    nextVisible.splice(nextIdx, 0, moved);
+    playDeskClick();
+    handleReorderVisibleHomeSections(nextVisible);
+  };
+
+  useEffect(() => {
+    if (!sectionDrag) return;
+
+    let rafId: number | null = null;
+    const computeSlot = (clientY: number) => {
+      let slot = orderedHomeSections.length;
+      for (let i = 0; i < orderedHomeSections.length; i++) {
+        const el = sectionContainerRefs.current[orderedHomeSections[i]];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (clientY < rect.top + rect.height / 2) {
+          slot = i;
+          break;
+        }
+      }
+      return slot;
+    };
+
+    const tickAutoScroll = () => {
+      const cur = sectionDragRef.current;
+      if (!cur || !cur.isDragging) return;
+      let scrolled = false;
+      if (cur.clientY < 110) {
+        window.scrollBy(0, -14);
+        scrolled = true;
+      } else if (cur.clientY > window.innerHeight - 96) {
+        window.scrollBy(0, 14);
+        scrolled = true;
+      }
+      if (scrolled) {
+        const nextSlot = computeSlot(cur.clientY);
+        if (nextSlot !== cur.targetSlot) {
+          setSectionDrag((prev) => (prev ? { ...prev, targetSlot: nextSlot } : prev));
+        }
+      }
+      rafId = window.requestAnimationFrame(tickAutoScroll);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const cur = sectionDragRef.current;
+      if (!cur) return;
+      const dist = Math.hypot(e.clientX - cur.startX, e.clientY - cur.startY);
+      const isDragging = cur.isDragging || dist > 6;
+      const targetSlot = isDragging ? computeSlot(e.clientY) : cur.targetSlot;
+      if (isDragging && !cur.isDragging) {
+        rafId = window.requestAnimationFrame(tickAutoScroll);
+      }
+      setSectionDrag({
+        ...cur,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        isDragging,
+        targetSlot,
+      });
+    };
+
+    const finishDrag = () => {
+      const cur = sectionDragRef.current;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (cur && cur.isDragging) {
+        const currentIdx = orderedHomeSections.indexOf(cur.draggedId);
+        if (
+          currentIdx !== -1 &&
+          cur.targetSlot !== currentIdx &&
+          cur.targetSlot !== currentIdx + 1
+        ) {
+          const nextVisible = [...orderedHomeSections];
+          const [removed] = nextVisible.splice(currentIdx, 1);
+          const insertAt = cur.targetSlot > currentIdx ? cur.targetSlot - 1 : cur.targetSlot;
+          nextVisible.splice(insertAt, 0, removed);
+          playDeskClick();
+          handleReorderVisibleHomeSections(nextVisible);
+        }
+      }
+      setSectionDrag(null);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!sectionDrag, orderedHomeSections]);
+
+  // Automatic section numbering & Homepage Flow chips based on dynamic homepage order
   const { layoutNumbers, visibleFlowSteps } = useMemo(() => {
     let n = 1;
     const fmt = (idx: number) => idx.toString().padStart(2, '0');
     const nums: {
       command?: string;
       timetable?: string;
+      tasks?: string;
       focus: string;
       break?: string;
       sleep?: string;
@@ -2453,6 +2713,7 @@ export default function App() {
       timeline: '01',
     };
     const steps: Array<{
+      secId: HomeSectionId;
       href: string;
       num: string;
       label: string;
@@ -2464,6 +2725,7 @@ export default function App() {
       if (sec === 'command') {
         nums.command = fmt(n++);
         steps.push({
+          secId: 'command',
           href: '#section-command',
           num: nums.command,
           label: 'Command',
@@ -2473,15 +2735,27 @@ export default function App() {
       } else if (sec === 'timetable') {
         nums.timetable = fmt(n++);
         steps.push({
+          secId: 'timetable',
           href: '#section-timetable',
           num: nums.timetable,
           label: 'Timetable',
           hoverCls: 'hover:bg-cyan-500/10 text-zinc-300 hover:text-cyan-200',
           numCls: 'text-cyan-400',
         });
+      } else if (sec === 'tasks') {
+        nums.tasks = fmt(n++);
+        steps.push({
+          secId: 'tasks',
+          href: '#section-tasks',
+          num: nums.tasks,
+          label: 'Tasks',
+          hoverCls: 'hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200',
+          numCls: 'text-emerald-400',
+        });
       } else if (sec === 'focus') {
         nums.focus = fmt(n++);
         steps.push({
+          secId: 'focus',
           href: '#section-focus',
           num: nums.focus,
           label: 'Focus (6h)',
@@ -2490,27 +2764,14 @@ export default function App() {
         });
         if (layoutPrefs.breakBank) {
           nums.break = fmt(n++);
-          steps.push({
-            href: '#section-break',
-            num: nums.break,
-            label: 'Break Bank',
-            hoverCls: 'hover:bg-amber-500/10 text-zinc-300 hover:text-amber-200',
-            numCls: 'text-amber-400',
-          });
         }
         if (layoutPrefs.sleep) {
           nums.sleep = fmt(n++);
-          steps.push({
-            href: '#section-sleep',
-            num: nums.sleep,
-            label: 'Sleep',
-            hoverCls: 'hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-200',
-            numCls: 'text-indigo-400',
-          });
         }
       } else if (sec === 'habits') {
         nums.habits = fmt(n++);
         steps.push({
+          secId: 'habits',
           href: '#section-habits',
           num: nums.habits,
           label: `Habits (${habits.length})`,
@@ -2520,9 +2781,10 @@ export default function App() {
       } else if (sec === 'timeline') {
         nums.timeline = fmt(n++);
         steps.push({
+          secId: 'timeline',
           href: '#section-timeline',
           num: nums.timeline,
-          label: 'Progress',
+          label: 'Progress & Graphs',
           hoverCls: 'hover:bg-cyan-500/10 text-zinc-300 hover:text-cyan-200',
           numCls: 'text-cyan-400',
         });
@@ -2541,17 +2803,12 @@ export default function App() {
     (layoutPrefs.breakBank ? 1 : 0) +
     (layoutPrefs.sleep ? 1 : 0)) as 1 | 2 | 3;
 
-  // Intro + Version Update Changelog + Robot Teacher Tutorial Bundle Handlers
+  // Intro + Version Update Changelog + Manual Robot Tutorial Handlers
   const handleIntroComplete = () => {
     setForceShowIntro(false);
     if (pendingWhatsNewAfterIntroRef.current) {
       pendingWhatsNewAfterIntroRef.current = false;
       setIsWhatsNewOpen(true);
-      return;
-    }
-    if (pendingTutorialAfterIntroRef.current) {
-      pendingTutorialAfterIntroRef.current = false;
-      setIsTutorialOpen(true);
     }
   };
 
@@ -2562,15 +2819,11 @@ export default function App() {
     } catch {
       // ignore storage write failure
     }
-    if (pendingTutorialAfterIntroRef.current) {
-      pendingTutorialAfterIntroRef.current = false;
-      setIsTutorialOpen(true);
-    }
   };
 
   const handleReplayIntroBundle = () => {
     setIsTutorialOpen(false);
-    pendingTutorialAfterIntroRef.current = true;
+    pendingTutorialAfterIntroRef.current = false;
     setForceShowIntro(true);
   };
 
@@ -2596,6 +2849,7 @@ export default function App() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div
       data-studio-theme={studioTheme}
       data-studio-font={effectiveStudioFont}
@@ -2642,9 +2896,12 @@ export default function App() {
       <TopBar
         currentTab={currentTab}
         onSelectTab={(tab) => setCurrentTab(tab as typeof currentTab)}
+        tabOrder={layoutPrefs.tabOrder}
+        onReorderTabs={handleReorderVisibleTabs}
         vaultCount={vaultEntries.length}
         achievementsCount={achievements.length}
         showAchievementsTab={layoutPrefs.achievements}
+        showTasksTab={true}
         onOpenSettings={() => {
           playDeskClick();
           setSettingsInitialTab('layout');
@@ -2693,31 +2950,61 @@ export default function App() {
           />
         )}
 
-        {/* Tab 1: Desk Cockpit - Ordered Dynamically by User's "Focus First" Choice */}
+        {/* Tab 1: Homepage - Smoothly Reorderable by Dragging Chips or Section Headers */}
         {currentTab === 'desk' && (
           <div className="space-y-10 sm:space-y-12">
-            {/* Quick Step Navigation Strip + Studio Design Picker */}
+            {/* Quick Step Navigation Strip (Drag Chips to Reorder!) + Studio Design Picker */}
             <div className="cosmic-surface sticky top-[56px] lg:top-[58px] z-30 py-2.5 px-4 bg-[var(--surface-nav)] backdrop-blur-md border border-zinc-800/80 rounded-xl flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 text-xs shadow-xl shadow-black/50 transition-colors duration-500">
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 overflow-x-auto scrollbar-none pr-1">
-                <span className="label-scandi text-emerald-400 shrink-0">
-                  Desk Flow
+                <span className="label-scandi text-emerald-400 shrink-0" title="Drag section chips left or right to reorder">
+                  Homepage
                 </span>
-                <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                  {visibleFlowSteps.map((step, idx) => (
-                    <React.Fragment key={step.href}>
-                      {idx > 0 && <span className="text-zinc-800">·</span>}
-                      <a
-                        href={step.href}
-                        className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${step.hoverCls}`}
+                <Reorder.Group
+                  as="div"
+                  axis="x"
+                  values={orderedHomeSections}
+                  onReorder={handleReorderVisibleHomeSections}
+                  aria-label="Homepage section quick jump and reorder bar"
+                  className="flex items-center gap-1 sm:gap-1.5 shrink-0"
+                >
+                  {visibleFlowSteps.map((step) => (
+                    <Reorder.Item
+                      key={step.secId}
+                      value={step.secId}
+                      as="div"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      whileDrag={{ scale: 1.05, zIndex: 25 }}
+                      onDragStart={() => {
+                        lastFlowDragEndedAtRef.current = Date.now();
+                      }}
+                      onDragEnd={() => {
+                        lastFlowDragEndedAtRef.current = Date.now();
+                      }}
+                      className="shrink-0 select-none"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (Date.now() - lastFlowDragEndedAtRef.current < 200) return;
+                          document
+                            .getElementById(step.href.slice(1))
+                            ?.scrollIntoView({ behavior: 'smooth' });
+                        }}
+                        title="Click to jump · Drag left or right to move section"
+                        className={`group/chip inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap cursor-grab active:cursor-grabbing ${step.hoverCls}`}
                       >
-                        <span className={`font-mono font-bold mr-1 ${step.numCls}`}>
+                        <GripVertical
+                          className="w-3 h-3 opacity-35 group-hover/chip:opacity-80 shrink-0 -ml-0.5"
+                          aria-hidden="true"
+                        />
+                        <span className={`font-mono font-bold ${step.numCls}`}>
                           {step.num}.
                         </span>
                         <span className="font-medium">{step.label}</span>
-                      </a>
-                    </React.Fragment>
+                      </button>
+                    </Reorder.Item>
                   ))}
-                </div>
+                </Reorder.Group>
               </div>
 
               {/* Multi-Personality Studio Design, Background & Text Style Picker */}
@@ -2731,24 +3018,84 @@ export default function App() {
               </div>
             </div>
 
-            {orderedHomeSections.map((secId) => {
+            {orderedHomeSections.map((secId, secIdx) => {
+              const draggedIdx = sectionDrag?.isDragging
+                ? orderedHomeSections.indexOf(sectionDrag.draggedId)
+                : -1;
+              const isBeingDragged = sectionDrag?.isDragging && sectionDrag.draggedId === secId;
+              const showDropAbove =
+                !!sectionDrag?.isDragging &&
+                sectionDrag.targetSlot === secIdx &&
+                secIdx !== draggedIdx &&
+                secIdx !== draggedIdx + 1;
+              const showDropBelowLast =
+                secIdx === orderedHomeSections.length - 1 &&
+                !!sectionDrag?.isDragging &&
+                sectionDrag.targetSlot === orderedHomeSections.length &&
+                orderedHomeSections.length !== draggedIdx + 1;
+
+              const renderHeaderControls = (title: string) => (
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={secIdx === 0}
+                    onClick={() => handleMoveSectionStep(secId, -1)}
+                    aria-label={`Move ${title} up`}
+                    title="Move section up"
+                    className="p-1 rounded-md text-zinc-500 hover:text-white hover:bg-zinc-800/70 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={secIdx === orderedHomeSections.length - 1}
+                    onClick={() => handleMoveSectionStep(secId, 1)}
+                    aria-label={`Move ${title} down`}
+                    title="Move section down"
+                    className="p-1 rounded-md text-zinc-500 hover:text-white hover:bg-zinc-800/70 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+
+              const renderDragHandle = (title: string) => (
+                <button
+                  type="button"
+                  onPointerDown={(e) => handleStartSectionHeaderDrag(secId, title, e)}
+                  aria-label={`Drag ${title} section to reorder`}
+                  title="Drag up or down to reorder section"
+                  className="p-1 -ml-1 rounded-md text-zinc-500 hover:text-white hover:bg-zinc-800/70 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                >
+                  <GripVertical className="w-4 h-4" />
+                </button>
+              );
+
+              let sectionBody: React.ReactNode = null;
+
               if (secId === 'command' && layoutPrefs.deskTimer) {
-                return (
-                  <section key="sec-command" id="section-command" className="scroll-mt-28 space-y-3">
-                    <div className="flex items-center justify-between pb-2.5 border-b border-emerald-500/25">
-                      <div className="flex items-baseline gap-2.5">
-                        <span className="text-sm font-mono font-bold text-emerald-400">
+                const commandTitle =
+                  studioTheme === 'cosmic'
+                    ? 'Observatory Command & Session Controls'
+                    : 'Desk Command & Session Controls';
+                sectionBody = (
+                  <section id="section-command" className="scroll-mt-28 space-y-3">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-emerald-500/25">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {renderDragHandle(commandTitle)}
+                        <span className="text-sm font-mono font-bold text-emerald-400 shrink-0">
                           {layoutNumbers.command}.
                         </span>
-                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white">
-                          {studioTheme === 'cosmic'
-                            ? 'Observatory Command & Session Controls'
-                            : 'Desk Command & Session Controls'}
+                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white truncate">
+                          {commandTitle}
                         </h2>
                       </div>
-                      <span className="label-scandi text-emerald-400/80 hidden sm:inline">
-                        Elapsed Login Monitor
-                      </span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="label-scandi text-emerald-400/80 hidden sm:inline">
+                          Elapsed Login Monitor
+                        </span>
+                        {renderHeaderControls(commandTitle)}
+                      </div>
                     </div>
                     <DeskQuickLogger
                       activeSession={activeSession}
@@ -2795,23 +3142,25 @@ export default function App() {
                     />
                   </section>
                 );
-              }
-
-              if (secId === 'timetable' && layoutPrefs.timetable && layoutNumbers.timetable) {
-                return (
-                  <section key="sec-timetable" id="section-timetable" className="scroll-mt-28 space-y-3">
-                    <div className="flex items-center justify-between pb-2.5 border-b border-cyan-500/25">
-                      <div className="flex items-baseline gap-2.5">
-                        <span className="text-sm font-mono font-bold text-cyan-400">
+              } else if (secId === 'timetable' && layoutPrefs.timetable && layoutNumbers.timetable) {
+                sectionBody = (
+                  <section id="section-timetable" className="scroll-mt-28 space-y-3">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-cyan-500/25">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {renderDragHandle('Daily Timetable')}
+                        <span className="text-sm font-mono font-bold text-cyan-400 shrink-0">
                           {layoutNumbers.timetable}.
                         </span>
-                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white">
+                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white truncate">
                           Daily Timetable
                         </h2>
                       </div>
-                      <span className="label-scandi text-cyan-400/80 hidden sm:inline">
-                        Schedule &amp; Period Timers
-                      </span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="label-scandi text-cyan-400/80 hidden sm:inline">
+                          Daily Schedule &amp; Reminders
+                        </span>
+                        {renderHeaderControls('Daily Timetable')}
+                      </div>
                     </div>
                     <TimetableSection
                       timetableState={timetableState}
@@ -2854,35 +3203,59 @@ export default function App() {
                       onTogglePeriodComplete={handleTimetableToggleComplete}
                       onUndo={handleTimetableUndo}
                       onRedo={handleTimetableRedo}
-                      onStartPeriodTimer={(period) => {
-                        if (selectedDate < currentSystemDate) return;
-                        handleStartSession(
-                          mapTimetableCategoryToEntryType(period.category),
-                          period.title,
-                          period.category === 'habit' ? period.linkedHabitId : undefined
-                        );
-                      }}
-                      breakBankEnabled={layoutPrefs.breakBank}
                       isCosmicTheme={studioTheme === 'cosmic'}
                       isAmoledTheme={studioTheme === 'amoled'}
                       isPearlTheme={studioTheme === 'pearl'}
                     />
                   </section>
                 );
-              }
-
-              if (secId === 'focus') {
-                return (
-                  <div key="sec-focus-triad" className={`grid ${TRIAD_GRID_CLASSES[visibleTriadCount]} gap-6`}>
+              } else if (secId === 'tasks' && layoutPrefs.tasks && layoutNumbers.tasks) {
+                sectionBody = (
+                  <section id="section-tasks" className="scroll-mt-28 space-y-3">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-emerald-500/25">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {renderDragHandle('Tasks')}
+                        <span className="text-sm font-mono font-bold text-emerald-400 shrink-0">
+                          {layoutNumbers.tasks}.
+                        </span>
+                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-white truncate">
+                          Tasks
+                        </h2>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="label-scandi text-emerald-400/80 hidden sm:inline">
+                          To-Do &amp; Due Dates
+                        </span>
+                        {renderHeaderControls('Tasks')}
+                      </div>
+                    </div>
+                    <TasksSection
+                      tasks={tasks}
+                      onCommitTasks={handleCommitTasks}
+                      storageError={tasksStorageError}
+                      onDismissStorageError={() => setTasksStorageError(null)}
+                      onOpenTaskBoard={() => setCurrentTab('tasks')}
+                      isAmoledTheme={studioTheme === 'amoled'}
+                      isPearlTheme={studioTheme === 'pearl'}
+                    />
+                  </section>
+                );
+              } else if (secId === 'focus') {
+                sectionBody = (
+                  <div className={`grid ${TRIAD_GRID_CLASSES[visibleTriadCount]} gap-6`}>
                     {/* Study Focus Quota Card */}
                     <section id="section-focus" className="scroll-mt-28 space-y-3">
-                      <div className="flex items-baseline gap-2 pb-2 border-b border-emerald-500/25">
-                        <span className="text-sm font-mono font-bold text-emerald-400">
-                          {layoutNumbers.focus}.
-                        </span>
-                        <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-emerald-50">
-                          Focus Quota (6h Target)
-                        </h2>
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-emerald-500/25">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {renderDragHandle('Focus Quota, Break & Sleep')}
+                          <span className="text-sm font-mono font-bold text-emerald-400 shrink-0">
+                            {layoutNumbers.focus}.
+                          </span>
+                          <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-emerald-50 truncate">
+                            Focus Quota (6h Target)
+                          </h2>
+                        </div>
+                        {renderHeaderControls('Focus Quota, Break & Sleep')}
                       </div>
                       <StudyQuotaCard
                         completedStudyMinutesToday={studyMinutesToday}
@@ -2937,6 +3310,10 @@ export default function App() {
                         onStopSession={handleStopSession}
                         onLogPastStudy={(opts) => handleLogPastEntry(opts)}
                         onOpenProgress={() => setProgressModalActivity('study')}
+                        onOpenGamesSettings={() => {
+                          setSettingsInitialTab('games');
+                          setIsSettingsOpen(true);
+                        }}
                       />
                     </section>
 
@@ -3003,28 +3380,31 @@ export default function App() {
                     )}
                   </div>
                 );
-              }
-
-              if (secId === 'habits' && layoutPrefs.habits) {
-                return (
-                  <section key="sec-habits" id="section-habits" className="scroll-mt-28 space-y-3 pt-2">
-                    <div className="flex items-center justify-between pb-2.5 border-b border-purple-500/25">
-                      <div className="flex items-baseline gap-2.5">
-                        <span className="text-sm font-mono font-bold text-purple-400">
+              } else if (secId === 'habits' && layoutPrefs.habits) {
+                sectionBody = (
+                  <section id="section-habits" className="scroll-mt-28 space-y-3 pt-2">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-purple-500/25">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {renderDragHandle('Practice & Habits Hub')}
+                        <span className="text-sm font-mono font-bold text-purple-400 shrink-0">
                           {layoutNumbers.habits}.
                         </span>
-                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-purple-50">
+                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-purple-50 truncate">
                           Practice &amp; Habits Hub
                         </h2>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsHabitsManagerOpen(true)}
-                        className="interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-gradient-to-r from-purple-400 to-fuchsia-300 hover:brightness-110 rounded-lg transition-all cursor-pointer shadow-[0_0_18px_-4px_rgba(192,132,252,0.55)]"
-                      >
-                        <Sliders className="w-3.5 h-3.5" />
-                        <span>Customize / Add Habits</span>
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setIsHabitsManagerOpen(true)}
+                          className="interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-gradient-to-r from-purple-400 to-fuchsia-300 hover:brightness-110 rounded-lg transition-all cursor-pointer shadow-[0_0_18px_-4px_rgba(192,132,252,0.55)]"
+                        >
+                          <Sliders className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Customize / Add Habits</span>
+                          <span className="sm:hidden">Habits</span>
+                        </button>
+                        {renderHeaderControls('Practice & Habits Hub')}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -3059,23 +3439,25 @@ export default function App() {
                     </div>
                   </section>
                 );
-              }
-
-              if (secId === 'timeline') {
-                return (
-                  <section key="sec-timeline" id="section-timeline" className="scroll-mt-28 space-y-3 pt-2">
-                    <div className="flex items-center justify-between pb-2.5 border-b border-cyan-500/25">
-                      <div className="flex items-baseline gap-2.5">
-                        <span className="text-sm font-mono font-bold text-cyan-400">
+              } else if (secId === 'timeline') {
+                sectionBody = (
+                  <section id="section-timeline" className="scroll-mt-28 space-y-3 pt-2">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-cyan-500/25">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {renderDragHandle('Progress & Graphs')}
+                        <span className="text-sm font-mono font-bold text-cyan-400 shrink-0">
                           {layoutNumbers.timeline}.
                         </span>
-                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-cyan-50">
+                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-cyan-50 truncate">
                           Activity Progress &amp; Hourly Flow
                         </h2>
                       </div>
-                      <span className="label-scandi text-cyan-400/80 hidden sm:inline">
-                        Hours · Weeks · Months · Years
-                      </span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="label-scandi text-cyan-400/80 hidden sm:inline">
+                          Hours · Weeks · Months · Years
+                        </span>
+                        {renderHeaderControls('Progress & Graphs')}
+                      </div>
                     </div>
                     <ActivityProgressStudio
                       entries={entries}
@@ -3104,8 +3486,64 @@ export default function App() {
                 );
               }
 
-              return null;
+              if (!sectionBody) return null;
+
+              return (
+                <motion.div
+                  key={`home-sec-${secId}`}
+                  ref={(el) => {
+                    sectionContainerRefs.current[secId] = el;
+                  }}
+                  layout="position"
+                  transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+                  className={`relative transition-opacity duration-150 ${
+                    isBeingDragged ? 'opacity-45' : ''
+                  }`}
+                >
+                  {showDropAbove && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-6 inset-x-0 z-20 flex items-center gap-2"
+                    >
+                      <div className="h-0.5 flex-1 rounded-full bg-emerald-400" />
+                      <span className="px-2 py-0.5 rounded bg-emerald-400 text-zinc-950 text-[10px] font-mono font-bold">
+                        Drop here · #{String(draggedIdx !== -1 && secIdx > draggedIdx ? secIdx : secIdx + 1).padStart(2, '0')}
+                      </span>
+                      <div className="h-0.5 flex-1 rounded-full bg-emerald-400" />
+                    </div>
+                  )}
+                  {sectionBody}
+                  {showDropBelowLast && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-6 inset-x-0 z-20 flex items-center gap-2"
+                    >
+                      <div className="h-0.5 flex-1 rounded-full bg-emerald-400" />
+                      <span className="px-2 py-0.5 rounded bg-emerald-400 text-zinc-950 text-[10px] font-mono font-bold">
+                        Drop here · #{String(orderedHomeSections.length).padStart(2, '0')}
+                      </span>
+                      <div className="h-0.5 flex-1 rounded-full bg-emerald-400" />
+                    </div>
+                  )}
+                </motion.div>
+              );
             })}
+
+            {sectionDrag?.isDragging &&
+              typeof document !== 'undefined' &&
+              createPortal(
+                <div
+                  style={{
+                    left: `${Math.min(window.innerWidth - 240, Math.max(12, sectionDrag.clientX + 14))}px`,
+                    top: `${Math.max(12, Math.min(window.innerHeight - 48, sectionDrag.clientY - 18))}px`,
+                  }}
+                  className="pointer-events-none fixed z-[9998] px-3 py-1.5 rounded-lg border border-emerald-400/70 bg-[var(--surface-panel)]/95 backdrop-blur-md text-xs font-medium text-white shadow-2xl flex items-center gap-2"
+                >
+                  <GripVertical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate max-w-[180px]">{sectionDrag.label}</span>
+                </div>,
+                document.body
+              )}
           </div>
         )}
 
@@ -3179,16 +3617,19 @@ export default function App() {
             onTogglePeriodComplete={handleTimetableToggleComplete}
             onUndo={handleTimetableUndo}
             onRedo={handleTimetableRedo}
-            onStartPeriodTimer={(period) => {
-              if (selectedDate < currentSystemDate) return;
-              handleStartSession(
-                mapTimetableCategoryToEntryType(period.category),
-                period.title,
-                period.category === 'habit' ? period.linkedHabitId : undefined
-              );
-            }}
-            breakBankEnabled={layoutPrefs.breakBank}
             isCosmicTheme={studioTheme === 'cosmic'}
+            isAmoledTheme={studioTheme === 'amoled'}
+            isPearlTheme={studioTheme === 'pearl'}
+          />
+        )}
+
+        {/* Tab: Dedicated Task Board */}
+        {currentTab === 'tasks' && (
+          <TaskBoardTab
+            tasks={tasks}
+            onCommitTasks={handleCommitTasks}
+            storageError={tasksStorageError}
+            onDismissStorageError={() => setTasksStorageError(null)}
             isAmoledTheme={studioTheme === 'amoled'}
             isPearlTheme={studioTheme === 'pearl'}
           />
@@ -3214,6 +3655,7 @@ export default function App() {
           <div id="section-vault" className="scroll-mt-24">
             <VaultOfLostTime
               vaultEntries={vaultEntries}
+              vaultWeeklySummaries={vaultWeeklySummaries}
               unreconciledDays={unreconciledDays}
               onVaultPastDay={handleVaultPastDay}
               onCarryForwardPastDay={handleCarryForwardPastDay}
@@ -3243,19 +3685,28 @@ export default function App() {
         initialTab={settingsInitialTab}
         layoutPrefs={layoutPrefs}
         onToggleSection={handleToggleLayoutSection}
-        onChangeFocusFirst={handleChangeFocusFirst}
+        onReorderSections={handleReorderVisibleHomeSections}
+        onReorderTabs={handleReorderVisibleTabs}
+        onResetLayoutOrder={handleResetLayoutOrder}
         onApplyPreset={handleApplyLayoutPreset}
+        onToggleVaultAutoSummarize={updateVaultAutoSummarize}
         studioTheme={studioTheme}
         onSelectTheme={handleSelectStudioTheme}
         studioTextStyle={studioTextStyle}
         onSelectTextStyle={handleSelectStudioTextStyle}
         onOpenResetInfo={() => setIsResetInfoOpen(true)}
+        onOpenTutorial={() => {
+          setIsSettingsOpen(false);
+          setIsTutorialOpen(true);
+        }}
         reminderSettings={smartReminderSettings}
         onUpdateReminderSettings={handleUpdateReminderSettings}
         onPreviewReminder={(kind) =>
           setReminderPreviewSignal({ nonce: Date.now(), kind })
         }
-        isBlockingModalOpen={isResetInfoOpen || isDayCloseOpen || motivationModalState.isOpen}
+        isBlockingModalOpen={
+          isResetInfoOpen || isDayCloseOpen || motivationModalState.isOpen || !!vaultCompactPrompt
+        }
       />
 
       {/* Smart Reminder Overlay (silenced unless master switch is enabled) */}
@@ -3270,13 +3721,6 @@ export default function App() {
         settings={smartReminderSettings}
         onResumeFocusFromBreak={(ctx) =>
           handleStartSession(ctx.type, ctx.topic, ctx.habitId)
-        }
-        onStartTimetablePeriod={(period) =>
-          handleStartSession(
-            mapTimetableCategoryToEntryType(period.category),
-            period.title,
-            period.category === 'habit' ? period.linkedHabitId : undefined
-          )
         }
         previewSignal={reminderPreviewSignal}
       />
@@ -3336,6 +3780,79 @@ export default function App() {
         />
       )}
 
+      {/* Vault Compaction First-Time Confirmation Modal (nothing deleted before confirmation) */}
+      {vaultCompactPrompt && !isResetInfoOpen && (
+        <div
+          className="fixed inset-0 z-[72] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vault-compact-title"
+        >
+          <div className="w-full max-w-md bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-6 shadow-2xl relative space-y-4">
+            <button
+              type="button"
+              onClick={handleSnoozeVaultCompaction}
+              aria-label="Close prompt"
+              className="absolute top-4 right-4 p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800/80 rounded-lg transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-start gap-3 pr-8">
+              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/35 shrink-0">
+                <Archive className="w-5 h-5 text-amber-300" />
+              </div>
+              <div className="space-y-1">
+                <h2
+                  id="vault-compact-title"
+                  className="font-display text-lg sm:text-xl font-bold tracking-tight text-white"
+                >
+                  Tidy up old Vault entries?
+                </h2>
+                <p className="text-xs font-mono text-amber-300 tabular-nums">
+                  {vaultCompactPrompt.entryCount}{' '}
+                  {vaultCompactPrompt.entryCount === 1 ? 'entry' : 'entries'} from{' '}
+                  {vaultCompactPrompt.weeksCount}{' '}
+                  {vaultCompactPrompt.weeksCount === 1 ? 'week' : 'weeks'},{' '}
+                  {vaultCompactPrompt.totalHours} h total
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs font-sans text-zinc-300 leading-relaxed">
+              Older weeks will keep only a weekly total. You can&apos;t carry forward these old entries afterwards.
+            </p>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleSnoozeVaultCompaction}
+                className="px-3.5 py-2 rounded-xl border border-zinc-800 bg-zinc-950 text-xs font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
+              >
+                Not now
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  setIsResetInfoOpen(true);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-medium text-zinc-100 hover:border-emerald-400/60 transition-colors cursor-pointer"
+              >
+                Export backup first
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmVaultCompaction}
+                className="interactive-press px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-xs font-bold transition-colors cursor-pointer"
+              >
+                Summarize now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Per-Activity Interactive Progress Modal (Triggered from Homepage Cards) */}
       <ActivityProgressModal
         activityFilter={progressModalActivity}
@@ -3352,5 +3869,6 @@ export default function App() {
         isPearlTheme={studioTheme === 'pearl'}
       />
     </div>
+    </MotionConfig>
   );
 }

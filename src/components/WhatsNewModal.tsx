@@ -13,6 +13,7 @@ import {
   DatabaseBackup,
   Gamepad2,
   LayoutGrid,
+  ListTodo,
   MoonStar,
   Orbit,
   Palette,
@@ -30,8 +31,8 @@ import {
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
-export const CURRENT_APP_VERSION = '2.9.0';
-export const RELEASE_CODENAME = 'Pearl Light Theme';
+export const CURRENT_APP_VERSION = '2.10.0';
+export const RELEASE_CODENAME = 'Tasks, Your Order & Cleaner Vault';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -41,32 +42,39 @@ interface WhatsNewModalProps {
 
 const RELEASE_HIGHLIGHTS = [
   {
-    icon: Sun,
-    accent: 'text-rose-400',
-    title: 'Pearl — Clean Light Theme',
+    icon: ListTodo,
+    accent: 'text-emerald-400',
+    title: 'Tasks · Today Focus & Task Board',
     detail:
-      'Pick the new crisp white & blush Pearl theme anytime in Settings > Look with softly colored rose & plum typography — your data is untouched.',
+      'Hero Up Next card, daily progress ring, stars, quick-add ("today" / "tomorrow"), undo, and a full drag-and-drop Tasks tab.',
   },
   {
-    icon: Sparkles,
-    accent: 'text-violet-300',
-    title: 'Custom Startup Intro Sound (Up to 5s)',
+    icon: LayoutGrid,
+    accent: 'text-cyan-300',
+    title: 'Section Order & Top Bar Dropdown',
     detail:
-      'Choose Chime, Cosmic, Rise, or Silent for the welcome intro screen, or upload your own ≤5s sound clip in Settings > Reminders.',
+      'Reorder Homepage sections by drag, arrows, or presets, plus a collapsible Top Bar Customization dropdown in Settings.',
   },
   {
     icon: CalendarClock,
     accent: 'text-cyan-300',
-    title: 'Cleaner Default Layout (Timetable Opt-In)',
+    title: 'Simpler Timetable & Vault Weekly Totals',
     detail:
-      'Timetable now starts off by default for a streamlined homepage — flip it on anytime in Settings > Layout.',
+      'Timetable stays focused on planning and alerts, while Vault groups older weeks into weekly summaries after confirmation.',
+  },
+  {
+    icon: Gamepad2,
+    accent: 'text-violet-300',
+    title: 'Games Tab, Software Size & Day Logout Polish',
+    detail:
+      'Added Games preview in Settings, software size & joined date footer, manual tutorial replay, and matched Day Logout styling.',
   },
   {
     icon: ShieldCheck,
     accent: 'text-emerald-400',
-    title: 'All Saved Data Stays Untouched',
+    title: 'Your Data Stays Untouched',
     detail:
-      'Existing logs, Vault hours, carried debt, habits, and XP stay 100% intact across theme switches and backups.',
+      'All saved entries, Vault hours, carried debt, habits, and XP stay 100% intact.',
   },
 ];
 
@@ -98,6 +106,25 @@ const COMING_SOON_ITEMS = [
 ];
 
 const EARLIER_RELEASES = [
+  {
+    version: 'v2.9.0 · Pearl Light Theme',
+    items: [
+      {
+        icon: Sun,
+        accent: 'text-rose-400',
+        title: 'Pearl — Clean Light Theme',
+        detail:
+          'Added the crisp white & blush Pearl light theme in Settings > Look with softly colored rose & plum ink.',
+      },
+      {
+        icon: Sparkles,
+        accent: 'text-violet-300',
+        title: 'Custom Intro Sound & Cleaner Defaults',
+        detail:
+          'Added custom ≤5s startup intro sound support in Settings > Reminders and Timetable opt-in default.',
+      },
+    ],
+  },
   {
     version: 'v2.8.0 · Timetable Studio & Smart Reminders',
     items: [
@@ -461,7 +488,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
             }}
             className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
           >
-            <span>Earlier Releases (v2.8.0, v2.7.0, v2.6.x, v2.5.x &amp; v2.4.0)</span>
+            <span>Earlier Releases (v2.9.0, v2.8.0, v2.7.0, v2.6.x &amp; earlier)</span>
             <ChevronDown
               className={`w-3.5 h-3.5 transition-transform duration-200 ${
                 showPrevious ? 'rotate-180' : ''

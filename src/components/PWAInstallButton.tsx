@@ -1,4 +1,4 @@
-import { Check, Download, Monitor, Sparkles, X } from 'lucide-react';
+import { Download, Monitor, Sparkles, X } from 'lucide-react';
 import React, { useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
@@ -21,12 +21,7 @@ export const PWAInstallButton: React.FC = () => {
   };
 
   if (isInstalled) {
-    return (
-      <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 rounded-lg">
-        <Check className="w-3.5 h-3.5" />
-        <span>Desktop App Active</span>
-      </div>
-    );
+    return null;
   }
 
   return (

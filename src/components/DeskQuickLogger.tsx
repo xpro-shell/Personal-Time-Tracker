@@ -502,7 +502,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
             </span>
           )}
 
-          {/* Shady Moody Day Logout (OTD) vs Luminous Day Login */}
+          {/* Day Logout (OTD) vs Day Login */}
           {deskEnabled && (
             <button
               type="button"
@@ -510,12 +510,16 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                 playDeskClick();
                 onDayBoundary(isDeskLoggedIn ? 'stop' : 'start');
               }}
-              className={`interactive-press flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg border transition-all whitespace-nowrap cursor-pointer ${
+              className={`interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
                 isDeskLoggedIn
-                  ? 'bg-gradient-to-b from-zinc-900 via-zinc-950 to-black border-zinc-700/90 text-zinc-300 shadow-[0_6px_24px_rgba(0,0,0,0.9)] hover:from-red-950/90 hover:via-zinc-950 hover:to-black hover:border-red-500/70 hover:text-red-200'
+                  ? isPearlTheme
+                    ? 'bg-[#fff1f2] border-[#fda4af] text-[#be123c] hover:bg-[#ffe4e6] hover:border-[#fb7185]'
+                    : 'bg-zinc-900/90 border-zinc-700/80 text-zinc-200 hover:bg-red-500/15 hover:border-red-500/50 hover:text-red-200'
+                  : isPearlTheme
+                  ? 'bg-[#be123c] border-[#be123c] text-[#ffffff] hover:bg-[#9f1239]'
                   : isCosmicTheme
-                  ? 'bg-gradient-to-r from-cyan-400 via-indigo-300 to-violet-300 border-cyan-200 text-zinc-950 hover:brightness-110 shadow-[0_0_22px_-4px_rgba(34,211,238,0.6)]'
-                  : 'bg-gradient-to-r from-emerald-400 to-teal-300 border-emerald-300 text-zinc-950 hover:brightness-110 shadow-[0_0_20px_-4px_rgba(52,211,153,0.65)]'
+                  ? 'bg-cyan-400 border-cyan-300 text-zinc-950 hover:bg-cyan-300'
+                  : 'bg-emerald-400 border-emerald-300 text-zinc-950 hover:bg-emerald-300'
               }`}
               title={
                 isDeskLoggedIn
@@ -525,12 +529,16 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
             >
               {isDeskLoggedIn ? (
                 <>
-                  <LogOut className="w-3.5 h-3.5 opacity-80" />
+                  <LogOut
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      isPearlTheme ? 'text-[#be123c]' : 'text-rose-400'
+                    }`}
+                  />
                   <span>Day Logout (OTD)</span>
                 </>
               ) : (
                 <>
-                  <LogIn className="w-3.5 h-3.5" />
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
                   <span>Day Login</span>
                 </>
               )}

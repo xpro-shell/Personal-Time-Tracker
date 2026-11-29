@@ -2,6 +2,7 @@ import {
   Calculator,
   FlaskConical,
   Gamepad2,
+  Lock,
   Send,
   Sparkles,
   TrendingUp,
@@ -287,36 +288,33 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
 
   return (
     <div className="relative flex justify-end items-center pt-1">
-      {/* Compact Circular RankPulse AI Option + Highlighted "In Beta / In Testing" Tag */}
+      {/* Locked RankPulse AI Option + "Coming soon" Tag */}
       {!isOpen && (
         <div className="flex items-center gap-2.5">
           <div className="text-right">
             <div className="flex items-center justify-end gap-1.5 text-xs font-semibold text-zinc-100">
               <span>RankPulse AI</span>
-              <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/45 text-amber-300 text-[10px] font-mono uppercase tracking-wider">
-                In Beta · Testing
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-700/80 text-zinc-400 text-[10px] font-mono uppercase tracking-wider">
+                <Lock className="w-2.5 h-2.5" />
+                <span>Coming soon</span>
               </span>
             </div>
             <p className="text-[11px] font-sans text-zinc-400">
-              {deskEnabled
-                ? 'Ask 1-week % growth, desk time & all-time stats'
-                : 'Ask 1-week % growth & all-time stats'}
+              AI growth coach · Available in an upcoming update
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => {
-              playDeskClick();
-              setIsOpen(true);
-            }}
-            className="group relative w-12 h-12 rounded-full bg-gradient-to-br from-cyan-400 via-emerald-400 to-teal-300 text-zinc-950 flex items-center justify-center shadow-[0_6px_24px_-4px_rgba(34,211,238,0.6)] hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer shrink-0 ring-2 ring-amber-400/50 ring-offset-2 ring-offset-[#111216]"
-            title="Open RankPulse AI Growth Coach (In Beta · Testing)"
-            aria-label="Open RankPulse AI Growth Coach (In Beta · Testing)"
+            disabled
+            aria-disabled="true"
+            className="relative w-12 h-12 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-zinc-300 flex items-center justify-center opacity-80 cursor-not-allowed shrink-0"
+            title="RankPulse AI — Coming soon"
+            aria-label="RankPulse AI — Coming soon (Locked)"
           >
-            <Gamepad2 className="w-5 h-5" />
-            <span className="absolute -top-1.5 -right-1 px-1 py-0.2 rounded bg-amber-400 text-zinc-950 text-[8px] font-mono font-extrabold tracking-tight shadow">
-              BETA
+            <Lock className="w-4 h-4" />
+            <span className="absolute -top-1.5 -right-1 px-1 py-0.2 rounded bg-zinc-800 border border-zinc-700 text-zinc-300 text-[8px] font-mono font-bold tracking-tight shadow">
+              SOON
             </span>
           </button>
         </div>

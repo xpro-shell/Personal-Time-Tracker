@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 Application Interruption
               </h2>
               <p className="text-xs text-zinc-400 mt-1">
-                The desk tracker encountered an unexpected issue while loading data.
+                Personal Time Tracker encountered an unexpected issue while loading data.
               </p>
             </div>
             {this.state.error && (
@@ -57,7 +57,7 @@ export class ErrorBoundary extends Component<Props, State> {
               className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-zinc-950 bg-zinc-100 rounded-lg hover:bg-white transition-colors cursor-pointer w-full"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Reload Desk Tracker</span>
+              <span>Reload Homepage</span>
             </button>
           </div>
         </div>

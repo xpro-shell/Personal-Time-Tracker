@@ -11,7 +11,6 @@ import {
   Edit3,
   GripVertical,
   LayoutList,
-  Play,
   Plus,
   Sparkles,
   Sunrise,
@@ -79,8 +78,6 @@ interface TimetableSectionProps {
   onTogglePeriodComplete: (occurrenceKey: string) => void;
   onUndo: () => void;
   onRedo: () => void;
-  onStartPeriodTimer: (period: TimetablePeriod) => void;
-  breakBankEnabled?: boolean;
   isCosmicTheme?: boolean;
   isAmoledTheme?: boolean;
   isPearlTheme?: boolean;
@@ -314,8 +311,6 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
   onTogglePeriodComplete,
   onUndo,
   onRedo,
-  onStartPeriodTimer,
-  breakBankEnabled = true,
   isCosmicTheme = false,
   isAmoledTheme = false,
   isPearlTheme = false,
@@ -527,20 +522,6 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
     }
     playDeskClick();
     setPendingTemplateId(templateId);
-  };
-
-  const canStartPeriod = (period: TimetablePeriod) => {
-    if (isPastDate) return false;
-    if (period.category === 'break' && !breakBankEnabled) return false;
-    return true;
-  };
-
-  const getStartDisabledReason = (period: TimetablePeriod) => {
-    if (isPastDate) return 'Past date — switch to Today to start a live timer';
-    if (period.category === 'break' && !breakBankEnabled) {
-      return 'Break Bank is turned off in Settings';
-    }
-    return `Start live ${period.category} timer for "${period.title}"`;
   };
 
   const { activePeriod, nextPeriod, nextStartsInMins } = useMemo(() => {
@@ -1215,6 +1196,9 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
               Daily Timetable &amp; Built-In Alerts
             </h3>
           </div>
+          <p className="text-xs font-sans text-zinc-400">
+            Plan your day and get reminders. Track time with your normal timers.
+          </p>
           {/* Quiet Zero-Pill Metadata Line */}
           <div className="flex flex-wrap items-center gap-2 text-xs font-sans text-zinc-400 tabular-nums">
             <span>
@@ -1273,19 +1257,6 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                   <span>
                     Now: {activePeriod.title} ({activePeriod.startTime}–{activePeriod.endTime})
                   </span>
-                  {canStartPeriod(activePeriod) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playDeskClick();
-                        onStartPeriodTimer(activePeriod);
-                      }}
-                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-400 text-zinc-950 text-[10px] font-bold hover:bg-cyan-300 cursor-pointer"
-                    >
-                      <Play className="w-2.5 h-2.5 fill-current" />
-                      <span>Start</span>
-                    </button>
-                  )}
                 </span>
               </>
             )}
@@ -1746,24 +1717,6 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
-                            disabled={!canStartPeriod(period)}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (!canStartPeriod(period)) return;
-                              playDeskClick();
-                              onStartPeriodTimer(period);
-                            }}
-                            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
-                              canStartPeriod(period) ? `${cStyle.button} cursor-pointer` : 'bg-zinc-800 text-zinc-400'
-                            }`}
-                            title={getStartDisabledReason(period)}
-                          >
-                            <Play className="w-3 h-3 fill-current" />
-                            <span className="hidden sm:inline">Start</span>
-                          </button>
-                          <button
-                            type="button"
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -2002,23 +1955,6 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                                   </div>
                                 </div>
                               </div>
-
-                              <button
-                                type="button"
-                                disabled={!canStartPeriod(period)}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (!canStartPeriod(period)) return;
-                                  playDeskClick();
-                                  onStartPeriodTimer(period);
-                                }}
-                                className={`px-2 py-1 rounded text-[10px] font-bold shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${
-                                  canStartPeriod(period) ? `${cStyle.button} cursor-pointer` : 'bg-zinc-800 text-zinc-400'
-                                }`}
-                                title={getStartDisabledReason(period)}
-                              >
-                                Start
-                              </button>
                             </div>
                             <div className="h-1 w-full rounded-full bg-black/45 overflow-hidden">
                               <div
@@ -2265,21 +2201,6 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                                     <span className="truncate">
                                       {period.startTime}–{period.endTime}
                                     </span>
-                                    <button
-                                      type="button"
-                                      disabled={!canStartPeriod(period)}
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (!canStartPeriod(period)) return;
-                                        playDeskClick();
-                                        onStartPeriodTimer(period);
-                                      }}
-                                      className="text-cyan-300 hover:text-white font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
-                                      title={getStartDisabledReason(period)}
-                                    >
-                                      Start
-                                    </button>
                                   </div>
                                 )}
 
@@ -2433,22 +2354,6 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={!canStartPeriod(period)}
-                        onClick={() => {
-                          if (!canStartPeriod(period)) return;
-                          playDeskClick();
-                          onStartPeriodTimer(period);
-                        }}
-                        className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed ${
-                          canStartPeriod(period) ? `${cStyle.button} cursor-pointer` : 'bg-zinc-800 text-zinc-400'
-                        }`}
-                        title={getStartDisabledReason(period)}
-                      >
-                        <Play className="w-3 h-3 fill-current" />
-                        <span>Start Timer</span>
-                      </button>
                       <button
                         type="button"
                         onClick={() => openEditPeriod(period)}
@@ -2756,7 +2661,7 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium text-zinc-300">
-                    Tracker Mode (on Start)
+                    Category
                   </label>
                   <select
                     value={draftCategory}

@@ -73,6 +73,14 @@ export interface VaultEntry {
   createdAt: string;
 }
 
+export interface VaultWeekSummary {
+  weekStart: string; // 'YYYY-MM-DD' (Monday)
+  totalHoursLost: number;
+  studyHoursLost: number;
+  breakHoursLost: number;
+  entryCount: number;
+}
+
 export interface ReviewItem {
   id: string;
   userId: string;

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  Lock,
   Pause,
   Play,
   Plus,
@@ -49,6 +50,7 @@ interface StudyQuotaCardProps {
     note?: string;
   }) => void;
   onOpenProgress?: () => void;
+  onOpenGamesSettings?: () => void;
 }
 
 const QUICK_TOPICS = ['Deep Work', 'DSA / Coding', 'System Design', 'Revision'];
@@ -99,6 +101,7 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
   onStopSession,
   onLogPastStudy,
   onOpenProgress,
+  onOpenGamesSettings,
 }) => {
   const [studyTopicInput, setStudyTopicInput] = useState('');
 
@@ -326,6 +329,20 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-zinc-400 shrink-0 ml-auto">
+            {onOpenGamesSettings && (
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  onOpenGamesSettings();
+                }}
+                title="Available in the next update"
+                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full border border-zinc-700/80 bg-zinc-900/80 text-[11px] font-mono text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
+                <span>Game modes</span>
+              </button>
+            )}
             {canToggleDayOff && onToggleDayOff && (
               <button
                 type="button"

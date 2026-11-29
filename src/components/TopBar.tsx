@@ -1,6 +1,8 @@
-import { Check, Clock, Edit2, HardDrive, Settings, Sparkles } from 'lucide-react';
-import React, { useState } from 'react';
+import { Check, Clock, Edit2, GripVertical, HardDrive, Settings, Sparkles } from 'lucide-react';
+import { Reorder } from 'motion/react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useLocalProfile } from '../context/LocalProfileContext';
+import { AppTabId, DEFAULT_TAB_ORDER } from '../hooks/useLayoutPrefs';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TimeCoreLogo } from './TimeCoreLogo';
 import { CURRENT_APP_VERSION } from './WhatsNewModal';
@@ -8,9 +10,12 @@ import { CURRENT_APP_VERSION } from './WhatsNewModal';
 interface TopBarProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
+  tabOrder?: AppTabId[];
+  onReorderTabs?: (visibleOrder: AppTabId[]) => void;
   vaultCount?: number;
   achievementsCount?: number;
   showAchievementsTab?: boolean;
+  showTasksTab?: boolean;
   onOpenSettings?: () => void;
   onOpenResetInfo?: () => void;
   onReplayIntro?: () => void;
@@ -21,9 +26,12 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   currentTab,
   onSelectTab,
+  tabOrder = DEFAULT_TAB_ORDER,
+  onReorderTabs,
   vaultCount = 0,
   achievementsCount = 0,
   showAchievementsTab = true,
+  showTasksTab = true,
   onOpenSettings,
   onOpenResetInfo,
   onReplayIntro,
@@ -33,16 +41,27 @@ export const TopBar: React.FC<TopBarProps> = ({
   const { profile, updateDisplayName } = useLocalProfile();
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(profile.displayName || 'Focus Pilot');
+  const lastTabDragEndedAtRef = useRef(0);
 
-  const navLinks = [
-    { id: 'desk', label: 'Desk Tracker' },
-    { id: 'timeline', label: 'Progress & Graphs' },
-    { id: 'timetable', label: 'Timetable & Focus' },
-    ...(showAchievementsTab
-      ? [{ id: 'achievements', label: `Achievements${achievementsCount > 0 ? ` (${achievementsCount})` : ''}` }]
-      : []),
-    { id: 'vault', label: `Vault of Lost Time${vaultCount > 0 ? ` (${vaultCount})` : ''}` },
-  ];
+  const navLinks = useMemo(() => {
+    const labelMap: Record<AppTabId, string> = {
+      desk: 'Homepage',
+      timeline: 'Progress & Graphs',
+      timetable: 'Timetable & Focus',
+      tasks: 'Tasks',
+      achievements: `Achievements${achievementsCount > 0 ? ` (${achievementsCount})` : ''}`,
+      vault: `Vault of Lost Time${vaultCount > 0 ? ` (${vaultCount})` : ''}`,
+    };
+    return tabOrder
+      .filter((id) => {
+        if (id === 'achievements') return showAchievementsTab;
+        if (id === 'tasks') return showTasksTab;
+        return true;
+      })
+      .map((id) => ({ id, label: labelMap[id] }));
+  }, [tabOrder, showAchievementsTab, showTasksTab, achievementsCount, vaultCount]);
+
+  const visibleTabIds = useMemo(() => navLinks.map((l) => l.id), [navLinks]);
 
   const handleSaveName = () => {
     if (draftName.trim()) {
@@ -70,23 +89,52 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         </div>
 
-        {/* Zone 2: Desktop Scandinavian Minimal Navigation Links */}
-        <nav className="hidden lg:flex items-center gap-6 text-[11px] font-sans uppercase tracking-[0.12em] font-medium text-zinc-400">
+        {/* Zone 2: Desktop Minimal Navigation Links (Smoothly Drag-to-Reorder) */}
+        <Reorder.Group
+          as="nav"
+          axis="x"
+          values={visibleTabIds}
+          onReorder={(newOrder) => onReorderTabs?.(newOrder)}
+          aria-label="Primary navigation (drag tabs to reorder)"
+          className="hidden lg:flex items-center gap-4 text-[11px] font-sans uppercase tracking-[0.12em] font-medium text-zinc-400"
+        >
           {navLinks.map((link) => (
-            <button
+            <Reorder.Item
               key={link.id}
-              type="button"
-              onClick={() => onSelectTab(link.id)}
-              className={`transition-colors whitespace-nowrap shrink-0 py-1 border-b cursor-pointer ${
-                currentTab === link.id
-                  ? 'text-white border-emerald-400 font-semibold'
-                  : 'border-transparent hover:text-zinc-200'
-              }`}
+              value={link.id}
+              as="div"
+              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+              whileDrag={{ scale: 1.04, zIndex: 25 }}
+              onDragStart={() => {
+                lastTabDragEndedAtRef.current = Date.now();
+              }}
+              onDragEnd={() => {
+                lastTabDragEndedAtRef.current = Date.now();
+              }}
+              className="group/nav relative flex items-center select-none shrink-0"
             >
-              {link.label}
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (Date.now() - lastTabDragEndedAtRef.current < 200) return;
+                  onSelectTab(link.id);
+                }}
+                title="Click to open · Drag left or right to reorder"
+                className={`inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 py-1 border-b cursor-grab active:cursor-grabbing ${
+                  currentTab === link.id
+                    ? 'text-white border-emerald-400 font-semibold'
+                    : 'border-transparent hover:text-zinc-200'
+                }`}
+              >
+                <GripVertical
+                  className="w-2.5 h-2.5 opacity-0 group-hover/nav:opacity-60 transition-opacity shrink-0 -ml-1"
+                  aria-hidden="true"
+                />
+                <span>{link.label}</span>
+              </button>
+            </Reorder.Item>
           ))}
-        </nav>
+        </Reorder.Group>
 
         {/* Zone 3: Offline Local Pilot Profile + Reset + Install */}
         <div className="flex items-center gap-2 shrink-0">

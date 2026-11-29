@@ -10,12 +10,19 @@ import {
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
-import { VaultEntry } from '../types/tracker';
-import { formatLocalYMD } from './DateNavigator';
+import { formatLocalYMD, shiftYmd } from '../lib/sessionRollover';
+import {
+  getLocalWeekMondayYmd,
+  getWeekRangeLabel,
+  normalizeVaultEntryYmd,
+  roundHours2,
+} from '../lib/vaultSummary';
+import { VaultEntry, VaultWeekSummary } from '../types/tracker';
 import { UnreconciledPastDay } from './PastDayAuditBanner';
 
 interface VaultOfLostTimeProps {
   vaultEntries: VaultEntry[];
+  vaultWeeklySummaries?: VaultWeekSummary[];
   unreconciledDays?: UnreconciledPastDay[];
   onVaultPastDay?: (day: UnreconciledPastDay, reason?: string) => void;
   onCarryForwardPastDay?: (day: UnreconciledPastDay, reason: string) => void;
@@ -23,7 +30,7 @@ interface VaultOfLostTimeProps {
   onUpdateVaultNote?: (entryId: string, newReason: string) => void;
 }
 
-type VaultScope = 'week' | 'past' | 'total';
+type VaultScope = 'week' | 'last_week' | 'all_time';
 
 function getCurrentWeekRange(): {
   weekStartYmd: string;
@@ -46,65 +53,115 @@ function getCurrentWeekRange(): {
 
 export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
   vaultEntries,
+  vaultWeeklySummaries = [],
   unreconciledDays = [],
   onVaultPastDay,
   onCarryForwardPastDay,
   onCarryForwardVaultEntry,
   onUpdateVaultNote,
 }) => {
-  // Default to "This Week" lost time, with options for Past Vault and Total All-Time
+  // Default to "This Week" lost time, with options for Last Week and All Time
   const [vaultScope, setVaultScope] = useState<VaultScope>('week');
 
   const { weekStartYmd, weekEndYmd, weekLabel } = useMemo(() => getCurrentWeekRange(), []);
+  const lastWeekStartYmd = useMemo(() => shiftYmd(weekStartYmd, -7), [weekStartYmd]);
+  const lastWeekEndYmd = useMemo(() => shiftYmd(weekStartYmd, -1), [weekStartYmd]);
+  const lastWeekLabel = useMemo(() => getWeekRangeLabel(lastWeekStartYmd), [lastWeekStartYmd]);
 
-  const { thisWeekEntries, pastEntries, thisWeekHours, pastHours, totalHoursLost } = useMemo(() => {
+  const {
+    thisWeekEntries,
+    thisWeekHours,
+    lastWeekSummary,
+    allTimeTotalHours,
+    allTimeStudyHours,
+    allTimeBreakHours,
+    allTimeWeeksCount,
+    allTimeEntryCount,
+  } = useMemo(() => {
     const weekList: VaultEntry[] = [];
-    const pastList: VaultEntry[] = [];
     let weekHrs = 0;
-    let pastHrs = 0;
-    let totalHrs = 0;
+    let rawTotalHrs = 0;
+    let rawStudyHrs = 0;
+    let rawBreakHrs = 0;
+    let rawCount = 0;
+    const weekMondays = new Set<string>();
 
-    vaultEntries.forEach((entry) => {
-      const hrs = entry.hoursLost || 0;
-      totalHrs += hrs;
-      let normalizedYmd = entry.date || '';
-      if (normalizedYmd.length > 10) {
-        const parsed = new Date(normalizedYmd);
-        if (!isNaN(parsed.getTime())) {
-          normalizedYmd = formatLocalYMD(parsed);
-        }
+    let lwTotal = 0;
+    let lwStudy = 0;
+    let lwBreak = 0;
+    let lwCount = 0;
+
+    for (const s of vaultWeeklySummaries) {
+      rawTotalHrs += s.totalHoursLost || 0;
+      rawStudyHrs += s.studyHoursLost || 0;
+      rawBreakHrs += s.breakHoursLost || 0;
+      rawCount += s.entryCount || 0;
+      if (s.entryCount > 0 || s.totalHoursLost > 0) {
+        weekMondays.add(s.weekStart);
       }
-      if (normalizedYmd >= weekStartYmd && normalizedYmd <= weekEndYmd) {
+      if (s.weekStart === lastWeekStartYmd) {
+        lwTotal += s.totalHoursLost || 0;
+        lwStudy += s.studyHoursLost || 0;
+        lwBreak += s.breakHoursLost || 0;
+        lwCount += s.entryCount || 0;
+      }
+    }
+
+    for (const entry of vaultEntries) {
+      const hrs = entry.hoursLost || 0;
+      const isStudy = entry.type === 'unreconciled_study_debt';
+      const isBreak = entry.type === 'unreconciled_break';
+      rawTotalHrs += hrs;
+      if (isStudy) rawStudyHrs += hrs;
+      else if (isBreak) rawBreakHrs += hrs;
+      rawCount += 1;
+
+      const normalizedYmd = normalizeVaultEntryYmd(entry.date || '');
+      if (normalizedYmd) {
+        weekMondays.add(getLocalWeekMondayYmd(normalizedYmd));
+      }
+
+      if (normalizedYmd && normalizedYmd >= weekStartYmd && normalizedYmd <= weekEndYmd) {
         weekList.push(entry);
         weekHrs += hrs;
-      } else {
-        pastList.push(entry);
-        pastHrs += hrs;
+      } else if (
+        normalizedYmd &&
+        normalizedYmd >= lastWeekStartYmd &&
+        normalizedYmd <= lastWeekEndYmd
+      ) {
+        lwTotal += hrs;
+        if (isStudy) lwStudy += hrs;
+        else if (isBreak) lwBreak += hrs;
+        lwCount += 1;
       }
-    });
+    }
 
     return {
       thisWeekEntries: weekList,
-      pastEntries: pastList,
-      thisWeekHours: Math.round(weekHrs * 10) / 10,
-      pastHours: Math.round(pastHrs * 10) / 10,
-      totalHoursLost: Math.round(totalHrs * 10) / 10,
+      thisWeekHours: roundHours2(weekHrs),
+      lastWeekSummary: {
+        weekStart: lastWeekStartYmd,
+        weekLabel: lastWeekLabel,
+        totalHoursLost: roundHours2(lwTotal),
+        studyHoursLost: roundHours2(lwStudy),
+        breakHoursLost: roundHours2(lwBreak),
+        entryCount: lwCount,
+      },
+      allTimeTotalHours: roundHours2(rawTotalHrs),
+      allTimeStudyHours: roundHours2(rawStudyHrs),
+      allTimeBreakHours: roundHours2(rawBreakHrs),
+      allTimeWeeksCount: weekMondays.size,
+      allTimeEntryCount: rawCount,
     };
-  }, [vaultEntries, weekStartYmd, weekEndYmd]);
-
-  const displayedEntries =
-    vaultScope === 'week'
-      ? thisWeekEntries
-      : vaultScope === 'past'
-      ? pastEntries
-      : vaultEntries;
-
-  const displayedHours =
-    vaultScope === 'week'
-      ? thisWeekHours
-      : vaultScope === 'past'
-      ? pastHours
-      : totalHoursLost;
+  }, [
+    vaultEntries,
+    vaultWeeklySummaries,
+    weekStartYmd,
+    weekEndYmd,
+    lastWeekStartYmd,
+    lastWeekEndYmd,
+    lastWeekLabel,
+  ]);
 
   // Interactive state for editing reason or carrying forward an archived Vault entry
   const [activeVaultId, setActiveVaultId] = useState<string | null>(null);
@@ -168,7 +225,7 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
   return (
     <div className="space-y-6">
       {/* Overview Card */}
-      <div className="studio-card p-6 rounded-2xl bg-[#121215] border border-zinc-800/90 space-y-5">
+      <div className="studio-card p-6 rounded-2xl bg-[var(--surface-card)] border border-zinc-800/90 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800">
@@ -179,116 +236,116 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                 Vault of Lost Time
               </h2>
               <p className="label-scandi text-zinc-400 mt-1">
-                Default: This Week ({weekLabel}) · Switch to Past or Total anytime
+                This Week ({weekLabel}) · Older weeks summarized automatically
               </p>
             </div>
           </div>
 
-          {/* Scope Switcher: This Week (Default) | Past Vault | Total All-Time */}
-          <div className="flex items-center gap-1 p-1 bg-zinc-950 border border-zinc-800 rounded-xl text-xs font-mono shrink-0">
+          {/* Scope Switcher: This Week | Last Week | All Time */}
+          <div
+            role="tablist"
+            aria-label="Vault time scope"
+            className="flex items-center gap-1 p-1 bg-zinc-950 border border-zinc-800 rounded-xl text-xs font-mono shrink-0"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={vaultScope === 'week'}
               onClick={() => {
                 playDeskClick();
                 setVaultScope('week');
               }}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                 vaultScope === 'week'
                   ? 'bg-emerald-400 text-zinc-950 font-bold shadow-sm'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              This Week ({thisWeekHours}h)
+              This Week
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={vaultScope === 'last_week'}
               onClick={() => {
                 playDeskClick();
-                setVaultScope('past');
+                setVaultScope('last_week');
               }}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                vaultScope === 'past'
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                vaultScope === 'last_week'
                   ? 'bg-amber-400 text-zinc-950 font-bold shadow-sm'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              Past Vault ({pastHours}h)
+              Last Week
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={vaultScope === 'all_time'}
               onClick={() => {
                 playDeskClick();
-                setVaultScope('total');
+                setVaultScope('all_time');
               }}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                vaultScope === 'total'
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                vaultScope === 'all_time'
                   ? 'bg-zinc-100 text-zinc-950 font-bold shadow-sm'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              Total ({totalHoursLost}h)
+              All Time
             </button>
           </div>
         </div>
 
         <p className="text-xs font-sans text-zinc-300/90 max-w-3xl leading-relaxed">
-          Uncompleted focus hours are sealed here so tomorrow stays clean. By default, this ledger highlights <strong className="text-emerald-300">This Week&apos;s</strong> lost time—switch tabs above to inspect <strong className="text-amber-300">Past Vault</strong> history or <strong className="text-white">Total All-Time</strong> hours, and write an honest reason anytime to carry hours forward.
+          Older weeks are summarized. Recover lost time within the week.
         </p>
 
+        {/* Quick Overview Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-4 bg-zinc-950/80 border border-emerald-500/35 rounded-xl">
             <span className="label-scandi text-emerald-400 block mb-1.5">
-              {vaultScope === 'week'
-                ? 'This Week Lost Time'
-                : vaultScope === 'past'
-                ? 'Past Vault Lost Time'
-                : 'Total All-Time Lost'}
+              This Week
             </span>
             <div className="text-2xl sm:text-3xl font-bold font-mono text-white tabular-nums">
-              {displayedHours} hours
+              {thisWeekHours} h
             </div>
             <span className="text-[11px] font-sans text-zinc-400">
-              {displayedEntries.length} archived {displayedEntries.length === 1 ? 'entry' : 'entries'} in view
+              {thisWeekEntries.length} {thisWeekEntries.length === 1 ? 'entry' : 'entries'} recoverable
+            </span>
+          </div>
+
+          <div className="p-4 bg-zinc-950/80 border border-zinc-800 rounded-xl">
+            <span className="label-scandi text-amber-300 block mb-1.5">
+              Last Week
+            </span>
+            <div className="text-2xl sm:text-3xl font-bold font-mono text-white tabular-nums">
+              {lastWeekSummary.totalHoursLost} h
+            </div>
+            <span className="text-[11px] font-sans text-zinc-400">
+              {lastWeekLabel} · {lastWeekSummary.entryCount}{' '}
+              {lastWeekSummary.entryCount === 1 ? 'entry' : 'entries'}
             </span>
           </div>
 
           <div className="p-4 bg-zinc-950/80 border border-zinc-800 rounded-xl">
             <span className="label-scandi text-zinc-400 block mb-1.5">
-              Vault Breakdown
+              All Time
             </span>
-            <div className="space-y-1 text-xs font-mono">
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-400">This Week:</span>
-                <span className="text-emerald-300 font-bold">{thisWeekHours}h ({thisWeekEntries.length})</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-400">Past Weeks:</span>
-                <span className="text-amber-300 font-bold">{pastHours}h ({pastEntries.length})</span>
-              </div>
-              <div className="flex items-center justify-between border-t border-zinc-800/80 pt-1">
-                <span className="text-zinc-300">Grand Total:</span>
-                <span className="text-white font-bold">{totalHoursLost}h ({vaultEntries.length})</span>
-              </div>
+            <div className="text-2xl sm:text-3xl font-bold font-mono text-white tabular-nums">
+              {allTimeTotalHours} h
             </div>
-          </div>
-
-          <div className="p-4 bg-zinc-950/80 border border-zinc-800 rounded-xl">
-            <span className="label-scandi text-emerald-400 block mb-1.5">
-              Recovery Rule
-            </span>
-            <div className="text-xs font-mono text-zinc-100 font-semibold mt-1">
-              Write Reason → Carry Forward
-            </div>
-            <span className="text-[11px] font-sans text-zinc-400 block mt-1">
-              Reclaim lost hours back into your active Study Quota
+            <span className="text-[11px] font-sans text-zinc-400">
+              Across {allTimeWeeksCount} {allTimeWeeksCount === 1 ? 'week' : 'weeks'}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Pending Unarchived Past Days */}
-      {unreconciledDays.length > 0 && (
-        <div className="studio-card p-5 rounded-2xl bg-[#121215] border border-zinc-700 space-y-3">
+      {/* Pending Unarchived Past Days (This Week) */}
+      {vaultScope === 'week' && unreconciledDays.length > 0 && (
+        <div className="studio-card p-5 rounded-2xl bg-[var(--surface-card)] border border-zinc-700 space-y-3">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-emerald-400 shrink-0" />
             <h3 className="font-display text-lg font-bold tracking-tight text-white">
@@ -330,7 +387,7 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                           className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-400 hover:bg-emerald-300 text-zinc-950 font-semibold rounded-lg text-xs transition-colors cursor-pointer"
                         >
                           <ArrowRightCircle className="w-3.5 h-3.5" />
-                          <span>Write Reason & Carry Forward</span>
+                          <span>Write Reason &amp; Carry Forward</span>
                         </button>
                       )}
 
@@ -393,154 +450,250 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
         </div>
       )}
 
-      {/* Vault Archive Ledger with Write Reason & Carry Forward */}
-      <div className="studio-card p-6 rounded-2xl bg-[#121215] border border-zinc-800/80">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">
-            {vaultScope === 'week'
-              ? `This Week's Write-Off Ledger (${thisWeekEntries.length})`
-              : vaultScope === 'past'
-              ? `Past Vault Archive (${pastEntries.length})`
-              : `Complete All-Time Vault Ledger (${vaultEntries.length})`}
-          </h3>
-          <span className="label-scandi text-zinc-500">
-            Write a reason to reclaim & carry forward any entry
-          </span>
-        </div>
+      {/* Scope Content */}
+      {vaultScope === 'week' && (
+        <div className="studio-card p-6 rounded-2xl bg-[var(--surface-card)] border border-zinc-800/80">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">
+              This Week&apos;s Write-Off Ledger ({thisWeekEntries.length})
+            </h3>
+            <span className="label-scandi text-zinc-500">
+              Write a reason to reclaim &amp; carry forward any entry
+            </span>
+          </div>
 
-        {displayedEntries.length > 0 ? (
-          <div className="space-y-3">
-            {displayedEntries.map((entry) => {
-              const isSelected = activeVaultId === entry.id;
-              return (
-                <div
-                  key={entry.id}
-                  className="p-4 bg-zinc-950/60 hover:bg-zinc-900/40 border border-zinc-800/90 rounded-xl transition-colors space-y-3 text-xs font-mono"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="text-zinc-100 font-semibold">{entry.date}</span>
-                        <span aria-hidden="true" className="text-zinc-700">·</span>
-                        <span className="text-zinc-400 capitalize">
-                          {entry.type.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                      <p className="text-zinc-300 font-sans text-xs leading-relaxed">
-                        {entry.note || 'No reason written yet.'}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end shrink-0">
-                      <div className="text-right mr-2">
-                        <span className="text-sm font-bold text-white tabular-nums">
-                          -{entry.hoursLost}h
-                        </span>
-                        <span className="label-scandi text-zinc-500 block">In Vault</span>
-                      </div>
-
-                      {onUpdateVaultNote && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenVaultAction(entry, 'edit')}
-                          className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:text-white bg-zinc-900 border border-zinc-700 hover:border-zinc-500 rounded-lg transition-colors cursor-pointer"
-                          title="Write or edit reason"
-                        >
-                          <Edit3 className="w-3 h-3" />
-                          <span>Write Reason</span>
-                        </button>
-                      )}
-
-                      {onCarryForwardVaultEntry && entry.hoursLost > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenVaultAction(entry, 'carry')}
-                          className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-zinc-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer"
-                          title="Write a reason and move these hours into your active Study Quota"
-                        >
-                          <ArrowRightCircle className="w-3.5 h-3.5" />
-                          <span>Carry Forward (+{entry.hoursLost}h)</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Inline Write Reason / Carry Forward Form */}
-                  {isSelected && (
-                    <div className="pt-3 border-t border-zinc-800/80 space-y-2.5 animate-in fade-in duration-150">
-                      <div className="flex items-center justify-between">
-                        <label className="label-scandi text-emerald-400">
-                          {vaultMode === 'carry'
-                            ? `Write Reason & Carry Forward (+${entry.hoursLost}h to Active Focus Quota):`
-                            : 'Write or Update Reason for Lost Time:'}
-                        </label>
-                        <button
-                          type="button"
-                          onClick={handleCloseVaultAction}
-                          className="text-zinc-500 hover:text-white cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      <textarea
-                        rows={2}
-                        value={vaultReasonInput}
-                        onChange={(e) => {
-                          setVaultReasonInput(e.target.value);
-                          setVaultError('');
-                        }}
-                        placeholder="Explain why these hours were missed and why you're carrying them forward or keeping them archived..."
-                        className="w-full px-3 py-2 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-400"
-                      />
-
-                      {vaultError && <span className="text-[11px] text-red-400 block">{vaultError}</span>}
-
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={handleCloseVaultAction}
-                          className="px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSubmitVaultAction(entry)}
-                          className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-                            vaultMode === 'carry'
-                              ? 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950'
-                              : 'bg-zinc-100 hover:bg-white text-zinc-950'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>
-                            {vaultMode === 'carry'
-                              ? `Approve & Carry Forward (+${entry.hoursLost}h)`
-                              : 'Save Reason'}
+          {thisWeekEntries.length > 0 ? (
+            <div className="space-y-3">
+              {thisWeekEntries.map((entry) => {
+                const isSelected = activeVaultId === entry.id;
+                return (
+                  <div
+                    key={entry.id}
+                    className="p-4 bg-zinc-950/60 hover:bg-zinc-900/40 border border-zinc-800/90 rounded-xl transition-colors space-y-3 text-xs font-mono"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <Calendar className="w-3.5 h-3.5 text-emerald-400" />
+                          <span className="text-zinc-100 font-semibold">{entry.date}</span>
+                          <span aria-hidden="true" className="text-zinc-700">·</span>
+                          <span className="text-zinc-400 capitalize">
+                            {entry.type.replace(/_/g, ' ')}
                           </span>
-                        </button>
+                        </div>
+                        <p className="text-zinc-300 font-sans text-xs leading-relaxed">
+                          {entry.note || 'No reason written yet.'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 sm:justify-end shrink-0">
+                        <div className="text-right mr-2">
+                          <span className="text-sm font-bold text-white tabular-nums">
+                            -{entry.hoursLost}h
+                          </span>
+                          <span className="label-scandi text-zinc-500 block">In Vault</span>
+                        </div>
+
+                        {onUpdateVaultNote && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenVaultAction(entry, 'edit')}
+                            className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:text-white bg-zinc-900 border border-zinc-700 hover:border-zinc-500 rounded-lg transition-colors cursor-pointer"
+                            title="Write or edit reason"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Write Reason</span>
+                          </button>
+                        )}
+
+                        {onCarryForwardVaultEntry && entry.hoursLost > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenVaultAction(entry, 'carry')}
+                            className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-zinc-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer"
+                            title="Write a reason and move these hours into your active Study Quota"
+                          >
+                            <ArrowRightCircle className="w-3.5 h-3.5" />
+                            <span>Carry Forward (+{entry.hoursLost}h)</span>
+                          </button>
+                        )}
                       </div>
                     </div>
-                  )}
+
+                    {/* Inline Write Reason / Carry Forward Form */}
+                    {isSelected && (
+                      <div className="pt-3 border-t border-zinc-800/80 space-y-2.5 animate-in fade-in duration-150">
+                        <div className="flex items-center justify-between">
+                          <label className="label-scandi text-emerald-400">
+                            {vaultMode === 'carry'
+                              ? `Write Reason & Carry Forward (+${entry.hoursLost}h to Active Focus Quota):`
+                              : 'Write or Update Reason for Lost Time:'}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={handleCloseVaultAction}
+                            className="text-zinc-500 hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <textarea
+                          rows={2}
+                          value={vaultReasonInput}
+                          onChange={(e) => {
+                            setVaultReasonInput(e.target.value);
+                            setVaultError('');
+                          }}
+                          placeholder="Explain why these hours were missed and why you're carrying them forward or keeping them archived..."
+                          className="w-full px-3 py-2 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-400"
+                        />
+
+                        {vaultError && <span className="text-[11px] text-red-400 block">{vaultError}</span>}
+
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={handleCloseVaultAction}
+                            className="px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSubmitVaultAction(entry)}
+                            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                              vaultMode === 'carry'
+                                ? 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950'
+                                : 'bg-zinc-100 hover:bg-white text-zinc-950'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>
+                              {vaultMode === 'carry'
+                                ? `Approve & Carry Forward (+${entry.hoursLost}h)`
+                                : 'Save Reason'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="text-center py-12 border border-dashed border-zinc-800 rounded-xl">
+              <History className="w-8 h-8 text-emerald-400/50 mx-auto mb-2" />
+              <p className="text-xs font-sans text-zinc-400">
+                No lost time archived this week yet. Check Last Week or All Time for weekly summaries.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {vaultScope === 'last_week' && (
+        <div className="studio-card p-6 sm:p-8 rounded-2xl bg-[var(--surface-card)] border border-amber-500/30 space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <span className="label-scandi text-amber-300 block mb-1">
+                Last Week Summary
+              </span>
+              <h3 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                {lastWeekSummary.weekLabel}
+              </h3>
+            </div>
+            <div className="text-right font-mono tabular-nums">
+              <span className="label-scandi text-zinc-400 block mb-1">Entries</span>
+              <span className="text-lg font-bold text-white">
+                {lastWeekSummary.entryCount}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pt-4 border-t border-zinc-800/80">
+            <div>
+              <span className="label-scandi text-zinc-400 block mb-1">
+                Total Hours Lost
+              </span>
+              <div className="text-4xl sm:text-5xl font-mono font-bold tracking-tight text-white tabular-nums">
+                {lastWeekSummary.totalHoursLost} <span className="text-xl text-zinc-400">h</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 sm:gap-8 font-mono tabular-nums">
+              <div>
+                <span className="label-scandi text-emerald-400 block mb-1">Study Debt</span>
+                <div className="text-xl font-bold text-zinc-100">
+                  {lastWeekSummary.studyHoursLost} h
                 </div>
-              );
-            })}
+              </div>
+              <div>
+                <span className="label-scandi text-amber-300 block mb-1">Break Overuse</span>
+                <div className="text-xl font-bold text-zinc-100">
+                  {lastWeekSummary.breakHoursLost} h
+                </div>
+              </div>
+            </div>
           </div>
-        ) : (
-          <div className="text-center py-12 border border-dashed border-zinc-800 rounded-xl">
-            <History className="w-8 h-8 text-emerald-400/50 mx-auto mb-2" />
-            <p className="text-xs font-sans text-zinc-400">
-              {vaultScope === 'week'
-                ? 'No lost time archived this week yet. Check Past Vault or Total to inspect earlier records.'
-                : vaultScope === 'past'
-                ? 'No past archived entries before this week.'
-                : 'The Vault of Lost Time is clean. All study debt has been either completed or carries verified reasons.'}
-            </p>
+
+          <p className="text-xs font-sans text-zinc-400 pt-2 border-t border-zinc-800/70">
+            Older weeks are summarized. Recover lost time within the week.
+          </p>
+        </div>
+      )}
+
+      {vaultScope === 'all_time' && (
+        <div className="studio-card p-6 sm:p-8 rounded-2xl bg-[var(--surface-card)] border border-zinc-800/90 space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <span className="label-scandi text-emerald-400 block mb-1">
+                All-Time Summary
+              </span>
+              <h3 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                Complete Vault History
+              </h3>
+            </div>
+            <div className="text-right font-mono tabular-nums">
+              <span className="label-scandi text-zinc-400 block mb-1">Weeks Tracked</span>
+              <span className="text-lg font-bold text-white">
+                {allTimeWeeksCount} {allTimeWeeksCount === 1 ? 'week' : 'weeks'}
+              </span>
+            </div>
           </div>
-        )}
-      </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pt-4 border-t border-zinc-800/80">
+            <div>
+              <span className="label-scandi text-zinc-400 block mb-1">
+                Total Hours Lost
+              </span>
+              <div className="text-4xl sm:text-5xl font-mono font-bold tracking-tight text-white tabular-nums">
+                {allTimeTotalHours} <span className="text-xl text-zinc-400">h</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-4 sm:gap-6 font-mono tabular-nums">
+              <div>
+                <span className="label-scandi text-emerald-400 block mb-1">Study</span>
+                <div className="text-lg font-bold text-zinc-100">{allTimeStudyHours} h</div>
+              </div>
+              <div>
+                <span className="label-scandi text-amber-300 block mb-1">Break</span>
+                <div className="text-lg font-bold text-zinc-100">{allTimeBreakHours} h</div>
+              </div>
+              <div>
+                <span className="label-scandi text-zinc-400 block mb-1">Entries</span>
+                <div className="text-lg font-bold text-zinc-100">{allTimeEntryCount}</div>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-xs font-sans text-zinc-400 pt-2 border-t border-zinc-800/70">
+            Older weeks are summarized. Recover lost time within the week.
+          </p>
+        </div>
+      )}
     </div>
   );
 };

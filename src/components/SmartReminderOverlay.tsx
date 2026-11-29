@@ -47,7 +47,6 @@ interface SmartReminderOverlayProps {
   completedOccurrenceKeys?: string[];
   settings: SmartReminderSettings;
   onResumeFocusFromBreak: (ctx: { type: EntryType; topic: string; habitId?: string }) => void;
-  onStartTimetablePeriod: (period: TimetablePeriod) => void;
   previewSignal?: { nonce: number; kind: ReminderPreviewKind } | null;
 }
 
@@ -68,7 +67,6 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   completedOccurrenceKeys = [],
   settings,
   onResumeFocusFromBreak,
-  onStartTimetablePeriod,
   previewSignal,
 }) => {
   const [alerts, setAlerts] = useState<ActiveReminderAlert[]>([]);
@@ -199,12 +197,6 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
           message: samplePeriod
             ? samplePeriod.note || `${samplePeriod.startTime} – ${samplePeriod.endTime}`
             : 'Sample timetable reminder alert. Your upcoming scheduled period starts soon.',
-          ...(samplePeriod
-            ? {
-                actionLabel: `Start ${samplePeriod.title}`,
-                onAction: () => onStartTimetablePeriod(samplePeriod),
-              }
-            : {}),
         },
         'timetable'
       );
@@ -366,8 +358,6 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
                 message:
                   period.note ||
                   `${period.startTime} – ${period.endTime} (${formatDurationCompact(dur)})`,
-                actionLabel: `Start ${period.title}`,
-                onAction: () => onStartTimetablePeriod(period),
               },
               'timetable'
             );
@@ -407,12 +397,6 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
               message: upcoming
                 ? `Next up: ${upcoming.title} at ${upcoming.startTime}. Start a Focus block or your next period.`
                 : 'Start a Focus session or Break so your time stays accurately tracked.',
-              ...(upcoming
-                ? {
-                    actionLabel: `Start ${upcoming.title}`,
-                    onAction: () => onStartTimetablePeriod(upcoming),
-                  }
-                : {}),
             },
             'motivation'
           );
@@ -500,33 +484,53 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => snoozeAlert(alert, 5)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer"
-              >
-                <AlarmClock className="w-3 h-3" />
-                <span>Snooze 5m</span>
-              </button>
-              {alert.onAction && alert.actionLabel && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    playDeskClick();
-                    alert.onAction?.();
-                    setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
-                  }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
-                    isBreakReturn
-                      ? 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
-                      : isTimetable
-                      ? 'bg-cyan-400 text-zinc-950 hover:bg-cyan-300'
-                      : 'bg-white text-black hover:bg-zinc-200'
-                  }`}
-                >
-                  <Play className="w-3 h-3 fill-current" />
-                  <span>{alert.actionLabel}</span>
-                </button>
+              {isTimetable ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => dismissAlert(alert.id)}
+                    className="px-3 py-1.5 rounded-lg bg-cyan-400 text-zinc-950 hover:bg-cyan-300 text-[11px] font-bold cursor-pointer"
+                  >
+                    Got it
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => snoozeAlert(alert, 5)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer"
+                  >
+                    <AlarmClock className="w-3 h-3" />
+                    <span>Snooze 5 min</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => snoozeAlert(alert, 5)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer"
+                  >
+                    <AlarmClock className="w-3 h-3" />
+                    <span>Snooze 5m</span>
+                  </button>
+                  {alert.onAction && alert.actionLabel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        alert.onAction?.();
+                        setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        isBreakReturn
+                          ? 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
+                          : 'bg-white text-black hover:bg-zinc-200'
+                      }`}
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>{alert.actionLabel}</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
