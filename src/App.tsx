@@ -3901,6 +3901,14 @@ export default function App() {
         onClose={() => setIsAccountOpen(false)}
         studioTheme={studioTheme}
         onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
+        onOpenSettings={() => {
+          setSettingsInitialTab('layout');
+          setIsSettingsOpen(true);
+        }}
+        onOpenTutorial={() => setIsTutorialOpen(true)}
+        deskEnabled={layoutPrefs.deskTimer}
+        isDeskLoggedIn={isDeskLoggedIn}
+        onToggleDeskBoundary={handleDayBoundary}
       />
 
       {/* Smart Reminder Overlay (silenced unless master switch is enabled) */}

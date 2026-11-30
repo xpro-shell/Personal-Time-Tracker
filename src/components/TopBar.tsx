@@ -1,4 +1,4 @@
-import { GripVertical, Settings, Sparkles } from 'lucide-react';
+import { ChevronDown, GripVertical, Settings, Sparkles } from 'lucide-react';
 import { Reorder } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalProfile } from '../context/LocalProfileContext';
@@ -199,19 +199,19 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onOpenAccount}
               aria-expanded={isAccountOpen}
               aria-haspopup="dialog"
-              className={`group relative w-8 h-8 rounded-full p-[2px] border transition-all duration-200 cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`group relative h-9 rounded-full pl-1 pr-2 py-1 flex items-center gap-1.5 border transition-all duration-200 cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 isPearlTheme
-                  ? `bg-[#ffffff] ${isAccountOpen ? 'border-[#e11d48] ring-2 ring-[#e11d48]/25' : 'border-[#e6d3dc] hover:border-[#e11d48]/70'} shadow-xs hover:shadow-sm`
-                  : `bg-[var(--surface-card)] ${isAccountOpen ? 'border-emerald-400 ring-2 ring-emerald-400/25' : 'border-emerald-400/40 hover:border-emerald-400/90'} shadow-[0_0_12px_rgba(16,185,129,0.14)] hover:shadow-[0_0_16px_rgba(52,211,153,0.3)]`
+                  ? `bg-[#ffffff] ${isAccountOpen ? 'border-[#e11d48] ring-2 ring-[#e11d48]/20' : 'border-[#e6d3dc] hover:border-[#e11d48]/70'} shadow-xs hover:shadow-sm`
+                  : `bg-[var(--surface-card)] ${isAccountOpen ? 'border-emerald-400 ring-2 ring-emerald-400/20' : 'border-emerald-500/35 hover:border-emerald-400/80'} shadow-[0_0_12px_rgba(16,185,129,0.12)] hover:shadow-[0_0_16px_rgba(52,211,153,0.28)]`
               }`}
-              title={`${displayName} · Account`}
-              aria-label={`Account menu (${displayName})`}
+              title={`${displayName} · Profile`}
+              aria-label={`Profile menu (${displayName})`}
             >
               <span
-                className={`w-full h-full rounded-full overflow-hidden flex items-center justify-center text-[10px] font-mono font-bold tracking-tight transition-transform duration-200 group-hover:scale-[1.03] ${
+                className={`w-7 h-7 rounded-full overflow-hidden flex items-center justify-center text-[10px] font-mono font-bold tracking-tight transition-transform duration-200 group-hover:scale-[1.03] shrink-0 ${
                   isPearlTheme
                     ? 'bg-gradient-to-br from-rose-500/15 to-pink-500/20 text-[#be123c] border border-[#f0e2e9]'
-                    : 'bg-gradient-to-br from-emerald-500/25 via-emerald-500/10 to-teal-400/20 text-emerald-300 border border-emerald-400/30'
+                    : 'bg-gradient-to-br from-emerald-500/25 via-emerald-500/10 to-teal-400/20 text-emerald-300 border border-emerald-400/40'
                 }`}
               >
                 {avatarUrl ? (
@@ -224,6 +224,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                   getInitials(displayName)
                 )}
               </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform duration-200 shrink-0 ${
+                  isAccountOpen ? 'rotate-180' : ''
+                } ${isPearlTheme ? 'text-[#8c546e]' : 'text-zinc-400 group-hover:text-zinc-200'}`}
+                aria-hidden="true"
+              />
             </button>
           )}
 
