@@ -25,6 +25,9 @@ export interface CustomHabit {
   colorTheme: 'purple' | 'amber' | 'emerald' | 'blue' | 'rose' | 'bronze' | 'indigo';
   iconType: 'music' | 'dumbbell' | 'book' | 'flame' | 'sparkles' | 'code' | 'heart' | 'moon';
   entryType: EntryType;
+  trackingMode?: 'timed' | 'tick' | 'counter';
+  dailyTargetCount?: number;
+  unitLabel?: string;
   isDefault?: boolean;
 }
 

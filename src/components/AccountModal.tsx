@@ -106,6 +106,52 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     [profile.createdAt]
   );
 
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [anchorPos, setAnchorPos] = useState<{ top: number; right: number }>({
+    top: 60,
+    right: 16,
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const updatePos = () => {
+      const trigger = document.querySelector('[data-account-trigger="true"]') as HTMLElement | null;
+      if (trigger) {
+        const rect = trigger.getBoundingClientRect();
+        setAnchorPos({
+          top: Math.round(rect.bottom + 8),
+          right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+        });
+      } else {
+        setAnchorPos({ top: 60, right: 16 });
+      }
+    };
+
+    updatePos();
+    window.addEventListener('resize', updatePos);
+
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      if (target.closest('[data-account-trigger="true"]')) return;
+      onClose();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('resize', updatePos);
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const level = Math.max(1, profile.level || 1);
@@ -158,54 +204,49 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto"
+      ref={popoverRef}
       role="dialog"
-      aria-modal="true"
+      aria-modal="false"
       aria-labelledby="account-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      style={{ top: `${anchorPos.top}px`, right: `${anchorPos.right}px` }}
+      className={`fixed z-[70] w-[calc(100vw-1.5rem)] sm:w-[376px] max-h-[calc(100vh-5.25rem)] overflow-y-auto border rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4 animate-in fade-in slide-in-from-top-2 duration-150 ${panelCls}`}
     >
-      <div
-        className={`w-full max-w-lg max-h-[90vh] overflow-y-auto border rounded-2xl p-5 sm:p-6 shadow-2xl relative space-y-5 my-4 ${panelCls}`}
-        onClick={(e) => e.stopPropagation()}
+      <button
+        type="button"
+        onClick={() => {
+          playDeskClick();
+          onClose();
+        }}
+        className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/70 absolute top-3.5 right-3.5 cursor-pointer transition-colors"
+        aria-label="Close Account"
       >
-        <button
-          type="button"
-          onClick={() => {
-            playDeskClick();
-            onClose();
-          }}
-          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/70 absolute top-4 right-4 cursor-pointer transition-colors"
-          aria-label="Close Account"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <X className="w-4 h-4" />
+      </button>
 
-        {/* Modal Header */}
-        <div className="pr-8">
-          <span className="label-scandi text-emerald-400 block">Profile &amp; Account</span>
-          <h2
-            id="account-modal-title"
-            className="font-display text-xl font-bold tracking-tight text-white mt-0.5"
-          >
-            Your Local Account
-          </h2>
-        </div>
-
-        {/* Premium Profile & Avatar Card */}
-        <div
-          className={`p-4 sm:p-5 rounded-2xl border space-y-4 ${
-            isPearl
-              ? 'bg-gradient-to-br from-[#fff5f7] via-[#ffffff] to-[#fdf2f6] border-[#f0cbd8]'
-              : isAmoled
-              ? 'bg-black border-white/25'
-              : isCosmic
-              ? 'bg-gradient-to-br from-[#0e1330] via-[#090d20] to-[#130d29] border-violet-400/35'
-              : 'bg-gradient-to-br from-emerald-950/35 via-zinc-950/95 to-zinc-900/90 border-emerald-500/30'
-          }`}
+      {/* Popover Header */}
+      <div className="pr-8">
+        <span className="label-scandi text-emerald-400 block">Profile &amp; Account</span>
+        <h2
+          id="account-modal-title"
+          className="font-display text-lg font-bold tracking-tight text-white mt-0.5"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          Your Local Account
+        </h2>
+      </div>
+
+      {/* Premium Profile & Avatar Card */}
+      <div
+        className={`p-3.5 sm:p-4 rounded-2xl border space-y-3.5 ${
+          isPearl
+            ? 'bg-gradient-to-br from-[#fff5f7] via-[#ffffff] to-[#fdf2f6] border-[#f0cbd8]'
+            : isAmoled
+            ? 'bg-black border-white/25'
+            : isCosmic
+            ? 'bg-gradient-to-br from-[#0e1330] via-[#090d20] to-[#130d29] border-violet-400/35'
+            : 'bg-gradient-to-br from-emerald-950/35 via-zinc-950/95 to-zinc-900/90 border-emerald-500/30'
+        }`}
+      >
+        <div className="flex items-center gap-3.5">
             {/* YouTube-style Circular Avatar */}
             <div className="relative self-start shrink-0 group">
               <button
@@ -495,8 +536,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <div className="p-2.5 rounded-lg bg-zinc-900/50 border border-zinc-800/70 flex items-start gap-2">
               <Bot className="w-3.5 h-3.5 text-cyan-300 shrink-0 mt-0.5" />
               <div>
-                <div className="font-semibold text-zinc-200 text-[11px]">RankPulse AI</div>
-                <div className="text-[10px] text-zinc-400">Smarter insights &amp; coaching</div>
+                <div className="font-semibold text-zinc-200 text-[11px]">AI API Integration</div>
+                <div className="text-[10px] text-zinc-400">Paste your API key in Settings soon</div>
               </div>
             </div>
 
@@ -517,7 +558,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             </div>
           </div>
         </div>
-      </div>
     </div>
   );
 };

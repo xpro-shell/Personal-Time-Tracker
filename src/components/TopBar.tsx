@@ -22,6 +22,7 @@ interface TopBarProps {
   showTasksTab?: boolean;
   onOpenSettings?: () => void;
   onOpenAccount?: () => void;
+  isAccountOpen?: boolean;
   onReplayIntro?: () => void;
   onOpenWhatsNew?: () => void;
   isPearlTheme?: boolean;
@@ -48,6 +49,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   showTasksTab = true,
   onOpenSettings,
   onOpenAccount,
+  isAccountOpen = false,
   onReplayIntro,
   onOpenWhatsNew,
   isPearlTheme = false,
@@ -193,14 +195,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           {onOpenAccount && (
             <button
               type="button"
+              data-account-trigger="true"
               onClick={onOpenAccount}
+              aria-expanded={isAccountOpen}
+              aria-haspopup="dialog"
               className={`group relative w-8 h-8 rounded-full p-[2px] border transition-all duration-200 cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 isPearlTheme
-                  ? 'bg-[#ffffff] border-[#e6d3dc] hover:border-[#e11d48]/70 shadow-xs hover:shadow-sm'
-                  : 'bg-[var(--surface-card)] border-emerald-400/40 hover:border-emerald-400/90 shadow-[0_0_12px_rgba(16,185,129,0.14)] hover:shadow-[0_0_16px_rgba(52,211,153,0.3)]'
+                  ? `bg-[#ffffff] ${isAccountOpen ? 'border-[#e11d48] ring-2 ring-[#e11d48]/25' : 'border-[#e6d3dc] hover:border-[#e11d48]/70'} shadow-xs hover:shadow-sm`
+                  : `bg-[var(--surface-card)] ${isAccountOpen ? 'border-emerald-400 ring-2 ring-emerald-400/25' : 'border-emerald-400/40 hover:border-emerald-400/90'} shadow-[0_0_12px_rgba(16,185,129,0.14)] hover:shadow-[0_0_16px_rgba(52,211,153,0.3)]`
               }`}
               title={`${displayName} · Account`}
-              aria-label={`Open Account (${displayName})`}
+              aria-label={`Account menu (${displayName})`}
             >
               <span
                 className={`w-full h-full rounded-full overflow-hidden flex items-center justify-center text-[10px] font-mono font-bold tracking-tight transition-transform duration-200 group-hover:scale-[1.03] ${

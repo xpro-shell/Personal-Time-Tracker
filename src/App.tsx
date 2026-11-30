@@ -2419,13 +2419,16 @@ export default function App() {
     }
   ) => {
     const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
-    const existing = entries.find(
-      (e) =>
-        (e.habitId === habit.id ||
-          e.type === habit.entryType ||
-          (e.topic && e.topic.toLowerCase().includes(habit.shortcode.toLowerCase()))) &&
-        isEntryOnLocalDate(e, writeDate)
-    );
+    const existing = entries.find((e) => {
+      if (!isEntryOnLocalDate(e, writeDate)) return false;
+      if (e.habitId) return e.habitId === habit.id;
+      if (habit.isDefault) return e.type === habit.entryType;
+      return (
+        e.type === 'habit' &&
+        (e.topic?.toLowerCase() === habit.name.toLowerCase() ||
+          (habit.shortcode && e.topic?.toLowerCase().includes(habit.shortcode.toLowerCase())))
+      );
+    });
 
     if (existing && !options) {
       handleDeleteEntry(existing.id);
@@ -3081,8 +3084,9 @@ export default function App() {
         }}
         onOpenAccount={() => {
           playDeskClick();
-          setIsAccountOpen(true);
+          setIsAccountOpen((prev) => !prev);
         }}
+        isAccountOpen={isAccountOpen}
         onReplayIntro={handleReplayIntroBundle}
         onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
         isPearlTheme={studioTheme === 'pearl'}

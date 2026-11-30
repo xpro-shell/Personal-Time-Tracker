@@ -2,6 +2,7 @@ import confetti from 'canvas-confetti';
 import {
   BarChart2,
   Book,
+  Check,
   CheckCircle2,
   Clock,
   Code,
@@ -12,6 +13,7 @@ import {
   Music,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   Sliders,
   Sparkles,
@@ -34,7 +36,7 @@ interface HabitCardProps {
   onStopSession?: () => void;
   onLogCustomHabit: (
     habit: CustomHabit,
-    options: {
+    options?: {
       startTimeIso?: string;
       endTimeIso?: string;
       durationMinutes?: number;
@@ -93,14 +95,19 @@ export const HabitCard: React.FC<HabitCardProps> = ({
   onOpenProgress,
   selectedDate,
 }) => {
-  // Find logged entries for today matching this habit
-  const matchingEntries = todayEntries.filter(
-    (e) =>
-      (e.habitId === habit.id ||
-        e.type === habit.entryType ||
-        e.topic?.toLowerCase().includes(habit.shortcode.toLowerCase())) &&
-      isEntryOnLocalDate(e, selectedDate)
-  );
+  const trackingMode = habit.trackingMode || 'timed';
+
+  // Find logged entries for today matching this specific habit
+  const matchingEntries = todayEntries.filter((e) => {
+    if (!isEntryOnLocalDate(e, selectedDate)) return false;
+    if (e.habitId) return e.habitId === habit.id;
+    if (habit.isDefault) return e.type === habit.entryType;
+    return (
+      e.type === 'habit' &&
+      (e.topic?.toLowerCase() === habit.name.toLowerCase() ||
+        (habit.shortcode && e.topic?.toLowerCase().includes(habit.shortcode.toLowerCase())))
+    );
+  });
   const loggedEntry = matchingEntries.length > 0 ? matchingEntries[matchingEntries.length - 1] : undefined;
   const isTicked = !!loggedEntry;
 
@@ -114,6 +121,9 @@ export const HabitCard: React.FC<HabitCardProps> = ({
     habit.dailyTargetMinutes || Math.round(safeDefaultHours * 60) || 60
   );
   const targetHoursLabel = Math.round((safeDailyTargetMinutes / 60) * 10) / 10;
+  const targetCount = Math.max(1, habit.dailyTargetCount || 3);
+  const unitLabel = habit.unitLabel || 'times';
+  const completedCount = matchingEntries.length;
 
   // Custom Time Window state
   const [showCustomTime, setShowCustomTime] = useState(false);
@@ -322,7 +332,21 @@ export const HabitCard: React.FC<HabitCardProps> = ({
               {habit.name}
             </h3>
             <span className="label-scandi text-zinc-400 block mt-0.5 truncate">
-              Daily Target · <span className={colorStyles.accentText}>{targetHoursLabel}h</span>
+              {trackingMode === 'tick' ? (
+                'Daily Check-off'
+              ) : trackingMode === 'counter' ? (
+                <>
+                  Daily Target ·{' '}
+                  <span className={colorStyles.accentText}>
+                    {targetCount} {unitLabel}
+                  </span>
+                </>
+              ) : (
+                <>
+                  Daily Target ·{' '}
+                  <span className={colorStyles.accentText}>{targetHoursLabel}h</span>
+                </>
+              )}
             </span>
           </div>
         </div>
@@ -353,8 +377,8 @@ export const HabitCard: React.FC<HabitCardProps> = ({
         </div>
       </div>
 
-      {/* Live Timer Readout when active */}
-      {isHabitActive && (
+      {/* Live Timer Readout when active (Timed mode) */}
+      {trackingMode === 'timed' && isHabitActive && (
         <div className="mt-3 p-3 rounded-xl bg-zinc-950/85 border border-zinc-800/90 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span
@@ -372,135 +396,216 @@ export const HabitCard: React.FC<HabitCardProps> = ({
         </div>
       )}
 
-      {/* Quota Progress Bar */}
-      <div className="my-4 relative space-y-2">
-        <div className="flex items-center justify-between text-xs font-mono">
-          <span className="label-scandi text-zinc-400">Daily Quota</span>
-          <span className="text-zinc-100 tabular-nums font-semibold">
-            {formatHm(completedMinutes)} / {formatHm(safeDailyTargetMinutes)} ({progressPercent}%)
-          </span>
-        </div>
-        <div className="w-full h-2 rounded-full bg-zinc-950 border border-zinc-800/90 overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all duration-500 progress-shimmer ${colorStyles.progressFill}`}
-            style={{ width: `${progressPercent}%` }}
-          />
-        </div>
+      {/* Quota / Progress Bar */}
+      {(() => {
+        const displayPct =
+          trackingMode === 'tick'
+            ? isTicked
+              ? 100
+              : 0
+            : trackingMode === 'counter'
+            ? Math.min(100, Math.round((completedCount / targetCount) * 100))
+            : progressPercent;
 
-        {/* Latest logged entry status + optional undo */}
-        {isTicked && loggedEntry && (
-          <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] font-mono text-zinc-400">
-            <span className="flex items-center gap-1.5 text-zinc-300 truncate">
-              <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${colorStyles.accentText}`} />
-              <span className="truncate">
-                Logged ({existingTimeWindow || `${Math.round(((loggedEntry.durationMinutes || 0) / 60) * 10) / 10}h`})
+        return (
+          <div className="my-4 relative space-y-2">
+            <div className="flex items-center justify-between text-xs font-mono">
+              <span className="label-scandi text-zinc-400">
+                {trackingMode === 'tick'
+                  ? 'Daily Status'
+                  : trackingMode === 'counter'
+                  ? 'Daily Count'
+                  : 'Daily Quota'}
               </span>
-            </span>
-            {onUndoEntry && (
-              <button
-                type="button"
-                onClick={() => {
-                  playDeskClick();
-                  onUndoEntry(loggedEntry.id);
-                }}
-                className="flex items-center gap-1 text-zinc-400 hover:text-red-400 transition-colors cursor-pointer shrink-0"
-                title="Undo latest logged entry"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Undo</span>
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+              <span className="text-zinc-100 tabular-nums font-semibold">
+                {trackingMode === 'tick'
+                  ? isTicked
+                    ? 'Completed today'
+                    : 'Not done yet'
+                  : trackingMode === 'counter'
+                  ? `${completedCount} / ${targetCount} ${unitLabel} (${displayPct}%)`
+                  : `${formatHm(completedMinutes)} / ${formatHm(safeDailyTargetMinutes)} (${displayPct}%)`}
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-zinc-950 border border-zinc-800/90 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 progress-shimmer ${colorStyles.progressFill}`}
+                style={{ width: `${displayPct}%` }}
+              />
+            </div>
 
-      {/* Main Action Bar: Live Timer Controls + Clock Manual Log */}
-      <div className="flex items-center gap-2 relative">
-        {isHabitActive ? (
-          <div className="flex-1 flex items-center gap-2">
-            {onPauseSession && onResumeSession && (
-              <button
-                type="button"
-                onClick={() => {
-                  playDeskClick();
-                  if (isSessionPaused) onResumeSession();
-                  else onPauseSession();
-                }}
-                className={`interactive-press flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
-                  isSessionPaused
-                    ? 'bg-emerald-400 text-zinc-950 border-emerald-300'
-                    : 'bg-amber-500/20 text-amber-100 border-amber-400/55 hover:bg-amber-500/30'
-                }`}
-              >
-                {isSessionPaused ? (
-                  <>
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Resume</span>
-                  </>
-                ) : (
-                  <>
-                    <Pause className="w-3.5 h-3.5" />
-                    <span>Pause</span>
-                  </>
+            {/* Latest logged entry status + optional undo */}
+            {isTicked && loggedEntry && (
+              <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] font-mono text-zinc-400">
+                <span className="flex items-center gap-1.5 text-zinc-300 truncate">
+                  <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${colorStyles.accentText}`} />
+                  <span className="truncate">
+                    {trackingMode === 'tick'
+                      ? 'Checked off today'
+                      : trackingMode === 'counter'
+                      ? `${completedCount} ${unitLabel} logged today`
+                      : `Logged (${existingTimeWindow || `${Math.round(((loggedEntry.durationMinutes || 0) / 60) * 10) / 10}h`})`}
+                  </span>
+                </span>
+                {onUndoEntry && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onUndoEntry(loggedEntry.id);
+                    }}
+                    className="flex items-center gap-1 text-zinc-400 hover:text-red-400 transition-colors cursor-pointer shrink-0"
+                    title="Undo latest logged entry"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Undo</span>
+                  </button>
                 )}
-              </button>
-            )}
-            {onStopSession && (
-              <button
-                type="button"
-                onClick={() => {
-                  playEarnedChime();
-                  onStopSession();
-                }}
-                className="interactive-press flex-1 flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-bold text-white bg-gradient-to-r from-red-600 to-rose-600 hover:brightness-110 rounded-xl transition-all shadow-[0_0_16px_-4px_rgba(220,38,38,0.55)] cursor-pointer"
-              >
-                <Square className="w-3.5 h-3.5 fill-current" />
-                <span>Stop &amp; Save</span>
-              </button>
+              </div>
             )}
           </div>
-        ) : (
+        );
+      })()}
+
+      {/* Main Action Bar */}
+      {trackingMode === 'tick' ? (
+        <div className="flex items-center gap-2 relative">
+          <button
+            type="button"
+            onClick={() => {
+              if (!isTicked) {
+                playEarnedChime();
+                confetti({
+                  particleCount: 36,
+                  spread: 55,
+                  origin: { y: 0.72 },
+                  colors: ['#a855f7', '#34d399', '#fbbf24', '#60a5fa', '#ffffff'],
+                });
+              } else {
+                playDeskClick();
+              }
+              onLogCustomHabit(habit);
+            }}
+            className={`interactive-press flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
+              isTicked ? colorStyles.btnActive : colorStyles.btnDefault
+            }`}
+          >
+            <Check className={`w-3.5 h-3.5 ${colorStyles.accentText}`} />
+            <span>{isTicked ? 'Done Today (Tap to Undo)' : 'Mark Done Today'}</span>
+          </button>
+        </div>
+      ) : trackingMode === 'counter' ? (
+        <div className="flex items-center gap-2 relative">
+          <button
+            type="button"
+            onClick={() => {
+              playEarnedChime();
+              if (completedCount + 1 >= targetCount) {
+                confetti({
+                  particleCount: 40,
+                  spread: 60,
+                  origin: { y: 0.72 },
+                  colors: ['#a855f7', '#34d399', '#fbbf24', '#60a5fa', '#ffffff'],
+                });
+              }
+              onLogCustomHabit(habit, { durationMinutes: 15 });
+            }}
+            className={`interactive-press flex-1 flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
+              completedCount >= targetCount ? colorStyles.btnActive : colorStyles.btnDefault
+            }`}
+          >
+            <Plus className={`w-3.5 h-3.5 ${colorStyles.accentText}`} />
+            <span>Log +1 {unitLabel}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 relative">
+          {isHabitActive ? (
+            <div className="flex-1 flex items-center gap-2">
+              {onPauseSession && onResumeSession && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    if (isSessionPaused) onResumeSession();
+                    else onPauseSession();
+                  }}
+                  className={`interactive-press flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+                    isSessionPaused
+                      ? 'bg-emerald-400 text-zinc-950 border-emerald-300'
+                      : 'bg-amber-500/20 text-amber-100 border-amber-400/55 hover:bg-amber-500/30'
+                  }`}
+                >
+                  {isSessionPaused ? (
+                    <>
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Resume</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-3.5 h-3.5" />
+                      <span>Pause</span>
+                    </>
+                  )}
+                </button>
+              )}
+              {onStopSession && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playEarnedChime();
+                    onStopSession();
+                  }}
+                  className="interactive-press flex-1 flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-bold text-white bg-gradient-to-r from-red-600 to-rose-600 hover:brightness-110 rounded-xl transition-all shadow-[0_0_16px_-4px_rgba(220,38,38,0.55)] cursor-pointer"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Stop &amp; Save</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                playDeskClick();
+                onStartHabitTimer(habit);
+              }}
+              className={`interactive-press flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${colorStyles.btnDefault}`}
+              title={`Start live timer for ${habit.name}`}
+            >
+              <Play className={`w-3.5 h-3.5 fill-current ${colorStyles.accentText}`} />
+              <span>Start Timer</span>
+            </button>
+          )}
+
+          {/* Custom manual / past time selector toggle */}
           <button
             type="button"
             onClick={() => {
               playDeskClick();
-              onStartHabitTimer(habit);
+              setShowCustomTime((prev) => !prev);
             }}
-            className={`interactive-press flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${colorStyles.btnDefault}`}
-            title={`Start live timer for ${habit.name}`}
-          >
-            <Play className={`w-3.5 h-3.5 fill-current ${colorStyles.accentText}`} />
-            <span>Start Timer</span>
-          </button>
-        )}
-
-        {/* Custom manual / past time selector toggle */}
-        <button
-          type="button"
-          onClick={() => {
-            playDeskClick();
-            setShowCustomTime((prev) => !prev);
-          }}
-          className={`group interactive-press flex items-center justify-center px-2.5 py-2 text-xs font-mono rounded-xl border transition-all duration-200 ease-out cursor-pointer shrink-0 overflow-hidden ${
-            showCustomTime
-              ? 'bg-emerald-400 text-zinc-950 border-emerald-300 font-bold px-3'
-              : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:text-white hover:border-zinc-600 hover:px-3'
-          }`}
-          title="Forgot to start timer? Log custom start/end window"
-          aria-label={`Log custom time for ${habit.name}`}
-        >
-          <Clock className="w-3.5 h-3.5 shrink-0" />
-          <span
-            className={`text-[11px] font-mono font-semibold whitespace-nowrap overflow-hidden transition-all duration-200 ${
+            className={`group interactive-press flex items-center justify-center px-2.5 py-2 text-xs font-mono rounded-xl border transition-all duration-200 ease-out cursor-pointer shrink-0 overflow-hidden ${
               showCustomTime
-                ? 'max-w-[36px] opacity-100 ml-1'
-                : 'max-w-0 opacity-0 group-hover:max-w-[36px] group-hover:opacity-100 group-hover:ml-1'
+                ? 'bg-emerald-400 text-zinc-950 border-emerald-300 font-bold px-3'
+                : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:text-white hover:border-zinc-600 hover:px-3'
             }`}
+            title="Forgot to start timer? Log custom start/end window"
+            aria-label={`Log custom time for ${habit.name}`}
           >
-            Log
-          </span>
-        </button>
-      </div>
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span
+              className={`text-[11px] font-mono font-semibold whitespace-nowrap overflow-hidden transition-all duration-200 ${
+                showCustomTime
+                  ? 'max-w-[36px] opacity-100 ml-1'
+                  : 'max-w-0 opacity-0 group-hover:max-w-[36px] group-hover:opacity-100 group-hover:ml-1'
+              }`}
+            >
+              Log
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Expandable Manual Time Selector */}
       {showCustomTime && (

@@ -12,12 +12,11 @@ interface WhatsNewModalProps {
 }
 
 const RELEASE_HIGHLIGHTS = [
-  'Progress has a date mover and new numbers (Focus vs goal, Efficiency, Effectiveness, Longest focus, vs usual).',
-  'Gaps shows untracked time in your waking hours (turn on the Gaps card in Progress).',
-  'The Timetable nests overlapping blocks inside the bigger block.',
-  'A shorter "Wrap Up Today" window.',
-  'The Desk Timer is now "Desk Presence".',
-  'A new Account window, and backups plus the midnight reset note are in Settings > Data.',
+  'Progress date mover, new stats & waking-hour Gaps',
+  'Nested overlapping blocks in Timetable',
+  'Desk Presence, shorter Wrap Up & Account menu',
+  'Vault Study Debt bubbles & new habit types',
+  'Backups & midnight reset note in Settings > Data',
 ];
 
 export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose }) => {
@@ -34,7 +33,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
       }}
     >
       <div
-        className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-6 shadow-2xl relative space-y-5 my-4"
+        className="w-full max-w-sm max-h-[90vh] overflow-y-auto bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-5 shadow-2xl relative space-y-4 my-4"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -43,49 +42,44 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
             playDeskClick();
             onClose();
           }}
-          className="absolute top-4 right-4 p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800/80 rounded-lg transition-colors cursor-pointer"
+          className="absolute top-3.5 right-3.5 p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800/80 rounded-lg transition-colors cursor-pointer"
           aria-label="Close release notes"
         >
           <X className="w-4 h-4" />
         </button>
 
-        {/* Version Header */}
-        <div className="space-y-1.5 pr-8">
-          <div className="flex items-center gap-2 text-xs font-mono text-emerald-400">
-            <Wrench className="w-3.5 h-3.5" />
-            <span>Version {CURRENT_APP_VERSION}</span>
+        {/* Brief Version Header */}
+        <div className="space-y-1 pr-8">
+          <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-400">
+            <Wrench className="w-3 h-3" />
+            <span>v{CURRENT_APP_VERSION}</span>
           </div>
           <h2
             id="whats-new-title"
-            className="font-display text-2xl font-bold tracking-tight text-white"
+            className="font-display text-xl font-bold tracking-tight text-white"
           >
-            v{CURRENT_APP_VERSION} · {RELEASE_CODENAME}
+            {RELEASE_CODENAME}
           </h2>
-          <p className="text-xs font-sans text-zinc-400">
-            All your saved logs, XP, tasks, and habits stay intact.
+          <p className="text-[11px] font-sans text-zinc-400">
+            Logs, XP, tasks &amp; habits stay intact.
           </p>
         </div>
 
-        {/* Highlights Card */}
-        <div className="p-3.5 rounded-xl bg-zinc-950/75 border border-zinc-800/90 space-y-2.5">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block">
-            What&apos;s New
-          </span>
-          <ul className="space-y-2">
-            {RELEASE_HIGHLIGHTS.map((item) => (
-              <li
-                key={item}
-                className="flex items-start gap-2.5 text-xs font-sans text-zinc-300 leading-relaxed"
-              >
-                <span
-                  aria-hidden="true"
-                  className="mt-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
-                />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {/* Brief Highlights Card */}
+        <ul className="p-3 rounded-xl bg-zinc-950/75 border border-zinc-800/90 space-y-1.5">
+          {RELEASE_HIGHLIGHTS.map((item) => (
+            <li
+              key={item}
+              className="flex items-start gap-2 text-xs font-sans text-zinc-300 leading-snug"
+            >
+              <span
+                aria-hidden="true"
+                className="mt-1.5 w-1 h-1 rounded-full bg-emerald-400 shrink-0"
+              />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
 
         {/* Footer CTA */}
         <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">

@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  Bot,
   CalendarClock,
   ChevronDown,
   Database,
@@ -140,7 +141,7 @@ const OPTIONAL_SWITCHES: Array<{
   {
     key: 'rankPulse',
     label: 'RankPulse AI (Coming soon)',
-    description: 'Locked growth assistant preview inside Progress & Graphs.',
+    description: 'Future AI insights powered by your own API key in Settings > Data — Coming soon.',
   },
 ];
 
@@ -1212,6 +1213,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </p>
                 <p className="text-[11px] font-sans text-zinc-500 leading-relaxed">
                   If a weekday&apos;s 6h study quota isn&apos;t finished by midnight, the next day calculates what was left and asks whether to carry it forward or send it to the Vault.
+                </p>
+              </div>
+
+              {/* AI Integration Preview (Coming Soon — no API key input yet) */}
+              <div className={`p-4 rounded-xl border border-dashed space-y-2 ${subCardCls}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Bot className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <h3 className="text-xs font-semibold text-white">
+                      AI Assistant &amp; API Key
+                    </h3>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    <Lock className="w-3 h-3 text-emerald-400" />
+                    Coming Soon
+                  </span>
+                </div>
+                <p className="text-[11px] font-sans text-zinc-400 leading-relaxed">
+                  In a future update, you&apos;ll be able to paste your AI API key here so the built-in assistant can run directly inside your tracker.
                 </p>
               </div>
 
