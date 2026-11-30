@@ -1211,7 +1211,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   Every night at <strong>00:00</strong>, today&apos;s 6h Study, 2h Break, and Sleep meters refresh to 0 for the new day. Your history, XP, streaks, Tasks, and Vault entries stay safely saved.
                 </p>
                 <p className="text-[11px] font-sans text-zinc-500 leading-relaxed">
-                  Want to finish earlier? Click <strong>Logout</strong> in Desk Presence to carry unfinished hours to tomorrow or store them in the Vault.
+                  If a weekday&apos;s 6h study quota isn&apos;t finished by midnight, the next day calculates what was left and asks whether to carry it forward or send it to the Vault.
                 </p>
               </div>
 

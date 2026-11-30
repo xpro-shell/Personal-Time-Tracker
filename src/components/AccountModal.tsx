@@ -446,9 +446,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div
               className="p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800/80"
-              title={softwareSize.detail}
+              title="Space this app uses in your browser: saved data and offline files. The app's code folder on disk is not included."
             >
-              <span className="text-[10px] font-mono text-zinc-500 block">Software Size</span>
+              <span className="text-[10px] font-mono text-zinc-500 block">Browser storage used</span>
               <span className="mt-0.5 font-mono font-semibold text-zinc-100 block tabular-nums">
                 {softwareSize.label}
               </span>

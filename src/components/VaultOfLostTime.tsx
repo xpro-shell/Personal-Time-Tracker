@@ -19,6 +19,7 @@ import {
 } from '../lib/vaultSummary';
 import { VaultEntry, VaultWeekSummary } from '../types/tracker';
 import { UnreconciledPastDay } from './PastDayAuditBanner';
+import { StudyDebtBubbleChart } from './StudyDebtBubbleChart';
 
 interface VaultOfLostTimeProps {
   vaultEntries: VaultEntry[];
@@ -343,6 +344,26 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
         </div>
       </div>
 
+      {/* D3 Unreconciled Study Debt Bubble Visualization */}
+      <StudyDebtBubbleChart
+        vaultEntries={vaultEntries}
+        activeVaultScope={vaultScope}
+        weekStartYmd={weekStartYmd}
+        weekEndYmd={weekEndYmd}
+        lastWeekStartYmd={lastWeekStartYmd}
+        lastWeekEndYmd={lastWeekEndYmd}
+        onCarryForwardDateEntry={
+          onCarryForwardVaultEntry
+            ? (entry) => {
+                const isThisWeek = thisWeekEntries.some((w) => w.id === entry.id);
+                if (!isThisWeek) return;
+                setVaultScope('week');
+                handleOpenVaultAction(entry, 'carry');
+              }
+            : undefined
+        }
+      />
+
       {/* Pending Unarchived Past Days (This Week) */}
       {vaultScope === 'week' && unreconciledDays.length > 0 && (
         <div className="studio-card p-5 rounded-2xl bg-[var(--surface-card)] border border-zinc-700 space-y-3">
@@ -358,7 +379,8 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
 
           <div className="space-y-3">
             {unreconciledDays.map((day) => {
-              const deficitH = Math.round((day.deficitMinutes / 60) * 10) / 10;
+              const deficitHm = `${Math.floor(day.deficitMinutes / 60)}h ${(day.deficitMinutes % 60).toString().padStart(2, '0')}m`;
+              const loggedHm = `${Math.floor(day.loggedStudyMinutes / 60)}h ${(day.loggedStudyMinutes % 60).toString().padStart(2, '0')}m`;
               const isWritingReason = activePastDate === day.date;
 
               return (
@@ -370,7 +392,7 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                     <div>
                       <span className="font-semibold text-zinc-100">{day.dayLabel}</span>
                       <span className="text-zinc-400 ml-2">
-                        -{deficitH}h focus shortfall ({Math.round((day.loggedStudyMinutes / 60) * 10) / 10}h / 6.0h logged)
+                        -{deficitHm} focus shortfall ({loggedHm} / 6h 00m logged)
                       </span>
                     </div>
 
@@ -402,7 +424,7 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                           }
                           className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-semibold rounded-lg text-xs transition-colors cursor-pointer"
                         >
-                          Archive to Vault (-{deficitH}h)
+                          Archive to Vault (-{deficitHm})
                         </button>
                       )}
                     </div>
@@ -411,7 +433,7 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                   {isWritingReason && (
                     <div className="pt-3 border-t border-zinc-800 space-y-2 animate-in fade-in duration-150">
                       <label className="block label-scandi text-emerald-400">
-                        Reason for Carrying Forward +{deficitH}h into Active Study Quota:
+                        Reason for Carrying Forward +{deficitHm} into Active Study Quota:
                       </label>
                       <textarea
                         rows={2}
@@ -438,7 +460,7 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                           className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold bg-emerald-400 hover:bg-emerald-300 text-zinc-950 rounded-lg transition-colors cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" />
-                          <span>Confirm Carry Forward (+{deficitH}h)</span>
+                          <span>Confirm Carry Forward (+{deficitHm})</span>
                         </button>
                       </div>
                     </div>

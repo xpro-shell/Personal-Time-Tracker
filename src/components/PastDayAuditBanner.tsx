@@ -27,6 +27,13 @@ interface PastDayAuditBannerProps {
   onOpenPastDay?: (day: UnreconciledPastDay) => void;
 }
 
+function formatHm(totalMins: number): string {
+  const safe = Math.max(0, Math.round(totalMins));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${h}h ${m.toString().padStart(2, '0')}m`;
+}
+
 export const PastDayAuditBanner: React.FC<PastDayAuditBannerProps> = ({
   unreconciledDays,
   onVaultPastDay,
@@ -41,8 +48,8 @@ export const PastDayAuditBanner: React.FC<PastDayAuditBannerProps> = ({
 
   if (unreconciledDays.length === 0) return null;
 
-  const totalDeficitHours =
-    Math.round((unreconciledDays.reduce((acc, d) => acc + d.deficitMinutes, 0) / 60) * 10) / 10;
+  const totalDeficitMinutes = unreconciledDays.reduce((acc, d) => acc + d.deficitMinutes, 0);
+  const totalDeficitLabel = formatHm(totalDeficitMinutes);
 
   const handleConfirmCarry = () => {
     if (!activeDayForCarry) return;
@@ -73,7 +80,7 @@ export const PastDayAuditBanner: React.FC<PastDayAuditBannerProps> = ({
               </h3>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 tabular-nums">
                 {unreconciledDays.length} {unreconciledDays.length === 1 ? 'day' : 'days'} ·{' '}
-                {totalDeficitHours}h open
+                {totalDeficitLabel} open
               </span>
             </div>
             <p className="text-xs font-sans text-zinc-400 mt-0.5">
@@ -94,8 +101,8 @@ export const PastDayAuditBanner: React.FC<PastDayAuditBannerProps> = ({
           <Archive className="w-3.5 h-3.5 text-emerald-400" />
           <span>
             {unreconciledDays.length > 1
-              ? `Vault All (-${totalDeficitHours}h)`
-              : `Move to Vault (-${totalDeficitHours}h)`}
+              ? `Vault All (-${totalDeficitLabel})`
+              : `Move to Vault (-${totalDeficitLabel})`}
           </span>
         </button>
       </div>
@@ -103,8 +110,8 @@ export const PastDayAuditBanner: React.FC<PastDayAuditBannerProps> = ({
       {/* Days List */}
       <div className="space-y-2">
         {unreconciledDays.map((day) => {
-          const loggedH = Math.round((day.loggedStudyMinutes / 60) * 10) / 10;
-          const deficitH = Math.round((day.deficitMinutes / 60) * 10) / 10;
+          const loggedLabel = formatHm(day.loggedStudyMinutes);
+          const deficitLabel = formatHm(day.deficitMinutes);
           const subsequentInfo = subsequentTrackedMap[day.date];
           const hasSubsequentTime = !!subsequentInfo && subsequentInfo.totalMinutes > 0;
 
@@ -116,9 +123,9 @@ export const PastDayAuditBanner: React.FC<PastDayAuditBannerProps> = ({
               <div className="flex flex-wrap items-center gap-2 font-mono">
                 <span className="text-zinc-100 font-semibold">{day.dayLabel}</span>
                 <span aria-hidden="true" className="text-zinc-700">·</span>
-                <span className="text-zinc-400 tabular-nums">{loggedH}h / 6h</span>
+                <span className="text-zinc-400 tabular-nums">{loggedLabel} / 6h 00m</span>
                 <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-emerald-400 font-semibold text-[11px] tabular-nums">
-                  {deficitH}h remaining
+                  {deficitLabel} left
                 </span>
               </div>
 
@@ -178,7 +185,7 @@ export const PastDayAuditBanner: React.FC<PastDayAuditBannerProps> = ({
                   title="Add leftover hours into today's study goal"
                 >
                   <ArrowRight className="w-3 h-3" />
-                  <span>Carry to Today (+{deficitH}h)</span>
+                  <span>Carry to Today (+{deficitLabel})</span>
                 </button>
               </div>
             </div>
@@ -191,7 +198,7 @@ export const PastDayAuditBanner: React.FC<PastDayAuditBannerProps> = ({
         <div className="p-3.5 bg-zinc-950/90 border border-emerald-500/35 rounded-xl space-y-2.5 text-xs animate-in fade-in duration-150">
           <div className="flex items-center justify-between gap-2">
             <span className="font-sans font-semibold text-zinc-100">
-              Carry +{Math.round((activeDayForCarry.deficitMinutes / 60) * 10) / 10}h from{' '}
+              Carry +{formatHm(activeDayForCarry.deficitMinutes)} from{' '}
               {activeDayForCarry.dayLabel} into today
             </span>
             <button

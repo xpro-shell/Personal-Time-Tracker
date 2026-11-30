@@ -375,34 +375,25 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
 
   if (!alreadyManuallyReconciled) {
     let studyCompleted = 0;
-    let breakUsed = 0;
-    let otherActivityMinutes = 0;
 
     for (const e of nextEntries) {
       if (!isEntryOnLocalDate(e, fromDate)) continue;
-      if (e.type === 'day_boundary') continue;
-      const mins = e.durationMinutes || 0;
       if (e.type === 'study' || e.type === 'content') {
-        studyCompleted += mins;
-      } else if (e.type === 'break') {
-        breakUsed += mins;
-      } else {
-        otherActivityMinutes += mins;
+        studyCompleted += e.durationMinutes || 0;
       }
     }
 
-    const hadTrackedActivityOnFromDate =
-      studyCompleted > 0 || breakUsed > 0 || otherActivityMinutes > 0;
+    const freeDay = isFreeDay(fromDate, dayOffDates);
 
-    if (hadTrackedActivityOnFromDate) {
-      const freeDay = isFreeDay(fromDate, dayOffDates);
-
-      if (!freeDay && !carriedDates.includes(fromDate)) {
-        const effectiveTarget = BASE_STUDY_TARGET_MINUTES + Math.max(0, studyDeficitCarryForwardMinutes);
-        nextStudyDeficit = Math.max(0, effectiveTarget - studyCompleted);
-        nextCarriedDates.push(fromDate);
-      } else if (freeDay && studyDeficitCarryForwardMinutes > 0) {
-        nextStudyDeficit = Math.max(0, Math.max(0, studyDeficitCarryForwardMinutes) - studyCompleted);
+    if (studyDeficitCarryForwardMinutes > 0) {
+      if (freeDay) {
+        nextStudyDeficit = Math.max(0, studyDeficitCarryForwardMinutes - studyCompleted);
+      } else {
+        // On regular weekdays, only study surplus beyond today's 6h quota clears prior carried debt.
+        // Any unfinished portion of fromDate's own 6h quota stays unreconciled so the next day prompts
+        // the user to Send to Vault or Carry Forward (independent of desk login/logout).
+        const surplusBeyondBase = Math.max(0, studyCompleted - BASE_STUDY_TARGET_MINUTES);
+        nextStudyDeficit = Math.max(0, studyDeficitCarryForwardMinutes - surplusBeyondBase);
       }
     }
   }
@@ -504,25 +495,28 @@ export function reconcileStudyDebtForDate(input: {
 
   const prevDeficit = Math.max(0, BASE_STUDY_TARGET_MINUTES - prevStudyMins);
   const newDeficit = Math.max(0, BASE_STUDY_TARGET_MINUTES - newStudyMins);
-  const recoveredStudyMins = Math.max(0, prevDeficit - newDeficit);
+  const deficitDelta = newDeficit - prevDeficit; // <0 means study was added/recovered; >0 means study was deleted
 
   let nextStudyDeficit = studyDeficitCarryForwardMinutes;
   let nextCarriedDates = carriedDates;
-  if (recoveredStudyMins > 0 && carriedDates.includes(targetDate)) {
+  if (deficitDelta < 0 && carriedDates.includes(targetDate)) {
+    const recoveredStudyMins = -deficitDelta;
     nextStudyDeficit = Math.max(0, studyDeficitCarryForwardMinutes - recoveredStudyMins);
     if (newDeficit === 0) {
       nextCarriedDates = carriedDates.filter((d) => d !== targetDate);
     }
+  } else if (deficitDelta > 0 && carriedDates.includes(targetDate)) {
+    nextStudyDeficit = Math.max(0, studyDeficitCarryForwardMinutes + deficitDelta);
   }
 
   let nextVaultEntries = vaultEntries;
-  if (recoveredStudyMins > 0) {
+  if (deficitDelta !== 0) {
     if (newDeficit === 0) {
       nextVaultEntries = vaultEntries.filter(
         (v) => !(v.date === targetDate && v.type === 'unreconciled_study_debt')
       );
     } else {
-      const updatedLostHours = Math.round((newDeficit / 60) * 10) / 10;
+      const updatedLostHours = Math.round((newDeficit / 60) * 100) / 100;
       nextVaultEntries = vaultEntries.map((v) =>
         v.date === targetDate && v.type === 'unreconciled_study_debt'
           ? { ...v, hoursLost: updatedLostHours }
