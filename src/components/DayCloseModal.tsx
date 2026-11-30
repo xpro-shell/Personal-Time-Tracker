@@ -1,5 +1,5 @@
 import confetti from 'canvas-confetti';
-import { AlertCircle, Archive, Check, CheckCircle2, ShieldAlert, Trophy, X } from 'lucide-react';
+import { Archive, Check, CheckCircle2, Clock, Trophy, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
@@ -35,8 +35,7 @@ export const DayCloseModal: React.FC<DayCloseModalProps> = ({
   dailyCompletionStatus,
   onConfirmReconciliation,
 }) => {
-  const [reasonInput, setReasonInput] = useState('');
-  const [errorText, setErrorText] = useState('');
+  const [noteInput, setNoteInput] = useState('');
 
   const formatHm = (mins: number) => {
     const abs = Math.abs(mins);
@@ -45,30 +44,21 @@ export const DayCloseModal: React.FC<DayCloseModalProps> = ({
     return `${h}h ${m.toString().padStart(2, '0')}m`;
   };
 
-  // Auto-detect incomplete items across Focus Quota, Sleep, and all Active Habits
-  const missingItems: string[] = [];
+  const pendingExtras: string[] = [];
   if (dailyCompletionStatus) {
-    if (!dailyCompletionStatus.studyCompleted) {
-      missingItems.push(
-        `6h Study Quota (${formatHm(dailyCompletionStatus.studyRemainingMinutes)} remaining)`
-      );
-    }
     if (!dailyCompletionStatus.sleepLogged) {
-      missingItems.push('Restorative Sleep Entry');
+      pendingExtras.push('Sleep');
     }
     dailyCompletionStatus.habitsStatus.forEach((h) => {
       if (!h.completed) {
-        missingItems.push(h.name);
+        pendingExtras.push(h.name);
       }
     });
-  } else if (studyDeficitMinutes > 0) {
-    missingItems.push(`6h Study Quota (${formatHm(studyDeficitMinutes)} remaining)`);
   }
 
-  const isAllCompleted = missingItems.length === 0;
   const hasDeficit = studyDeficitMinutes > 0;
+  const isAllCompleted = !hasDeficit && pendingExtras.length === 0;
 
-  // Trigger victory confetti & celebration chime automatically when all quotas & habits are complete
   useEffect(() => {
     if (isOpen && isAllCompleted) {
       playEarnedChime();
@@ -83,164 +73,178 @@ export const DayCloseModal: React.FC<DayCloseModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleApproveCarryForward = () => {
-    if (hasDeficit && !reasonInput.trim()) {
-      setErrorText('A written reason is required to authorize carrying forward study debt.');
-      return;
-    }
+  const handleCarryForward = () => {
     playEarnedChime();
     onConfirmReconciliation({
       carryForwardApproved: true,
-      reason: reasonInput.trim() || 'Day closed cleanly with full completion.',
+      reason:
+        noteInput.trim() ||
+        (hasDeficit ? 'Carried forward to tomorrow' : 'Day completed'),
       action: 'carry_forward',
     });
+    setNoteInput('');
     onClose();
   };
 
-  const handleSendToVault = () => {
+  const handleMoveToVault = () => {
     playDeskClick();
     onConfirmReconciliation({
       carryForwardApproved: false,
-      reason: reasonInput.trim() || 'Written off into Vault of Lost Time',
+      reason: noteInput.trim() || 'Saved to Vault of Lost Time',
       action: 'send_to_vault',
     });
+    setNoteInput('');
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
-      <div className="w-full max-w-lg bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-6 shadow-2xl relative my-4">
+    <div
+      className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="day-close-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-md bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-5 sm:p-6 shadow-2xl relative my-4 space-y-4">
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 text-zinc-400 hover:text-white cursor-pointer"
+          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/70 absolute top-4 right-4 cursor-pointer transition-colors"
+          aria-label="Close Wrap Up modal"
         >
           <X className="w-4 h-4" />
         </button>
 
-        {/* Modal Title */}
-        <div className="flex items-center gap-2.5 mb-1.5">
-          {isAllCompleted ? (
-            <Trophy className="w-5 h-5 text-emerald-400" />
-          ) : (
-            <ShieldAlert className="w-5 h-5 text-emerald-400" />
-          )}
-          <h2 className="font-display text-lg font-semibold text-white tracking-tight">
-            Day Logout Auto-Audit & Reconciliation
-          </h2>
-        </div>
-        <p className="text-xs font-sans text-zinc-400">
-          Automatic system scan of today's study quota, restorative sleep, and habits ledger.
-        </p>
-
-        {/* Auto-Detection Diagnostic Result */}
-        {isAllCompleted ? (
-          <div className="my-4 p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/45 space-y-2 shadow-lg">
-            <div className="flex items-center gap-2 text-emerald-400 font-bold label-scandi">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>All Daily Quotas & Habits Completed</span>
+        {/* Header */}
+        <div className="pr-8">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 shrink-0">
+              {isAllCompleted ? (
+                <Trophy className="w-4 h-4 text-emerald-400" />
+              ) : (
+                <Clock className="w-4 h-4 text-emerald-400" />
+              )}
             </div>
-            <p className="text-xs font-sans text-zinc-200 leading-relaxed">
-              Exceptional discipline today! Every task, study hour, sleep log, and habit target is checked off. Your 2h break quota resets fresh tomorrow.
-            </p>
+            <div>
+              <h2
+                id="day-close-modal-title"
+                className="font-display text-lg font-bold text-white tracking-tight"
+              >
+                Wrap Up Today
+              </h2>
+              <p className="text-xs font-sans text-zinc-400 mt-0.5">
+                {isAllCompleted
+                  ? 'Every daily goal and habit is complete.'
+                  : hasDeficit
+                  ? `${formatHm(studyDeficitMinutes)} left on today's 6h study goal.`
+                  : '6h study goal complete. Ready to finish your day.'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Clean 2-Card Summary */}
+        <div className="grid grid-cols-2 gap-3 text-xs font-mono">
+          <div className="p-3.5 bg-zinc-950/80 border border-zinc-800 rounded-xl">
+            <span className="label-scandi text-zinc-500 block mb-1">Study</span>
+            <div className="text-base font-bold text-white tabular-nums">
+              {formatHm(studyMinutesToday)}{' '}
+              <span className="text-xs font-normal text-zinc-500">/ 6h</span>
+            </div>
+            <span
+              className={`block mt-1 text-[11px] ${
+                hasDeficit ? 'text-zinc-400' : 'text-emerald-400'
+              }`}
+            >
+              {hasDeficit ? `${formatHm(studyDeficitMinutes)} left` : 'Goal met'}
+            </span>
+          </div>
+
+          <div className="p-3.5 bg-zinc-950/80 border border-zinc-800 rounded-xl">
+            <span className="label-scandi text-zinc-500 block mb-1">Break</span>
+            <div className="text-base font-bold text-white tabular-nums">
+              {formatHm(breakMinutesToday)}{' '}
+              <span className="text-xs font-normal text-zinc-500">/ 2h</span>
+            </div>
+            <span
+              className={`block mt-1 text-[11px] ${
+                breakSurplusMinutes > 0 ? 'text-emerald-400' : 'text-zinc-400'
+              }`}
+            >
+              {breakSurplusMinutes > 0
+                ? `${formatHm(breakSurplusMinutes)} saved`
+                : 'Quota used'}
+            </span>
+          </div>
+        </div>
+
+        {/* Calm Optional Note or Completion Callout */}
+        {isAllCompleted ? (
+          <div className="p-3 rounded-xl bg-emerald-950/25 border border-emerald-500/35 flex items-center gap-2.5 text-xs font-sans text-zinc-200">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>Great discipline today — your goals renew fresh at midnight.</span>
           </div>
         ) : (
-          <div className="my-4 p-4 rounded-xl bg-red-950/30 border border-red-500/40 space-y-2.5">
-            <div className="flex items-center gap-2 text-red-300 font-bold label-scandi">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-              <span>You have not completed</span>
-            </div>
-            <ul className="space-y-1.5 text-xs font-mono text-zinc-200">
-              {missingItems.map((item) => (
-                <li key={item} className="flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />
-                  <span>{item}</span>
-                </li>
+          pendingExtras.length > 0 && (
+            <div className="px-3 py-2 rounded-xl bg-zinc-950/60 border border-zinc-800/80 flex flex-wrap items-center gap-1.5 text-[11px] font-sans text-zinc-400">
+              <span className="text-zinc-500">Not logged yet:</span>
+              {pendingExtras.map((item) => (
+                <span
+                  key={item}
+                  className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[10px]"
+                >
+                  {item}
+                </span>
               ))}
-            </ul>
-          </div>
+            </div>
+          )
         )}
 
-        {/* Daily Scoreboard */}
-        <div className="mb-4 grid grid-cols-2 gap-3 text-xs font-mono">
-          <div className="p-3 bg-zinc-950/80 border border-zinc-800 rounded-lg">
-            <span className="label-scandi text-zinc-500 block mb-1">Study Completed</span>
-            <div className="text-base font-bold text-white tabular-nums">
-              {formatHm(studyMinutesToday)} / 6h 00m
-            </div>
-            {hasDeficit ? (
-              <span className="text-zinc-300 block mt-1">
-                Shortfall: -{formatHm(studyDeficitMinutes)}
-              </span>
-            ) : (
-              <span className="text-emerald-400 block mt-1">Goal Met!</span>
-            )}
-          </div>
-
-          <div className="p-3 bg-zinc-950/80 border border-zinc-800 rounded-lg">
-            <span className="label-scandi text-zinc-500 block mb-1">Break Time Used</span>
-            <div className="text-base font-bold text-white tabular-nums">
-              {formatHm(breakMinutesToday)} / 2h 00m
-            </div>
-            {breakSurplusMinutes > 0 ? (
-              <span className="text-emerald-400 block mt-1">
-                Unused: {formatHm(breakSurplusMinutes)} (resets daily)
-              </span>
-            ) : (
-              <span className="text-red-400 block mt-1">Quota Exhausted</span>
-            )}
-          </div>
-        </div>
-
-        {/* Reason Input requirement when study deficit exists */}
         {hasDeficit && (
-          <div className="mb-4">
-            <label className="block label-scandi text-zinc-300 mb-1.5">
-              Reason for Carrying Forward Study Debt <span className="text-red-400">*</span>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="day-close-note-input"
+              className="block text-[11px] font-sans text-zinc-400"
+            >
+              Add an optional note before deciding what to do with {formatHm(studyDeficitMinutes)}:
             </label>
-            <p className="text-xs font-sans text-zinc-500 mb-2">
-              Explain why this {formatHm(studyDeficitMinutes)} should carry over to tomorrow's quota, or retire it to the Vault of Lost Time.
-            </p>
-            <textarea
-              rows={3}
-              value={reasonInput}
-              onChange={(e) => {
-                setReasonInput(e.target.value);
-                setErrorText('');
-              }}
-              placeholder="e.g. Urgent project deadline, travel day, caught up in college lab..."
-              className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-400"
+            <input
+              id="day-close-note-input"
+              type="text"
+              value={noteInput}
+              onChange={(e) => setNoteInput(e.target.value)}
+              placeholder="Optional note (e.g. travel, classes, rest day)..."
+              className="w-full px-3 py-2 text-xs font-sans bg-zinc-950 border border-zinc-800 rounded-xl text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-400"
             />
-            {errorText && <span className="text-xs text-red-400 mt-1 block">{errorText}</span>}
           </div>
         )}
 
-        {/* Action Buttons */}
-        <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-zinc-800/80">
+        {/* Clear Actions */}
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-zinc-800/80">
           {hasDeficit && (
             <button
               type="button"
-              onClick={handleSendToVault}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-200 bg-zinc-900 border border-zinc-800 rounded-lg transition-colors cursor-pointer"
-              title="Don't add to tomorrow's workload; archive in the Vault of Lost Time"
+              onClick={handleMoveToVault}
+              className="interactive-press flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:text-white bg-zinc-900 border border-zinc-800 hover:border-zinc-700 rounded-xl transition-colors cursor-pointer"
+              title="Store today's unstudied time in the Vault so tomorrow starts fresh"
             >
-              <Archive className="w-3.5 h-3.5" />
-              <span>Send to Vault of Lost Time</span>
+              <Archive className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Move to Vault</span>
             </button>
           )}
 
           <button
             type="button"
-            onClick={handleApproveCarryForward}
-            className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer bg-emerald-400 text-zinc-950 hover:bg-emerald-300"
+            onClick={handleCarryForward}
+            className="interactive-press flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer bg-emerald-400 text-zinc-950 hover:bg-emerald-300"
           >
             <Check className="w-3.5 h-3.5" />
             <span>
               {hasDeficit
-                ? 'Approve & Carry Forward'
-                : isAllCompleted
-                ? 'Celebrate & Complete Day Logout'
-                : 'Complete Day Logout'}
+                ? `Carry to Tomorrow (+${formatHm(studyDeficitMinutes)})`
+                : 'Finish Day'}
             </span>
           </button>
         </div>

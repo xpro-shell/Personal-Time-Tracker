@@ -1,7 +1,7 @@
 export type EntryType = 'study' | 'break' | 'music' | 'content' | 'day_boundary' | 'sleep' | 'habit' | 'life' | 'desk';
 export type ActionType = 'start' | 'stop' | 'tick';
 export type EntrySource = 'manual' | 'shortcode' | 'review_queue' | 'hourly_checkin' | 'whatsapp';
-export type StudioThemeId = 'emerald' | 'gold' | 'violet' | 'cyan' | 'rose' | 'solar' | 'royal' | 'synth' | 'cosmic' | 'amoled' | 'pearl';
+export type StudioThemeId = 'emerald' | 'violet' | 'cyan' | 'rose' | 'solar' | 'royal' | 'cosmic' | 'amoled' | 'pearl';
 export type StudioTextStyleId =
   | 'auto'
   | 'observatory'

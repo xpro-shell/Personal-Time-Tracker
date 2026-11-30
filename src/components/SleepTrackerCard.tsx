@@ -163,7 +163,7 @@ export const SleepTrackerCard: React.FC<SleepTrackerCardProps> = ({
 
       <div className="relative">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="p-2 rounded-lg bg-indigo-500/10 border border-indigo-500/30 shrink-0">
               <Moon className="w-4 h-4 text-indigo-400" />
@@ -178,7 +178,7 @@ export const SleepTrackerCard: React.FC<SleepTrackerCardProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-full ml-auto">
             {todaySleepEntry && onUndoSleep && (
               <button
                 type="button"

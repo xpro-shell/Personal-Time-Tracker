@@ -1,8 +1,12 @@
-import { Check, Clock, Edit2, GripVertical, HardDrive, Settings, Sparkles } from 'lucide-react';
+import { GripVertical, Settings, Sparkles } from 'lucide-react';
 import { Reorder } from 'motion/react';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalProfile } from '../context/LocalProfileContext';
 import { AppTabId, DEFAULT_TAB_ORDER } from '../hooks/useLayoutPrefs';
+import {
+  ACCOUNT_AVATAR_CHANGED_EVENT,
+  readAccountAvatar,
+} from '../lib/softwareMetrics';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TimeCoreLogo } from './TimeCoreLogo';
 import { CURRENT_APP_VERSION } from './WhatsNewModal';
@@ -17,10 +21,20 @@ interface TopBarProps {
   showAchievementsTab?: boolean;
   showTasksTab?: boolean;
   onOpenSettings?: () => void;
-  onOpenResetInfo?: () => void;
+  onOpenAccount?: () => void;
   onReplayIntro?: () => void;
   onOpenWhatsNew?: () => void;
   isPearlTheme?: boolean;
+}
+
+function getInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'FP';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -33,15 +47,24 @@ export const TopBar: React.FC<TopBarProps> = ({
   showAchievementsTab = true,
   showTasksTab = true,
   onOpenSettings,
-  onOpenResetInfo,
+  onOpenAccount,
   onReplayIntro,
   onOpenWhatsNew,
   isPearlTheme = false,
 }) => {
-  const { profile, updateDisplayName } = useLocalProfile();
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [draftName, setDraftName] = useState(profile.displayName || 'Focus Pilot');
+  const { profile } = useLocalProfile();
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => readAccountAvatar());
   const lastTabDragEndedAtRef = useRef(0);
+
+  useEffect(() => {
+    const syncAvatar = () => setAvatarUrl(readAccountAvatar());
+    window.addEventListener(ACCOUNT_AVATAR_CHANGED_EVENT, syncAvatar);
+    window.addEventListener('ptt-data-imported', syncAvatar);
+    return () => {
+      window.removeEventListener(ACCOUNT_AVATAR_CHANGED_EVENT, syncAvatar);
+      window.removeEventListener('ptt-data-imported', syncAvatar);
+    };
+  }, []);
 
   const navLinks = useMemo(() => {
     const labelMap: Record<AppTabId, string> = {
@@ -62,16 +85,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, [tabOrder, showAchievementsTab, showTasksTab, achievementsCount, vaultCount]);
 
   const visibleTabIds = useMemo(() => navLinks.map((l) => l.id), [navLinks]);
-
-  const handleSaveName = () => {
-    if (draftName.trim()) {
-      updateDisplayName(draftName.trim());
-    }
-    setIsEditingName(false);
-  };
+  const displayName = profile.displayName?.trim() || 'Focus Pilot';
 
   return (
-    <header className="cosmic-topbar sticky top-0 z-40 bg-[var(--surface-topbar)] backdrop-blur-md border-b border-zinc-800/80 transition-colors duration-500">
+    <header className="cosmic-topbar sticky top-0 z-50 bg-[var(--surface-topbar)] backdrop-blur-md border-b border-zinc-800/80 transition-colors duration-500">
       <div className="flex items-center justify-between gap-3 lg:gap-6 px-4 sm:px-6 py-3">
         {/* Zone 1: Editorial Luxury Brand Wordmark + Time Core Logo */}
         <div className="flex items-center gap-2.5 shrink-0">
@@ -136,27 +153,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           ))}
         </Reorder.Group>
 
-        {/* Zone 3: Offline Local Pilot Profile + Reset + Install */}
+        {/* Zone 3: Version, Intro, Settings, Account & Install */}
         <div className="flex items-center gap-2 shrink-0">
-          {onOpenResetInfo && (
-            <button
-              type="button"
-              onClick={onOpenResetInfo}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono text-zinc-300 hover:text-white bg-[var(--surface-card)] border border-zinc-800 hover:border-emerald-500/50 rounded-lg transition-colors cursor-pointer"
-              title="When does tracker reset? Midnight 00:00 & Day Logout info"
-            >
-              <Clock className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">Reset:</span>
-              <span className="text-emerald-400 font-semibold">00:00</span>
-            </button>
-          )}
-
           {onOpenWhatsNew && (
             <button
               type="button"
               onClick={onOpenWhatsNew}
               className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono text-cyan-300 hover:text-cyan-200 bg-[var(--surface-card)] border border-zinc-800 hover:border-cyan-400/50 rounded-lg transition-colors cursor-pointer"
-              title={`See what changed in v${CURRENT_APP_VERSION}`}
+              title={`Version ${CURRENT_APP_VERSION}`}
             >
               <span>v{CURRENT_APP_VERSION}</span>
             </button>
@@ -186,55 +190,39 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           )}
 
-          <PWAInstallButton />
-
-          {/* Local Offline Profile Summary */}
-          <div className="flex items-center gap-2 pl-2 border-l border-zinc-800/80 text-xs font-mono tabular-nums text-zinc-400">
-            <span title="Offline Local Vault" className="hidden sm:inline-flex items-center shrink-0">
-              <HardDrive className="w-3.5 h-3.5 text-emerald-400" />
-            </span>
-            {isEditingName ? (
-              <div className="flex items-center gap-1">
-                <input
-                  type="text"
-                  value={draftName}
-                  onChange={(e) => setDraftName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSaveName();
-                    if (e.key === 'Escape') setIsEditingName(false);
-                  }}
-                  autoFocus
-                  maxLength={24}
-                  className="w-24 px-1.5 py-0.5 text-xs bg-zinc-950 border border-emerald-400 rounded text-zinc-100 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveName}
-                  className="p-0.5 text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                  title="Save name"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setDraftName(profile.displayName);
-                  setIsEditingName(true);
-                }}
-                className="hidden sm:flex items-center gap-1 text-zinc-200 hover:text-emerald-300 font-medium cursor-pointer"
-                title="Click to rename local profile"
+          {onOpenAccount && (
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              className={`group relative w-8 h-8 rounded-full p-[2px] border transition-all duration-200 cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                isPearlTheme
+                  ? 'bg-[#ffffff] border-[#e6d3dc] hover:border-[#e11d48]/70 shadow-xs hover:shadow-sm'
+                  : 'bg-[var(--surface-card)] border-emerald-400/40 hover:border-emerald-400/90 shadow-[0_0_12px_rgba(16,185,129,0.14)] hover:shadow-[0_0_16px_rgba(52,211,153,0.3)]'
+              }`}
+              title={`${displayName} · Account`}
+              aria-label={`Open Account (${displayName})`}
+            >
+              <span
+                className={`w-full h-full rounded-full overflow-hidden flex items-center justify-center text-[10px] font-mono font-bold tracking-tight transition-transform duration-200 group-hover:scale-[1.03] ${
+                  isPearlTheme
+                    ? 'bg-gradient-to-br from-rose-500/15 to-pink-500/20 text-[#be123c] border border-[#f0e2e9]'
+                    : 'bg-gradient-to-br from-emerald-500/25 via-emerald-500/10 to-teal-400/20 text-emerald-300 border border-emerald-400/30'
+                }`}
               >
-                <span>{profile.displayName}</span>
-                <Edit2 className="w-3 h-3 text-zinc-500" />
-              </button>
-            )}
-            <span aria-hidden="true" className="hidden sm:inline text-zinc-700">·</span>
-            <span className="text-emerald-400 font-semibold">Lv {profile.level}</span>
-            <span aria-hidden="true" className="hidden md:inline text-zinc-700">·</span>
-            <span className="hidden md:inline text-zinc-300">{profile.totalXp} XP</span>
-          </div>
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={displayName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  getInitials(displayName)
+                )}
+              </span>
+            </button>
+          )}
+
+          <PWAInstallButton />
         </div>
       </div>
 

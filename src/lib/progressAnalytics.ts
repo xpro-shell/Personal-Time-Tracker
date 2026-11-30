@@ -1,6 +1,12 @@
 import { formatLocalYMD } from '../components/DateNavigator';
 import { CustomHabit, TimeEntry } from '../types/tracker';
 import { getEntryAssignedDate, isEntryOnLocalDate } from './sessionRollover';
+import {
+  computePeriodActualMinutes,
+  getPeriodDurationMinutes,
+  getPeriodsForDate,
+  TimetablePeriod,
+} from './timetableAndWorkspace';
 
 export type ActivityFilterId =
   | 'all'
@@ -32,10 +38,7 @@ export type ProgressTimeframe = 'hours' | 'week' | 'weeks' | 'months' | 'years';
 export type ProgressTemplateId =
   | 'clean-bars'
   | 'growth-cards'
-  | 'studio-matrix'
-  | 'smooth-wave'
-  | 'rings-grid'
-  | 'pulse-blocks';
+  | 'studio-matrix';
 
 export interface ActivityMeta {
   id: ActivityFilterId;
@@ -513,6 +516,266 @@ function sumMinutesForRange(
   return total;
 }
 
+function sumMinutesForDateUpToTimeOfDay(
+  entries: TimeEntry[],
+  activityFilter: ActivityFilterId,
+  habits: CustomHabit[],
+  ymd: string,
+  cutoffMsFromMidnight: number,
+  visibility?: ActivityVisibility
+): number {
+  const dayStartMs = parseLocalYMD(ymd).getTime();
+  const cutoffMs = dayStartMs + Math.max(0, cutoffMsFromMidnight);
+  let total = 0;
+
+  entries.forEach((e) => {
+    if (!entryMatchesActivity(e, activityFilter, habits, visibility)) return;
+    const assigned = getEntryAssignedDate(e);
+    if (assigned !== ymd) return;
+
+    const dur = getEntryDurationMins(e);
+    if (dur <= 0) return;
+
+    const startMs = e.startTime ? new Date(e.startTime).getTime() : NaN;
+    if (!Number.isFinite(startMs)) {
+      total += dur;
+      return;
+    }
+
+    let endMs = e.endTime ? new Date(e.endTime).getTime() : NaN;
+    if (!Number.isFinite(endMs) || endMs <= startMs) {
+      endMs = startMs + dur * 60000;
+    }
+
+    // If session starts before cutoff, include elapsed overlap up to cutoff proportionally
+    const wallMs = endMs - startMs;
+    if (wallMs <= 0) return;
+
+    if (endMs <= cutoffMs) {
+      total += dur;
+    } else if (startMs < cutoffMs) {
+      const overlapRatio = Math.max(0, Math.min(1, (cutoffMs - startMs) / wallMs));
+      total += Math.round(dur * overlapRatio);
+    }
+  });
+
+  return total;
+}
+
+export function isVirtualDeskEntry(entry: TimeEntry): boolean {
+  return entry.id === '__live_desk_session__' || entry.id.startsWith('__legacy_desk_');
+}
+
+export function computeEntryEfficiencyPct(entry: TimeEntry): number | null {
+  if (!entry || entry.source === 'manual' || isVirtualDeskEntry(entry)) return null;
+  if (entry.type === 'desk' || entry.type === 'day_boundary') return null;
+  if (!entry.startTime || !entry.endTime) return null;
+
+  const startMs = new Date(entry.startTime).getTime();
+  const endMs = new Date(entry.endTime).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+
+  const activeMins = getEntryDurationMins(entry);
+  if (activeMins < 5) return null;
+
+  const wallMins = (endMs - startMs) / 60000;
+  if (wallMins <= 0) return null;
+
+  return Math.min(100, Math.max(0, Math.round((activeMins / wallMins) * 100)));
+}
+
+export function computeEfficiencyStats(periodEntries: TimeEntry[]): {
+  pct: number | null;
+  qualifyingCount: number;
+} {
+  let totalActive = 0;
+  let totalWall = 0;
+  let qualifyingCount = 0;
+
+  for (const entry of periodEntries) {
+    if (!entry || entry.source === 'manual' || isVirtualDeskEntry(entry)) continue;
+    if (entry.type === 'desk' || entry.type === 'day_boundary') continue;
+    if (!entry.startTime || !entry.endTime) continue;
+
+    const startMs = new Date(entry.startTime).getTime();
+    const endMs = new Date(entry.endTime).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) continue;
+
+    const activeMins = getEntryDurationMins(entry);
+    if (activeMins <= 0) continue;
+
+    const wallMins = (endMs - startMs) / 60000;
+    if (wallMins <= 0) continue;
+
+    totalActive += Math.min(wallMins, activeMins);
+    totalWall += wallMins;
+    qualifyingCount++;
+  }
+
+  if (qualifyingCount === 0 || totalWall <= 0) {
+    return { pct: null, qualifyingCount: 0 };
+  }
+
+  return {
+    pct: Math.min(100, Math.max(0, Math.round((totalActive / totalWall) * 100))),
+    qualifyingCount,
+  };
+}
+
+export function computeFocusHoursCount(buckets: ProgressBucket[]): number {
+  return buckets.filter((b) => b.minutes >= 25).length;
+}
+
+export function computeLongestSession(
+  periodEntries: TimeEntry[]
+): { entry: TimeEntry; minutes: number } | null {
+  let best: { entry: TimeEntry; minutes: number } | null = null;
+  for (const entry of periodEntries) {
+    if (!entry || entry.type === 'day_boundary') continue;
+    const mins = getEntryDurationMins(entry);
+    if (mins <= 0) continue;
+    if (!best || mins > best.minutes) {
+      best = { entry, minutes: mins };
+    }
+  }
+  return best;
+}
+
+export interface VsUsualResult {
+  hasHistory: boolean;
+  currentMinutes: number;
+  baselineMinutes: number;
+  pctChange: number | null;
+  direction: 'up' | 'down' | 'flat';
+}
+
+export function computeVsUsual(options: {
+  entries: TimeEntry[];
+  activityFilter: ActivityFilterId;
+  habits: CustomHabit[];
+  selectedDate: string;
+  visibility?: ActivityVisibility;
+  nowMs?: number;
+}): VsUsualResult {
+  const { entries, activityFilter, habits, selectedDate, visibility, nowMs = Date.now() } = options;
+  const todayYmd = formatLocalYMD(new Date(nowMs));
+  const anchor = parseLocalYMD(selectedDate);
+  const cutoffMsFromMidnight =
+    selectedDate === todayYmd ? Math.max(0, nowMs - parseLocalYMD(todayYmd).getTime()) : null;
+
+  let earliestYmd: string | null = null;
+  for (const e of entries) {
+    if (e.type === 'day_boundary') continue;
+    const d = getEntryAssignedDate(e);
+    if (d && (!earliestYmd || d < earliestYmd)) {
+      earliestYmd = d;
+    }
+  }
+
+  const currentMinutes =
+    cutoffMsFromMidnight !== null
+      ? sumMinutesForDateUpToTimeOfDay(
+          entries,
+          activityFilter,
+          habits,
+          selectedDate,
+          cutoffMsFromMidnight,
+          visibility
+        )
+      : sumMinutesForRange(entries, activityFilter, habits, selectedDate, selectedDate, visibility);
+
+  const sampleTotals: number[] = [];
+  for (let w = 1; w <= 4; w++) {
+    const pastD = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - w * 7);
+    const pastYmd = formatLocalYMD(pastD);
+    if (!earliestYmd || pastYmd < earliestYmd) continue;
+    const mins =
+      cutoffMsFromMidnight !== null
+        ? sumMinutesForDateUpToTimeOfDay(
+            entries,
+            activityFilter,
+            habits,
+            pastYmd,
+            cutoffMsFromMidnight,
+            visibility
+          )
+        : sumMinutesForRange(entries, activityFilter, habits, pastYmd, pastYmd, visibility);
+    sampleTotals.push(mins);
+  }
+
+  if (sampleTotals.length === 0) {
+    return {
+      hasHistory: false,
+      currentMinutes,
+      baselineMinutes: 0,
+      pctChange: null,
+      direction: 'flat',
+    };
+  }
+
+  const baselineMinutes = Math.round(
+    sampleTotals.reduce((a, b) => a + b, 0) / sampleTotals.length
+  );
+
+  if (currentMinutes === 0) {
+    return {
+      hasHistory: true,
+      currentMinutes: 0,
+      baselineMinutes,
+      pctChange: null,
+      direction: 'flat',
+    };
+  }
+
+  const delta = computeDelta(currentMinutes, baselineMinutes, 60);
+  return {
+    hasHistory: true,
+    currentMinutes,
+    baselineMinutes,
+    pctChange: delta.pctChange,
+    direction: delta.direction,
+  };
+}
+
+export interface PlanAdherenceResult {
+  pct: number;
+  plannedMinutes: number;
+  actualMinutes: number;
+  periodCount: number;
+}
+
+export function computePlanAdherence(
+  entries: TimeEntry[],
+  ymd: string,
+  timetablePeriods?: TimetablePeriod[]
+): PlanAdherenceResult | null {
+  if (!Array.isArray(timetablePeriods) || timetablePeriods.length === 0) return null;
+  const dayPeriods = getPeriodsForDate(timetablePeriods, ymd);
+  if (dayPeriods.length === 0) return null;
+
+  let plannedMinutes = 0;
+  let actualMatchedCapped = 0;
+  let actualMinutes = 0;
+
+  for (const period of dayPeriods) {
+    const pDur = getPeriodDurationMinutes(period);
+    if (pDur <= 0) continue;
+    const act = computePeriodActualMinutes(period, ymd, entries);
+    plannedMinutes += pDur;
+    actualMinutes += act;
+    actualMatchedCapped += Math.min(pDur, act);
+  }
+
+  if (plannedMinutes <= 0) return null;
+
+  return {
+    pct: Math.min(100, Math.round((actualMatchedCapped / plannedMinutes) * 100)),
+    plannedMinutes,
+    actualMinutes,
+    periodCount: dayPeriods.length,
+  };
+}
+
 export function buildProgressSeries(options: {
   entries: TimeEntry[];
   activityFilter: ActivityFilterId;
@@ -520,8 +783,17 @@ export function buildProgressSeries(options: {
   selectedDate: string;
   habits: CustomHabit[];
   visibility?: ActivityVisibility;
+  nowMs?: number;
 }): ProgressSeriesResult {
-  const { entries, activityFilter, timeframe, selectedDate, habits, visibility } = options;
+  const {
+    entries,
+    activityFilter,
+    timeframe,
+    selectedDate,
+    habits,
+    visibility,
+    nowMs = Date.now(),
+  } = options;
   const activityOptions = getActivityOptions(habits, visibility);
   const activity = activityOptions.find((a) => a.id === activityFilter) || activityOptions[0];
 
@@ -533,13 +805,13 @@ export function buildProgressSeries(options: {
     anchorDate.getDate() - 1
   );
   const yesterdayYmd = formatLocalYMD(yesterdayDate);
-  const todayYmd = formatLocalYMD(new Date());
+  const todayYmd = formatLocalYMD(new Date(nowMs));
 
   let rawBuckets: Omit<ProgressBucket, 'vsPrevDiffMins' | 'vsPrevPct' | 'vsPrevDirection'>[] = [];
 
   if (timeframe === 'hours') {
     const [y, m, d] = selectedDate.split('-').map(Number);
-    const currentHour = selectedDate === todayYmd ? new Date().getHours() : -1;
+    const currentHour = selectedDate === todayYmd ? new Date(nowMs).getHours() : -1;
 
     rawBuckets = Array.from({ length: 24 }).map((_, h) => {
       const slotStartMs = new Date(y, m - 1, d, h, 0, 0, 0).getTime();
@@ -777,17 +1049,35 @@ export function buildProgressSeries(options: {
     };
   });
 
-  // Compute selectedDate vs Yesterday comparison for the active activity filter
+  // Compute selectedDate vs Yesterday comparison (clip yesterday to same time-of-day when viewing today)
+  const isViewingToday = selectedDate === todayYmd;
   const selectedDayMins = sumMinutesForRange(entries, activityFilter, habits, selectedDate, selectedDate, visibility);
-  const yesterdayDayMins = sumMinutesForRange(entries, activityFilter, habits, yesterdayYmd, yesterdayYmd, visibility);
-  const yDelta = computeDelta(selectedDayMins, yesterdayDayMins, activity.dailyTargetMinutes);
+  const yesterdayDayMins = isViewingToday
+    ? sumMinutesForDateUpToTimeOfDay(
+        entries,
+        activityFilter,
+        habits,
+        yesterdayYmd,
+        Math.max(0, nowMs - parseLocalYMD(todayYmd).getTime()),
+        visibility
+      )
+    : sumMinutesForRange(entries, activityFilter, habits, yesterdayYmd, yesterdayYmd, visibility);
+
+  const yDelta =
+    selectedDayMins === 0
+      ? {
+          diffMinutes: Math.round(selectedDayMins - yesterdayDayMins),
+          pctChange: null,
+          direction: 'flat' as const,
+        }
+      : computeDelta(selectedDayMins, yesterdayDayMins, activity.dailyTargetMinutes);
   const yesterdayComparison: YesterdayComparison = {
     currentMinutes: selectedDayMins,
     previousMinutes: yesterdayDayMins,
     diffMinutes: yDelta.diffMinutes,
     pctChange: yDelta.pctChange,
     direction: yDelta.direction,
-    comparisonLabel: 'vs Yesterday',
+    comparisonLabel: isViewingToday ? 'vs Yesterday (by now)' : 'vs Yesterday',
   };
 
   // Compute individual Activity Growth Cards (all activities except 'all')
@@ -909,7 +1199,7 @@ export function buildProgressSeries(options: {
 
     if (timeframe === 'hours') {
       scopeLabel = 'Today (24h)';
-      const currentHour = selectedDate === todayYmd ? new Date().getHours() : -1;
+      const currentHour = selectedDate === todayYmd ? new Date(nowMs).getHours() : -1;
       columns = Array.from({ length: 24 }).map((_, h) => ({
         key: String(h),
         label: h.toString().padStart(2, '0'),

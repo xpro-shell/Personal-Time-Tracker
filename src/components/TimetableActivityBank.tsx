@@ -490,7 +490,7 @@ export const TimetableActivityBank: React.FC<TimetableActivityBankProps> = ({
           typeof document !== 'undefined' &&
           createPortal(
             <div
-              className="fixed inset-0 z-50 bg-black/65 flex items-end"
+              className="fixed inset-0 z-[65] bg-black/65 flex items-end"
               onClick={(e) => {
                 if (e.target === e.currentTarget) setMobileSheetOpen(false);
               }}

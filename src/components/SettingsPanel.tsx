@@ -2,8 +2,10 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  CalendarClock,
   ChevronDown,
   Database,
+  Download,
   Gamepad2,
   GripVertical,
   LayoutGrid,
@@ -40,6 +42,12 @@ import {
   playReminderPreset,
   playTapPreset,
 } from '../lib/audioAlert';
+import { readProgressPrefs, writeProgressPrefs } from '../lib/gaps';
+import { exportAllLocalData, importAllLocalData } from '../lib/localDb';
+import {
+  formatJoinedSince,
+  measureLocalSoftwareSize,
+} from '../lib/softwareMetrics';
 import {
   IntroSoundPreset,
   ReminderSoundPreset,
@@ -67,7 +75,6 @@ interface SettingsPanelProps {
   onSelectTheme: (theme: StudioThemeId) => void;
   studioTextStyle: StudioTextStyleId;
   onSelectTextStyle: (style: StudioTextStyleId) => void;
-  onOpenResetInfo: () => void;
   onOpenTutorial?: () => void;
   reminderSettings: SmartReminderSettings;
   onUpdateReminderSettings: (next: SmartReminderSettings) => void;
@@ -92,8 +99,8 @@ const OPTIONAL_SWITCHES: Array<{
 }> = [
   {
     key: 'deskTimer',
-    label: 'Desk Timer',
-    description: '01 Desk Command Center, attendance timer, Day Login/Logout, and Fix Session.',
+    label: 'Desk Presence',
+    description: '01 Desk Presence timer (sitting & working time), Login/Logout, and Fix Session.',
   },
   {
     key: 'timetable',
@@ -142,7 +149,7 @@ const CORE_LOCKED_SECTIONS = [
   'Inline Card Controls',
   'Progress & Graphs',
   'Vault of Lost Time',
-  'Past Day Audit banner',
+  'Previous Day Balance banner',
 ];
 
 interface DraggableOrderRowProps<T extends string> {
@@ -248,26 +255,6 @@ function DraggableOrderRow<T extends string>({
   );
 }
 
-function formatStorageBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
-  const mb = kb / 1024;
-  return `${mb.toFixed(2)} MB`;
-}
-
-function formatJoinedSince(iso?: string): string {
-  if (!iso) return '—';
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return '—';
-  return parsed.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   isOpen,
   onClose,
@@ -283,7 +270,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onSelectTheme,
   studioTextStyle,
   onSelectTextStyle,
-  onOpenResetInfo,
   onOpenTutorial,
   reminderSettings,
   onUpdateReminderSettings,
@@ -294,9 +280,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab || 'layout');
   const [isTopBarDropdownOpen, setIsTopBarDropdownOpen] = useState(false);
   const [softwareSizeLabel, setSoftwareSizeLabel] = useState<string>('—');
+  const [softwareSizeDetail, setSoftwareSizeDetail] = useState<string>(
+    'Actual local storage & app cache used in this browser'
+  );
+  const [backupStatus, setBackupStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [isBackupBusy, setIsBackupBusy] = useState(false);
   const [notifExplanation, setNotifExplanation] = useState<string | null>(null);
   const [soundImportNotice, setSoundImportNotice] = useState<string | null>(null);
   const [soundImportError, setSoundImportError] = useState<string | null>(null);
+  const [showGapsCard, setShowGapsCard] = useState<boolean>(() => readProgressPrefs().showGapsCard);
+  const backupFileInputRef = useRef<HTMLInputElement>(null);
   const reminderFileRef = useRef<HTMLInputElement>(null);
   const tapFileRef = useRef<HTMLInputElement>(null);
   const introFileRef = useRef<HTMLInputElement>(null);
@@ -308,67 +304,36 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     if (isOpen && initialTab) {
       setActiveTab(initialTab);
     }
+    if (isOpen) {
+      setShowGapsCard(readProgressPrefs().showGapsCard);
+    }
   }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    const syncGapsPref = () => setShowGapsCard(readProgressPrefs().showGapsCard);
+    window.addEventListener('ptt-progress-prefs-changed', syncGapsPref);
+    window.addEventListener('ptt-data-imported', syncGapsPref);
+    return () => {
+      window.removeEventListener('ptt-progress-prefs-changed', syncGapsPref);
+      window.removeEventListener('ptt-data-imported', syncGapsPref);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
 
-    const measureSoftwareSize = async () => {
-      let localBytes = 0;
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith('ptt_')) {
-            const val = localStorage.getItem(key) || '';
-            localBytes += (key.length + val.length) * 2;
-          }
-        }
-      } catch {
-        // ignore storage read error
-      }
-
-      let appBytes = 0;
-      try {
-        if (typeof performance !== 'undefined' && performance.getEntriesByType) {
-          const origin = window.location.origin;
-          const entries = [
-            ...performance.getEntriesByType('navigation'),
-            ...performance.getEntriesByType('resource'),
-          ] as PerformanceResourceTiming[];
-          for (const entry of entries) {
-            if (entry.name && entry.name.startsWith(origin)) {
-              appBytes +=
-                entry.decodedBodySize || entry.encodedBodySize || entry.transferSize || 0;
-            }
-          }
-        }
-      } catch {
-        // ignore performance API error
-      }
-
-      let totalBytes = appBytes + localBytes;
-      try {
-        if (navigator.storage?.estimate) {
-          const estimate = await navigator.storage.estimate();
-          if (typeof estimate.usage === 'number' && estimate.usage > 0) {
-            totalBytes = Math.max(totalBytes, appBytes + estimate.usage);
-          }
-        }
-      } catch {
-        // ignore storage estimate error
-      }
-
+    void measureLocalSoftwareSize().then((res) => {
       if (!cancelled) {
-        setSoftwareSizeLabel(formatStorageBytes(totalBytes));
+        setSoftwareSizeLabel(res.label);
+        setSoftwareSizeDetail(res.detail);
       }
-    };
+    });
 
-    void measureSoftwareSize();
     return () => {
       cancelled = true;
     };
-  }, [isOpen]);
+  }, [isOpen, backupStatus]);
 
   const joinedSinceLabel = useMemo(
     () => formatJoinedSince(profile.createdAt),
@@ -533,7 +498,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-stretch sm:justify-end animate-in fade-in duration-150"
+      className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-xs flex items-end sm:items-stretch sm:justify-end animate-in fade-in duration-150"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
@@ -784,7 +749,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 {/* Full Homepage Section Order (including hidden dimmed rows) */}
                 {(() => {
                   const sectionLabels: Record<DeskSectionId, string> = {
-                    command: 'Desk Command & Controls',
+                    command: 'Desk Presence & Controls',
                     timetable: 'Timetable',
                     tasks: 'Tasks',
                     focus: 'Focus, Break & Sleep',
@@ -1024,6 +989,59 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       </div>
                     );
                   })}
+
+                  {/* Waking-Window Gaps / Non-Disturb Toggle */}
+                  <div className="px-3.5 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-zinc-100">
+                        Unlogged Waking-Window Gaps
+                      </div>
+                      <p className="text-[11px] font-sans text-zinc-400 leading-snug mt-0.5">
+                        Show unlogged gap totals, Mon–Sun bars, and hatched day strip in Progress. Turn off for Non-Disturb mode.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={showGapsCard}
+                      aria-label="Unlogged Waking-Window Gaps"
+                      onClick={() => {
+                        playDeskClick();
+                        const current = readProgressPrefs();
+                        const next = writeProgressPrefs({
+                          ...current,
+                          showGapsCard: !showGapsCard,
+                        });
+                        setShowGapsCard(next.showGapsCard);
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                        showGapsCard
+                          ? isPearl
+                            ? 'bg-[#be123c] border-[#be123c]'
+                            : isAmoled
+                            ? 'bg-white border-white'
+                            : 'bg-emerald-500 border-emerald-400'
+                          : isPearl
+                          ? 'bg-[#e6d3dc] border-[#d6bcc8]'
+                          : 'bg-zinc-800 border-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                          showGapsCard
+                            ? isPearl
+                              ? 'translate-x-5 bg-[#ffffff] shadow-xs'
+                              : isAmoled
+                              ? 'translate-x-5 bg-black'
+                              : 'translate-x-5 bg-zinc-950'
+                            : isPearl
+                            ? 'translate-x-1 bg-[#ffffff] shadow-xs'
+                            : 'translate-x-1 bg-zinc-400'
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
               </section>
 
@@ -1069,25 +1087,132 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           {activeTab === 'data' && (
             <div className="space-y-4">
               <div className={`p-4 rounded-xl border space-y-3 ${subCardCls}`}>
-                <div className="flex items-center gap-2">
-                  <Database className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <h3 className="text-sm font-semibold text-white">
-                    Local Backup, Restore &amp; Reset Schedule
-                  </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Database className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <h3 className="text-sm font-semibold text-white">Local Backup &amp; Restore</h3>
+                  </div>
+                  <span className="text-[10px] font-mono text-emerald-400">On this device</span>
                 </div>
                 <p className="text-xs font-sans text-zinc-400 leading-relaxed">
-                  All logs, XP, habits, Vault entries, and layout preferences stay inside your browser. Open the backup &amp; reset modal to download or restore a JSON archive, or manually close the day.
+                  Your logs, XP, tasks, habits, Vault entries, and layout stay inside your browser. Export or restore a JSON backup anytime.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playDeskClick();
-                    onOpenResetInfo();
-                  }}
-                  className="interactive-press w-full py-2.5 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 font-bold text-xs transition-colors cursor-pointer"
-                >
-                  Open Backup, Reset &amp; Data Tools
-                </button>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={isBackupBusy}
+                    onClick={async () => {
+                      playDeskClick();
+                      setIsBackupBusy(true);
+                      setBackupStatus(null);
+                      try {
+                        const payload = await exportAllLocalData();
+                        const jsonStr = JSON.stringify(payload, null, 2);
+                        const blob = new Blob([jsonStr], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        const stamp = new Date().toISOString().slice(0, 10);
+                        a.href = url;
+                        a.download = `personal-time-tracker-backup-${stamp}.json`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                        setBackupStatus({
+                          type: 'success',
+                          message: 'Backup downloaded cleanly.',
+                        });
+                      } catch (err) {
+                        setBackupStatus({
+                          type: 'error',
+                          message:
+                            err instanceof Error ? err.message : 'Failed to export backup.',
+                        });
+                      } finally {
+                        setIsBackupBusy(false);
+                      }
+                    }}
+                    className="interactive-press flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span>Download Backup (.json)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBackupBusy}
+                    onClick={() => {
+                      playDeskClick();
+                      backupFileInputRef.current?.click();
+                    }}
+                    className="interactive-press flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span>Restore Backup (.json)</span>
+                  </button>
+
+                  <input
+                    ref={backupFileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setIsBackupBusy(true);
+                      setBackupStatus(null);
+                      try {
+                        const text = await file.text();
+                        const parsed = JSON.parse(text) as unknown;
+                        const result = await importAllLocalData(parsed);
+                        setBackupStatus({
+                          type: 'success',
+                          message: `Restored ${result.keysRestored} collections (${result.entriesCount} logs synced).`,
+                        });
+                      } catch (err) {
+                        setBackupStatus({
+                          type: 'error',
+                          message:
+                            err instanceof Error ? err.message : 'Invalid backup JSON file.',
+                        });
+                      } finally {
+                        setIsBackupBusy(false);
+                      }
+                    }}
+                    className="hidden"
+                  />
+                </div>
+
+                {backupStatus && (
+                  <p
+                    className={`text-[11px] font-mono ${
+                      backupStatus.type === 'success' ? 'text-emerald-400' : 'text-red-400'
+                    }`}
+                  >
+                    {backupStatus.message}
+                  </p>
+                )}
+
+              </div>
+
+              {/* Daily Reset Schedule Info (moved here from TopBar) */}
+              <div className={`p-4 rounded-xl border space-y-2 ${subCardCls}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <h3 className="text-xs font-semibold text-white">
+                      Daily Reset at Midnight (00:00)
+                    </h3>
+                  </div>
+                  <span className="text-[10px] font-mono text-emerald-400">00:00 → 23:59</span>
+                </div>
+                <p className="text-[11px] font-sans text-zinc-400 leading-relaxed">
+                  Every night at <strong>00:00</strong>, today&apos;s 6h Study, 2h Break, and Sleep meters refresh to 0 for the new day. Your history, XP, streaks, Tasks, and Vault entries stay safely saved.
+                </p>
+                <p className="text-[11px] font-sans text-zinc-500 leading-relaxed">
+                  Want to finish earlier? Click <strong>Logout</strong> in Desk Presence to carry unfinished hours to tomorrow or store them in the Vault.
+                </p>
               </div>
 
               {onToggleVaultAutoSummarize && (
@@ -1982,7 +2107,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               : 'bg-zinc-950/85 border-zinc-800/80 text-zinc-400'
           }`}
         >
-          <span title="Local app bundle and browser storage size">
+          <span title={softwareSizeDetail}>
             Software size: <span className="text-zinc-200 font-semibold">{softwareSizeLabel}</span>
           </span>
           <span title="Date your local profile started">

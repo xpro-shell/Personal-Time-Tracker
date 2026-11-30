@@ -102,13 +102,11 @@ export const STUDIO_TEXT_STYLES: StudioTextStyleDefinition[] = [
 
 export const THEME_DEFAULT_TEXT_STYLE: Record<StudioThemeId, Exclude<StudioTextStyleId, 'auto'>> = {
   emerald: 'minimal',
-  gold: 'luxury',
   violet: 'aurora',
   cyan: 'blueprint',
   rose: 'zen',
   solar: 'neopop',
   royal: 'royal',
-  synth: 'orbit',
   cosmic: 'observatory',
   amoled: 'observatory',
   pearl: 'minimal',
@@ -136,20 +134,6 @@ export const STUDIO_THEMES: StudioThemeDefinition[] = [
     previewBg: '#09090b',
     accentText: 'text-emerald-300',
     pairedTextStyle: 'minimal',
-  },
-  {
-    id: 'gold',
-    name: 'Executive Luxury',
-    personality: 'Warm Pinstripe & Gold',
-    description: 'Espresso charcoal with gold pinstripes & italic Imperial Serif.',
-    dotClass: 'bg-amber-400 shadow-[0_0_10px_#fbbf24]',
-    previewBg: '#0b0907',
-    previewStyle: {
-      backgroundImage:
-        'repeating-linear-gradient(-45deg, rgba(251, 191, 36, 0.14) 0px, rgba(251, 191, 36, 0.14) 1px, transparent 1px, transparent 10px)',
-    },
-    accentText: 'text-amber-300',
-    pairedTextStyle: 'luxury',
   },
   {
     id: 'royal',
@@ -193,21 +177,6 @@ export const STUDIO_THEMES: StudioThemeDefinition[] = [
     },
     accentText: 'text-cyan-300',
     pairedTextStyle: 'blueprint',
-  },
-  {
-    id: 'synth',
-    name: 'Hyper Synthwave',
-    personality: 'Crazy Neon Arcade',
-    description: 'Electric magenta-cyan grid with sci-fi Cyber Orbit display type.',
-    dotClass: 'bg-pink-400 shadow-[0_0_12px_#f472b6]',
-    previewBg: '#070514',
-    previewStyle: {
-      backgroundImage:
-        'linear-gradient(to bottom, rgba(236, 72, 153, 0.22) 1px, transparent 1px), linear-gradient(to right, rgba(34, 211, 238, 0.2) 1px, transparent 1px)',
-      backgroundSize: '14px 10px',
-    },
-    accentText: 'text-pink-300',
-    pairedTextStyle: 'orbit',
   },
   {
     id: 'rose',
@@ -647,7 +616,7 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
 
       {/* Rich Theme, Background & Bundled Royal/Crazy Font Gallery Popover */}
       {isOpen && (
-        <div className="fixed sm:absolute right-3 sm:right-0 top-[118px] sm:top-full sm:mt-3 w-[calc(100vw-24px)] sm:w-[440px] max-h-[80vh] overflow-y-auto z-50 p-4 rounded-2xl bg-[var(--surface-panel)]/98 backdrop-blur-xl border border-zinc-700/80 shadow-2xl shadow-black/90 animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="fixed sm:absolute right-3 sm:right-0 top-[144px] sm:top-full sm:mt-3 w-[calc(100vw-24px)] sm:w-[440px] max-h-[75vh] sm:max-h-[80vh] overflow-y-auto z-50 p-4 rounded-2xl bg-[var(--surface-panel)]/98 backdrop-blur-xl border border-zinc-700/80 shadow-2xl shadow-black/90 animate-in fade-in slide-in-from-top-2 duration-150">
           {pickerContent}
         </div>
       )}

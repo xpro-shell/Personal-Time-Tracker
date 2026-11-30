@@ -1,5 +1,6 @@
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface DateNavigatorProps {
   selectedDate: string; // YYYY-MM-DD
@@ -44,7 +45,13 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
   isPearlTheme = false,
 }) => {
   const pickerContainerRef = useRef<HTMLDivElement>(null);
+  const pickerButtonRef = useRef<HTMLButtonElement>(null);
+  const calendarDialogRef = useRef<HTMLDivElement>(null);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [popoverCoords, setPopoverCoords] = useState<{ top: number; left: number }>({
+    top: 0,
+    left: 0,
+  });
 
   const currentDateObj = parseLocalDateSafe(selectedDate);
   const [viewMonth, setViewMonth] = useState<{ year: number; month: number }>(() => ({
@@ -58,16 +65,45 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
     setViewMonth({ year: d.getFullYear(), month: d.getMonth() });
   }, [selectedDate]);
 
+  // Compute viewport-clamped position for the portaled calendar popover
+  useLayoutEffect(() => {
+    if (!isPickerOpen) return;
+    const updatePosition = () => {
+      const anchor = pickerButtonRef.current || pickerContainerRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const width = Math.min(292, window.innerWidth - 16);
+      const estimatedHeight = 356;
+      const preferredLeft = rect.right - width;
+      const clampedLeft = Math.max(8, Math.min(preferredLeft, window.innerWidth - width - 8));
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const top =
+        spaceBelow >= estimatedHeight || rect.top < estimatedHeight
+          ? rect.bottom + 8
+          : Math.max(8, rect.top - estimatedHeight - 8);
+      setPopoverCoords({ top, left: clampedLeft });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [isPickerOpen]);
+
   // Close calendar popover on outside click or Escape
   useEffect(() => {
     if (!isPickerOpen) return;
     const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
       if (
-        pickerContainerRef.current &&
-        !pickerContainerRef.current.contains(e.target as Node)
+        (pickerContainerRef.current && pickerContainerRef.current.contains(target)) ||
+        (calendarDialogRef.current && calendarDialogRef.current.contains(target))
       ) {
-        setIsPickerOpen(false);
+        return;
       }
+      setIsPickerOpen(false);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -318,6 +354,7 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
           </button>
 
           <button
+            ref={pickerButtonRef}
             type="button"
             onClick={handleTogglePicker}
             aria-expanded={isPickerOpen}
@@ -331,21 +368,29 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
             <span>Pick Date</span>
           </button>
 
-          {/* Interactive Calendar Popover (works reliably inside iframes & all desktop/mobile browsers) */}
-          {isPickerOpen && (
-            <div
-              role="dialog"
-              aria-label="Pick a calendar date"
-              className={`absolute left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-0 top-full mt-2 w-[276px] sm:w-[292px] max-w-[calc(100vw-2rem)] rounded-2xl p-3.5 shadow-2xl border z-50 ${
-                isPearlTheme
-                  ? 'bg-[#ffffff] border-[#e6d3dc] shadow-xl'
-                  : isCosmicTheme
-                  ? 'bg-[#090c1e]/98 border-violet-400/30 shadow-[0_20px_50px_-12px_rgba(79,70,229,0.5)] backdrop-blur-xl'
-                  : isAmoledTheme
-                  ? 'bg-black border-white/25 shadow-[0_16px_44px_-12px_rgba(255,255,255,0.12)]'
-                  : 'bg-[#121216]/98 border-zinc-700/80 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl'
-              }`}
-            >
+          {/* Interactive Calendar Popover (portaled above sticky headers with opaque surface) */}
+          {isPickerOpen &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                ref={calendarDialogRef}
+                role="dialog"
+                aria-label="Pick a calendar date"
+                style={{
+                  position: 'fixed',
+                  top: `${popoverCoords.top}px`,
+                  left: `${popoverCoords.left}px`,
+                }}
+                className={`w-[276px] sm:w-[292px] max-w-[calc(100vw-1rem)] rounded-2xl p-3.5 shadow-2xl border z-[85] ${
+                  isPearlTheme
+                    ? 'bg-[#ffffff] border-[#e6d3dc] shadow-xl'
+                    : isCosmicTheme
+                    ? 'bg-[#090c1e] border-violet-400/35 shadow-[0_20px_50px_-12px_rgba(79,70,229,0.55)]'
+                    : isAmoledTheme
+                    ? 'bg-black border-white/30 shadow-[0_16px_44px_-12px_rgba(255,255,255,0.14)]'
+                    : 'bg-[#121216] border-zinc-700/90 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.95)]'
+                }`}
+              >
               {/* Month Navigation Header */}
               <div className="flex items-center justify-between gap-2 pb-2.5 mb-2 border-b border-zinc-800/80">
                 <button
@@ -441,8 +486,9 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
                   Today
                 </button>
               </div>
-            </div>
-          )}
+            </div>,
+              document.body
+            )}
         </div>
       </div>
     </nav>

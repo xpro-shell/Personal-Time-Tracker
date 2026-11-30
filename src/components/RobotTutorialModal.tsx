@@ -45,12 +45,12 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     targetElementId: 'section-command',
     targetTab: 'desk',
     sectionTag: 'Section 01 · Highlighted on screen',
-    title: 'Desk Command Center',
-    whatItIsFor: 'Tracks how long your desk session has been active since logging in and runs your daily sign-out check.',
+    title: 'Desk Presence',
+    whatItIsFor: 'Tracks how long you are sitting and working at your desk and runs your end-of-day wrap-up.',
     howToUse: [
-      'Click "Day Login" when you sit down — the elapsed timer starts counting up.',
+      'Click "Login" when you sit down — your desk time starts counting up.',
       'Hit "Undo Last" anytime if you accidentally logged the wrong entry.',
-      'Click "Day Logout (OTD)" when finished to auto-check missing quotas or celebrate completion.',
+      'Click "Logout" when finished to wrap up today and carry or archive leftover hours.',
     ],
     botVisorHex: '#34d399',
     accentTextClass: 'text-emerald-400',
@@ -131,7 +131,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     whatItIsFor: 'See clear, accurate progress for all activities or any individual activity across Each Hour (24h), This Week, 8 Weeks, 12 Months, and Years.',
     howToUse: [
       'Filter by All Activities, Study, Sleep, Break, Habits, or click the graph icon on any homepage card.',
-      'Use the Template menu to switch styles between Minimal Bars (default), Next-Gen Wave, Activity Rings, and Pulse Grid.',
+      'Use the Template menu to switch styles between Minimal Bars (default), Growth Cards, and Studio Matrix.',
     ],
     botVisorHex: '#34d399',
     accentTextClass: 'text-emerald-400',
@@ -267,7 +267,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
 
   return (
     <div
-      className="fixed bottom-3 left-3 right-3 sm:left-auto sm:bottom-6 sm:right-6 z-50 sm:w-full sm:max-w-lg animate-in fade-in slide-in-from-bottom-4 duration-200"
+      className="fixed bottom-3 left-3 right-3 sm:left-auto sm:bottom-6 sm:right-6 z-[65] sm:w-full sm:max-w-lg animate-in fade-in slide-in-from-bottom-4 duration-200"
       role="dialog"
       aria-label="Interactive Section Walkthrough"
     >

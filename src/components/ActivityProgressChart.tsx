@@ -11,6 +11,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import React from 'react';
+import { formatLocalYMD } from './DateNavigator';
 import {
   ActivityFilterId,
   formatHoursDecimal,
@@ -33,6 +34,8 @@ interface ActivityProgressChartProps {
   compact?: boolean;
   isCosmicTheme?: boolean;
   isPearlTheme?: boolean;
+  viewDate?: string;
+  nowMs?: number;
 }
 
 export const PROGRESS_TEMPLATES: Array<{
@@ -55,21 +58,6 @@ export const PROGRESS_TEMPLATES: Array<{
     name: 'Studio Matrix',
     tagline: 'Activity KPIs, colored matrix grid, detailed bars & insights',
   },
-  {
-    id: 'smooth-wave',
-    name: 'Next-Gen Wave',
-    tagline: 'Smooth gradient area curve & interactive trend nodes',
-  },
-  {
-    id: 'rings-grid',
-    name: 'Activity Rings',
-    tagline: 'Circular completion gauges & period growth deltas',
-  },
-  {
-    id: 'pulse-blocks',
-    name: 'Pulse Grid',
-    tagline: 'Sleek proportional progress rows with growth arrows',
-  },
 ];
 
 function formatBucketValue(minutes: number, timeframe: ProgressTimeframe): string {
@@ -85,7 +73,15 @@ const GrowthDeltaInline: React.FC<{
   accentHex?: string;
   diffMinutes?: number;
   showMinutes?: boolean;
-}> = ({ direction, pctChange, accentHex, diffMinutes, showMinutes = false }) => {
+  isEmptyCurrent?: boolean;
+}> = ({ direction, pctChange, accentHex, diffMinutes, showMinutes = false, isEmptyCurrent = false }) => {
+  if (isEmptyCurrent) {
+    return (
+      <span className="inline-flex items-center gap-0.5 font-mono text-xs font-medium tabular-nums text-zinc-400">
+        <span>-</span>
+      </span>
+    );
+  }
   if (direction === 'up') {
     const pctLabel = pctChange === null ? 'New' : `+${Math.abs(pctChange)}%`;
     return (
@@ -136,6 +132,8 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
   compact = false,
   isCosmicTheme = false,
   isPearlTheme = false,
+  viewDate,
+  nowMs,
 }) => {
   const { activity, buckets, maxBucketMinutes, yesterdayComparison, activityCards, activityMatrix } =
     series;
@@ -146,48 +144,25 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
     timeframe === 'hours' ? 60 : 60
   );
 
+  const effectiveNow = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+  const todayYmd = formatLocalYMD(new Date(effectiveNow));
+  const nowHour = new Date(effectiveNow).getHours();
+  const isViewingTodayHours = timeframe === 'hours' && (viewDate ? viewDate === todayYmd : true);
+
+  const isBucketUpcoming = (bucket: ProgressBucket): boolean => {
+    if (!isViewingTodayHours) return false;
+    if (!bucket.key.startsWith('h_')) return false;
+    const hNum = parseInt(bucket.key.slice(2), 10);
+    return Number.isFinite(hNum) && hNum > nowHour;
+  };
+
   // Selected or hovered preview
   const activeBucket =
     buckets.find((b) => b.key === selectedBucketKey) ||
     buckets.find((b) => b.isCurrent) ||
     buckets[buckets.length - 1];
 
-  // Smooth SVG Bezier path helper for Wave template
-  const waveData = React.useMemo(() => {
-    const W = 720;
-    const H = 200;
-    const padX = 22;
-    const padY = 24;
-    const usableW = W - padX * 2;
-    const usableH = H - padY * 2;
-
-    const pts = buckets.map((b, i) => {
-      const x =
-        buckets.length <= 1 ? W / 2 : padX + (i / (buckets.length - 1)) * usableW;
-      const ratio = Math.min(1, b.minutes / chartCeilingMins);
-      const y = padY + (1 - ratio) * usableH;
-      return { x, y, bucket: b };
-    });
-
-    if (pts.length === 0) {
-      return { linePath: '', areaPath: '', pts, targetY: H - padY, W, H, padY };
-    }
-
-    let d = `M ${pts[0].x} ${pts[0].y}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[i];
-      const p1 = pts[i + 1];
-      const cpX = (p0.x + p1.x) / 2;
-      d += ` C ${cpX} ${p0.y}, ${cpX} ${p1.y}, ${p1.x} ${p1.y}`;
-    }
-
-    const baseBottom = H - padY;
-    const areaPath = `${d} L ${pts[pts.length - 1].x} ${baseBottom} L ${pts[0].x} ${baseBottom} Z`;
-    const targetRatio = Math.min(1, targetRefMins / chartCeilingMins);
-    const targetY = padY + (1 - targetRatio) * usableH;
-
-    return { linePath: d, areaPath, pts, targetY, W, H, padY };
-  }, [buckets, chartCeilingMins, targetRefMins]);
+  const activeIsUpcoming = activeBucket ? isBucketUpcoming(activeBucket) : false;
 
   if (buckets.length === 0) {
     return (
@@ -197,12 +172,14 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
     );
   }
 
+  const barAreaHeight = timeframe === 'hours' ? (compact ? 116 : 138) : compact ? 140 : 185;
+
   return (
     <div className="space-y-4">
-      {/* Shared Premium Context + Yesterday Growth / Degrowth Strip across ALL Graphs */}
+      {/* Shared Premium Context Strip across ALL Graphs */}
       {activeBucket && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 rounded-xl border text-xs backdrop-blur-md transition-colors ${
+          className={`flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 rounded-xl border text-xs transition-colors ${
             isPearlTheme
               ? 'bg-[var(--surface-well)] border-[#f0e2e9]'
               : isCosmicTheme
@@ -220,31 +197,40 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
             />
             <span className="font-semibold text-white truncate">{activeBucket.subLabel}</span>
             <span aria-hidden="true" className="text-zinc-600">·</span>
-            <span className="font-mono font-bold tabular-nums" style={{ color: activity.colorHex }}>
-              {formatMinutesHm(activeBucket.minutes)}
-            </span>
-            {activeBucket.targetMinutes > 0 && (
+            {activeIsUpcoming ? (
+              <span className="font-mono font-semibold text-zinc-400">Upcoming</span>
+            ) : (
               <>
-                <span aria-hidden="true" className="text-zinc-600">·</span>
-                <span className="font-mono text-zinc-200 tabular-nums">
-                  {activeBucket.pctOfTarget}% of {formatMinutesHm(activeBucket.targetMinutes)}
+                <span className="font-mono font-bold tabular-nums" style={{ color: activity.colorHex }}>
+                  {formatMinutesHm(activeBucket.minutes)}
                 </span>
+                {activeBucket.targetMinutes > 0 && (
+                  <>
+                    <span aria-hidden="true" className="text-zinc-600">·</span>
+                    <span className="font-mono text-zinc-200 tabular-nums">
+                      {activeBucket.pctOfTarget}% of {timeframe === 'hours' ? 'the hour' : formatMinutesHm(activeBucket.targetMinutes)}
+                    </span>
+                  </>
+                )}
               </>
             )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {/* Step-to-step or Yesterday Growth / Degrowth */}
-            <div className="flex items-center gap-1.5 text-[11px] font-mono">
-              <span className="text-zinc-300">vs Yesterday:</span>
-              <GrowthDeltaInline
-                direction={yesterdayComparison.direction}
-                pctChange={yesterdayComparison.pctChange}
-                diffMinutes={yesterdayComparison.diffMinutes}
-                accentHex={yesterdayComparison.direction === 'up' ? '#34d399' : undefined}
-                showMinutes
-              />
-            </div>
+            {/* Omit per-hour vs Yesterday noise in 24h hours view */}
+            {timeframe !== 'hours' && (
+              <div className="flex items-center gap-1.5 text-[11px] font-mono">
+                <span className="text-zinc-300">vs Yesterday:</span>
+                <GrowthDeltaInline
+                  direction={yesterdayComparison.direction}
+                  pctChange={yesterdayComparison.pctChange}
+                  diffMinutes={yesterdayComparison.diffMinutes}
+                  accentHex={yesterdayComparison.direction === 'up' ? '#34d399' : undefined}
+                  showMinutes
+                  isEmptyCurrent={yesterdayComparison.currentMinutes === 0}
+                />
+              </div>
+            )}
 
             {activity.id === 'all' && activeBucket.minutes > 0 && (
               <div className="hidden sm:flex flex-wrap items-center gap-2.5 text-[11px] font-mono tabular-nums text-zinc-300 border-l border-zinc-800 pl-3">
@@ -269,50 +255,65 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
         </div>
       )}
 
-      {/* TEMPLATE 1: MINIMAL BARS (Default — Simple, Readable, Accurate + Mixed Premium Polish) */}
+      {/* TEMPLATE 1: MINIMAL BARS (Compact 24h vertical strip in Hours mode, Goal-anchored bars in multi-day modes) */}
       {template === 'clean-bars' && (
         <div
           className={`relative rounded-xl bg-[var(--surface-well)] border border-zinc-800/90 p-4 ${
-            compact ? 'pt-6' : 'pt-7'
+            timeframe === 'hours' ? (compact ? 'pt-5' : 'pt-6') : compact ? 'pt-6' : 'pt-7'
           }`}
         >
-          {/* Target reference line */}
+          {/* Faint 60m / Goal guide line */}
           {chartCeilingMins > 0 && (
             <div
-              className="pointer-events-none absolute left-4 right-4 border-t border-dashed border-zinc-700/80 z-0 flex justify-end"
+              className="pointer-events-none absolute left-4 right-4 border-t border-dashed border-zinc-700/75 z-0 flex justify-end"
               style={{
                 bottom: `${
-                  36 +
-                  Math.min(
-                    1,
-                    targetRefMins / chartCeilingMins
-                  ) *
-                    (compact ? 140 : 185)
+                  34 +
+                  Math.min(1, targetRefMins / chartCeilingMins) * barAreaHeight
                 }px`,
               }}
             >
               <span className="text-[10px] font-mono text-zinc-400 bg-[var(--surface-well)] px-1.5 -mt-2.5 rounded">
-                Goal {formatMinutesHm(targetRefMins)}
+                {timeframe === 'hours' ? '60m' : `Goal ${formatMinutesHm(targetRefMins)}`}
               </span>
             </div>
           )}
 
           <div
-            className={`relative z-10 grid items-end gap-1 sm:gap-2 ${
-              compact ? 'h-[156px]' : 'h-[205px]'
+            className={`relative z-10 grid items-end gap-1 sm:gap-1.5 ${
+              timeframe === 'hours'
+                ? compact
+                  ? 'h-[132px]'
+                  : 'h-[154px]'
+                : compact
+                ? 'h-[156px]'
+                : 'h-[205px]'
             }`}
             style={{
               gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))`,
             }}
           >
             {buckets.map((bucket) => {
+              const upcoming = isBucketUpcoming(bucket);
               const heightPct =
                 bucket.minutes > 0
-                  ? Math.max(6, Math.round((bucket.minutes / chartCeilingMins) * 100))
+                  ? Math.max(7, Math.round((bucket.minutes / chartCeilingMins) * 100))
+                  : upcoming
+                  ? 4
                   : 3;
               const isSelected = activeBucket?.key === bucket.key;
               const isAll = activity.id === 'all' && bucket.minutes > 0;
               const total = Math.max(1, bucket.minutes);
+              const hourNum = bucket.key.startsWith('h_') ? Number(bucket.label) : -1;
+              const compactHourRange =
+                hourNum >= 0
+                  ? `${String(hourNum).padStart(2, '0')}:00-${String((hourNum + 1) % 24).padStart(2, '0')}:00`
+                  : bucket.subLabel;
+              const barTooltip = upcoming
+                ? `${compactHourRange} · Upcoming`
+                : timeframe === 'hours'
+                ? `${compactHourRange}, ${bucket.minutes}m, ${bucket.pctOfTarget}% of the hour`
+                : `${bucket.subLabel}: ${formatMinutesHm(bucket.minutes)} (${bucket.pctOfTarget}%)`;
 
               return (
                 <button
@@ -320,8 +321,10 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                   type="button"
                   onClick={() => onSelectBucket(bucket)}
                   onMouseEnter={() => onSelectBucket(bucket)}
+                  onFocus={() => onSelectBucket(bucket)}
                   className="group h-full flex flex-col justify-end items-center gap-1.5 cursor-pointer focus:outline-none"
-                  title={`${bucket.subLabel}: ${formatMinutesHm(bucket.minutes)} (${bucket.pctOfTarget}%)`}
+                  title={barTooltip}
+                  aria-label={barTooltip}
                 >
                   {/* Value label above bar */}
                   <span
@@ -330,7 +333,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                         ? 'opacity-0'
                         : isSelected || buckets.length <= 12
                         ? 'opacity-100 text-zinc-200 font-semibold'
-                        : 'opacity-0 group-hover:opacity-100 text-zinc-200 font-semibold'
+                        : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 text-zinc-200 font-semibold'
                     }`}
                   >
                     {formatBucketValue(bucket.minutes, timeframe)}
@@ -339,11 +342,21 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                   {/* Bar track & glossy gradient fill */}
                   <div
                     className={`w-full max-w-[34px] rounded-t-md transition-all duration-200 overflow-hidden flex flex-col-reverse relative ${
-                      bucket.minutes === 0
-                        ? 'bg-zinc-900/75 border border-zinc-800/70'
+                      upcoming
+                        ? 'bg-zinc-900/35 border border-dashed border-zinc-800/60 opacity-50'
+                        : bucket.minutes === 0
+                        ? isSelected
+                          ? 'bg-zinc-800/90 border border-zinc-400/70'
+                          : 'bg-zinc-900/75 border border-zinc-800/70'
                         : isSelected
-                        ? 'ring-2 ring-white/80'
+                        ? isPearlTheme
+                          ? 'ring-2 ring-[#be123c]'
+                          : 'ring-2 ring-white/85'
                         : 'opacity-90 group-hover:opacity-100 group-hover:brightness-110'
+                    } ${
+                      bucket.isCurrent && !isSelected
+                        ? 'ring-1 ring-emerald-400/80'
+                        : ''
                     }`}
                     style={{
                       height: `${heightPct}%`,
@@ -403,22 +416,32 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                     )}
                   </div>
 
-                  {/* X-axis label */}
-                  <span
-                    className={`text-[9px] sm:text-[10px] font-mono tabular-nums leading-none truncate max-w-full ${
-                      isSelected
-                        ? 'text-white font-bold'
-                        : bucket.isCurrent
-                        ? 'text-emerald-300 font-semibold'
-                        : 'text-zinc-500 group-hover:text-zinc-300'
-                    }`}
-                  >
-                    {timeframe === 'hours' && buckets.length === 24
-                      ? Number(bucket.label) % 2 === 0 || isSelected
-                        ? bucket.label
-                        : '·'
-                      : bucket.label}
-                  </span>
+                  {/* X-axis label (every 3 hours in 24h mode: 00, 03, 06, ..., 21) */}
+                  <div className="flex flex-col items-center gap-0.5 leading-none h-3.5">
+                    <span
+                      className={`text-[9px] sm:text-[10px] font-mono tabular-nums leading-none truncate max-w-full ${
+                        isSelected
+                          ? 'text-white font-bold'
+                          : bucket.isCurrent
+                          ? 'text-emerald-300 font-semibold'
+                          : upcoming
+                          ? 'text-zinc-600'
+                          : 'text-zinc-500 group-hover:text-zinc-300'
+                      }`}
+                    >
+                      {timeframe === 'hours' && buckets.length === 24
+                        ? Number(bucket.label) % 3 === 0
+                          ? bucket.label
+                          : ''
+                        : bucket.label}
+                    </span>
+                    {bucket.isCurrent && (
+                      <span
+                        aria-hidden="true"
+                        className="w-1 h-1 rounded-full bg-emerald-400"
+                      />
+                    )}
+                  </div>
                 </button>
               );
             })}
@@ -646,248 +669,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
         </div>
       )}
 
-      {/* TEMPLATE 3: NEXT-GEN WAVE (Smooth Area Curve) */}
-      {template === 'smooth-wave' && (
-        <div className="rounded-xl bg-[var(--surface-well)] border border-zinc-800/90 p-4 space-y-2">
-          <div className="w-full overflow-x-auto">
-            <svg
-              viewBox={`0 0 ${waveData.W} ${waveData.H}`}
-              className={`w-full ${compact ? 'h-44' : 'h-56'} overflow-visible`}
-              role="img"
-              aria-label={`${activity.label} trend graph`}
-            >
-              <defs>
-                <linearGradient id={`waveFill-${activity.id}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={activity.colorHex} stopOpacity="0.48" />
-                  <stop offset="100%" stopColor={activity.colorHex} stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
-
-              {[0.25, 0.5, 0.75, 1].map((step) => {
-                const y = waveData.padY + step * (waveData.H - waveData.padY * 2);
-                return (
-                  <line
-                    key={step}
-                    x1={16}
-                    x2={waveData.W - 16}
-                    y1={y}
-                    y2={y}
-                    stroke="var(--chart-grid)"
-                    strokeWidth="1"
-                  />
-                );
-              })}
-
-              <line
-                x1={16}
-                x2={waveData.W - 16}
-                y1={waveData.targetY}
-                y2={waveData.targetY}
-                stroke={activity.colorHex}
-                strokeOpacity="0.45"
-                strokeDasharray="5 5"
-                strokeWidth="1.5"
-              />
-
-              {waveData.areaPath && (
-                <path
-                  d={waveData.areaPath}
-                  fill={`url(#waveFill-${activity.id})`}
-                />
-              )}
-
-              {waveData.linePath && (
-                <path
-                  d={waveData.linePath}
-                  fill="none"
-                  stroke={activity.colorHex}
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-              )}
-
-              {waveData.pts.map(({ x, y, bucket }) => {
-                const isSelected = activeBucket?.key === bucket.key;
-                return (
-                  <g
-                    key={bucket.key}
-                    className="cursor-pointer"
-                    onClick={() => onSelectBucket(bucket)}
-                    onMouseEnter={() => onSelectBucket(bucket)}
-                  >
-                    <circle cx={x} cy={y} r={14} fill="transparent" />
-                    <circle
-                      cx={x}
-                      cy={y}
-                      r={isSelected ? 6 : bucket.minutes > 0 ? 4 : 2.5}
-                      fill={bucket.minutes > 0 ? activity.colorHex : 'var(--chart-empty)'}
-                      stroke={isSelected ? 'var(--studio-ink)' : 'var(--chart-dot-stroke)'}
-                      strokeWidth={isSelected ? 2.5 : 1.5}
-                    />
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
-
-          <div
-            className="grid gap-1 text-center"
-            style={{
-              gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))`,
-            }}
-          >
-            {buckets.map((bucket) => {
-              const isSelected = activeBucket?.key === bucket.key;
-              return (
-                <button
-                  key={bucket.key}
-                  type="button"
-                  onClick={() => onSelectBucket(bucket)}
-                  className={`text-[9px] sm:text-[10px] font-mono tabular-nums cursor-pointer truncate ${
-                    isSelected ? 'text-white font-bold' : 'text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  {timeframe === 'hours' && buckets.length === 24
-                    ? Number(bucket.label) % 2 === 0 || isSelected
-                      ? bucket.label
-                      : ''
-                    : bucket.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* TEMPLATE 4: ACTIVITY RINGS GRID (With Growth Delta) */}
-      {template === 'rings-grid' && (
-        <div className="rounded-xl bg-[var(--surface-well)] border border-zinc-800/90 p-4">
-          <div
-            className={`grid gap-2.5 ${
-              buckets.length >= 16
-                ? 'grid-cols-4 sm:grid-cols-6 md:grid-cols-8'
-                : buckets.length >= 8
-                ? 'grid-cols-4 sm:grid-cols-6'
-                : 'grid-cols-3 sm:grid-cols-5 md:grid-cols-7'
-            }`}
-          >
-            {buckets.map((bucket) => {
-              const radius = 19;
-              const circ = 2 * Math.PI * radius;
-              const pct = Math.min(100, bucket.pctOfTarget);
-              const dashOffset = circ - (pct / 100) * circ;
-              const isSelected = activeBucket?.key === bucket.key;
-
-              return (
-                <button
-                  key={bucket.key}
-                  type="button"
-                  onClick={() => onSelectBucket(bucket)}
-                  onMouseEnter={() => onSelectBucket(bucket)}
-                  className={`p-2.5 rounded-2xl border flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-zinc-900/90 border-zinc-500'
-                      : 'bg-zinc-950/60 border-zinc-800/80 hover:border-zinc-700'
-                  }`}
-                  title={`${bucket.subLabel}: ${formatMinutesHm(bucket.minutes)} (${pct}%)`}
-                >
-                  <div className="relative w-12 h-12 flex items-center justify-center">
-                    <svg className="w-12 h-12 -rotate-90" viewBox="0 0 48 48">
-                      <circle
-                        cx="24"
-                        cy="24"
-                        r={radius}
-                        stroke="var(--chart-grid)"
-                        strokeWidth="4.5"
-                        fill="transparent"
-                      />
-                      <circle
-                        cx="24"
-                        cy="24"
-                        r={radius}
-                        stroke={bucket.minutes > 0 ? activity.colorHex : 'var(--chart-empty)'}
-                        strokeWidth="4.5"
-                        strokeLinecap="round"
-                        strokeDasharray={circ}
-                        strokeDashoffset={dashOffset}
-                        fill="transparent"
-                      />
-                    </svg>
-                    <span className="absolute text-[10px] font-mono font-bold text-white tabular-nums">
-                      {pct}%
-                    </span>
-                  </div>
-                  <div className="text-center">
-                    <div className="text-[11px] font-mono font-semibold text-zinc-200 leading-tight">
-                      {bucket.label}
-                    </div>
-                    <div className="text-[10px] font-mono text-zinc-400 tabular-nums">
-                      {formatBucketValue(bucket.minutes, timeframe)}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* TEMPLATE 5: PULSE BLOCKS & HORIZONTAL PROGRESS (Mixed Growth Card Styling) */}
-      {template === 'pulse-blocks' && (
-        <div className="rounded-xl bg-[var(--surface-well)] border border-zinc-800/90 p-4 space-y-2.5 max-h-[290px] overflow-y-auto pr-2">
-          {buckets.map((bucket) => {
-            const pct = Math.min(
-              100,
-              Math.round((bucket.minutes / Math.max(1, targetRefMins)) * 100)
-            );
-            const isSelected = activeBucket?.key === bucket.key;
-            return (
-              <button
-                key={bucket.key}
-                type="button"
-                onClick={() => onSelectBucket(bucket)}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors flex items-center gap-3 cursor-pointer ${
-                  isSelected
-                    ? 'bg-zinc-900/90 border-zinc-600'
-                    : 'bg-zinc-950/60 border-zinc-800/75 hover:border-zinc-700'
-                }`}
-              >
-                <div className="w-16 sm:w-20 shrink-0">
-                  <div className="text-xs font-mono font-semibold text-zinc-100">
-                    {bucket.label}
-                  </div>
-                  <div className="text-[10px] font-sans text-zinc-500 truncate">
-                    {bucket.subLabel}
-                  </div>
-                </div>
-                <div className="flex-1 h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800">
-                  <div
-                    className="h-full rounded-full transition-all duration-300"
-                    style={{
-                      width: `${bucket.minutes > 0 ? Math.max(3, pct) : 0}%`,
-                      background: `linear-gradient(90deg, ${activity.colorHex}aa, ${activity.colorHex})`,
-                    }}
-                  />
-                </div>
-                <div className="flex items-center gap-2.5 shrink-0 font-mono text-xs tabular-nums">
-                  {bucket.vsPrevDirection && (
-                    <GrowthDeltaInline
-                      direction={bucket.vsPrevDirection}
-                      pctChange={bucket.vsPrevPct}
-                      accentHex={activity.colorHex}
-                    />
-                  )}
-                  <span className={bucket.minutes > 0 ? 'text-white font-semibold w-12 text-right' : 'text-zinc-600 w-12 text-right'}>
-                    {formatMinutesHm(bucket.minutes)}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* TEMPLATE 6: STUDIO MATRIX (Overview Cards + Colored Activity Matrix + Detailed Bars + Insights) */}
+      {/* TEMPLATE 3: STUDIO MATRIX (Overview Cards + Colored Activity Matrix + Detailed Bars + Insights) */}
       {template === 'studio-matrix' && (
         <div className="space-y-4">
           {/* 1. Top Activity Summary Cards */}

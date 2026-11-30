@@ -83,7 +83,7 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`${activityMeta.label} Progress Graph`}
@@ -186,14 +186,18 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
               <span className="label-scandi text-zinc-400 block">vs Yesterday</span>
               <span
                 className={`font-mono text-base sm:text-lg font-bold tabular-nums mt-0.5 block ${
-                  series.yesterdayComparison.direction === 'up'
+                  series.yesterdayComparison.currentMinutes === 0
+                    ? 'text-zinc-400'
+                    : series.yesterdayComparison.direction === 'up'
                     ? 'text-emerald-300'
                     : series.yesterdayComparison.direction === 'down'
                     ? 'text-rose-400'
                     : 'text-zinc-300'
                 }`}
               >
-                {series.yesterdayComparison.direction === 'up'
+                {series.yesterdayComparison.currentMinutes === 0
+                  ? '-'
+                  : series.yesterdayComparison.direction === 'up'
                   ? series.yesterdayComparison.pctChange === null
                     ? '↗ New'
                     : `↗ +${series.yesterdayComparison.pctChange}%`
@@ -222,6 +226,7 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
             template={template}
             isCosmicTheme={isCosmicTheme}
             isPearlTheme={isPearlTheme}
+            viewDate={selectedDate}
             selectedBucketKey={selectedBucketKey}
             onSelectBucket={(b) => setSelectedBucketKey(b.key)}
             onChangeTimeframe={(tf) => {

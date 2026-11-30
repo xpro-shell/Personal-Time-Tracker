@@ -460,6 +460,11 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
             <p className="text-xs sm:text-sm font-sans text-slate-300/95">
               {cosmicLine}
             </p>
+            {deskEnabled && (
+              <p className="text-[11px] font-sans text-indigo-200/80">
+                Desk Presence tracks how long you&apos;re sitting and working at your desk.
+              </p>
+            )}
           </div>
         ) : (
           <div className="flex items-center gap-3">
@@ -468,12 +473,12 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
             </div>
             <div>
               <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">
-                Desk Command Center
+                Desk Presence
               </h3>
-              <span className="label-scandi text-zinc-400 block mt-0.5">
+              <span className="text-xs font-sans text-zinc-400 block mt-0.5">
                 {deskEnabled
-                  ? 'Session login elapsed timer & quick rollback'
-                  : 'Active session controls & quick rollback'}
+                  ? "Tracks how long you're sitting and working at your desk."
+                  : 'Quick controls for your active focus sessions.'}
               </span>
             </div>
           </div>
@@ -498,11 +503,11 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
 
           {deskEnabled && !isCosmicTheme && (
             <span className="text-xs font-mono text-zinc-400 hidden sm:inline">
-              Desk: {isDeskLoggedIn ? 'Logged In' : 'Signed Out'}
+              {isDeskLoggedIn ? 'Logged In' : 'Logged Out'}
             </span>
           )}
 
-          {/* Day Logout (OTD) vs Day Login */}
+          {/* Logout vs Login */}
           {deskEnabled && (
             <button
               type="button"
@@ -523,8 +528,8 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
               }`}
               title={
                 isDeskLoggedIn
-                  ? 'Close today, run quota & habit audit, and wrap up desk session'
-                  : 'Start desk session with login chime & motivation'
+                  ? 'Wrap up today and log out of Desk Presence'
+                  : 'Log in to start tracking time at your desk'
               }
             >
               {isDeskLoggedIn ? (
@@ -534,12 +539,12 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                       isPearlTheme ? 'text-[#be123c]' : 'text-rose-400'
                     }`}
                   />
-                  <span>Day Logout (OTD)</span>
+                  <span>Logout</span>
                 </>
               ) : (
                 <>
                   <LogIn className="w-3.5 h-3.5 shrink-0" />
-                  <span>Day Login</span>
+                  <span>Login</span>
                 </>
               )}
             </button>
@@ -577,10 +582,10 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
               }`}
             >
               {!isDeskLoggedIn
-                ? 'Desk Signed Out'
+                ? 'Not at desk yet'
                 : isDeskTimerPaused
-                ? `Desk Timer Paused · Started ${loginTimeFormatted}`
-                : `Logged In Since ${loginTimeFormatted}`}
+                ? `Desk paused · Started ${loginTimeFormatted}`
+                : `Sitting since ${loginTimeFormatted}`}
             </span>
           </div>
           <div className="font-sans text-sm sm:text-base font-medium text-zinc-200 tracking-tight mt-1 flex flex-wrap items-center gap-2 tabular-nums">
@@ -596,7 +601,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
           <div className="sm:text-right">
             <span className="label-scandi text-zinc-400 flex sm:justify-end items-center gap-1.5">
               <Timer className={`w-3 h-3 ${isCosmicTheme ? 'text-cyan-400' : 'text-emerald-400'}`} />
-              <span>Active Desk Elapsed</span>
+              <span>Time at Desk</span>
             </span>
             <div
               className={`text-xl sm:text-2xl font-bold font-mono tracking-tight tabular-nums mt-0.5 ${
@@ -678,8 +683,8 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                 onOpenDeskProgress();
               }}
               className="p-1.5 text-zinc-400 hover:text-teal-300 bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors cursor-pointer shrink-0"
-              title="View Active Desk Time progress graphs"
-              aria-label="View Active Desk Time progress graphs"
+              title="View Desk Presence progress graphs"
+              aria-label="View Desk Presence progress graphs"
             >
               <BarChart2 className="w-3.5 h-3.5 text-teal-400" />
             </button>
@@ -742,11 +747,11 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
               <div className="flex items-center gap-2 font-mono font-semibold text-cyan-200">
                 <Calendar className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                 <span>
-                  Desk Timer still open from {openDeskOriginDate} (Post-Midnight Mode)
+                  Desk Presence still open from {openDeskOriginDate}
                 </span>
               </div>
               <p className="text-zinc-300 font-sans">
-                Quotas &amp; entries stay on <strong className="text-white">{openDeskOriginDate}</strong>. Forgot to log out yesterday? Click <strong className="text-amber-300">Fix Session</strong> to end at your actual leave time, or reset cleanly to Today.
+                Logs stay on <strong className="text-white">{openDeskOriginDate}</strong>. Use <strong className="text-amber-300">Fix Session</strong> if you left earlier, or reset to Today.
               </p>
             </div>
             {onResetOpenDeskToToday && (
@@ -1024,29 +1029,27 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
           }`}
         >
           <span>
-            No active timer running. Start Study in{' '}
+            Ready — start Focus (
             <strong className="text-emerald-400 font-mono">
               {visibleSectionNumbers?.study || '02'}
             </strong>
+            )
             {visibleSectionNumbers?.break ? (
               <>
-                , Break in{' '}
-                <strong className="text-amber-400 font-mono">{visibleSectionNumbers.break}</strong>
+                , Break (<strong className="text-amber-400 font-mono">{visibleSectionNumbers.break}</strong>)
               </>
             ) : null}
             {visibleSectionNumbers?.sleep ? (
               <>
-                , Sleep in{' '}
-                <strong className="text-indigo-400 font-mono">{visibleSectionNumbers.sleep}</strong>
+                , Sleep (<strong className="text-indigo-400 font-mono">{visibleSectionNumbers.sleep}</strong>)
               </>
             ) : null}
             {visibleSectionNumbers?.habits ? (
               <>
-                , or Habits in{' '}
-                <strong className="text-purple-400 font-mono">{visibleSectionNumbers.habits}</strong>
+                , or Habits (<strong className="text-purple-400 font-mono">{visibleSectionNumbers.habits}</strong>)
               </>
-            ) : null}
-            .
+            ) : null}{' '}
+            below.
           </span>
           <span className="label-scandi text-zinc-500">Standby</span>
         </div>
@@ -1373,7 +1376,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
               </>
             ) : (
               <p className="text-xs font-sans text-zinc-400 p-3 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
-                Start a Desk session with <strong className="text-emerald-300">Day Login</strong> first to adjust start time, end at a past time, or remove away time.
+                Click <strong className="text-emerald-300">Login</strong> first to adjust your start time, end at a past time, or remove away time.
               </p>
             )}
 

@@ -11,7 +11,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { formatLocalYMD } from '../lib/sessionRollover';
 import {
@@ -57,6 +58,10 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDueDate, setDraftDueDate] = useState<string | null>(() => getTodayYmd());
   const [isDatePopoverOpen, setIsDatePopoverOpen] = useState(false);
+  const [datePopoverCoords, setDatePopoverCoords] = useState<{ top: number; left: number }>({
+    top: 0,
+    left: 0,
+  });
 
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
@@ -104,6 +109,33 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
       timersMap.clear();
     };
   }, []);
+
+  // Position portaled Due Date popover cleanly within the viewport
+  useLayoutEffect(() => {
+    if (!isDatePopoverOpen) return;
+    const updatePosition = () => {
+      const btn = dateButtonRef.current;
+      if (!btn) return;
+      const rect = btn.getBoundingClientRect();
+      const width = 224;
+      const estimatedHeight = 264;
+      const preferredLeft = rect.right - width;
+      const clampedLeft = Math.max(8, Math.min(preferredLeft, window.innerWidth - width - 8));
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const top =
+        spaceBelow >= estimatedHeight || rect.top < estimatedHeight
+          ? rect.bottom + 8
+          : Math.max(8, rect.top - estimatedHeight - 8);
+      setDatePopoverCoords({ top, left: clampedLeft });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [isDatePopoverOpen]);
 
   // Close date picker popover on outside pointer down or Escape
   useEffect(() => {
@@ -349,7 +381,7 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
 
   return (
     <div
-      className={`studio-card studio-card-static relative rounded-2xl border p-5 sm:p-6 space-y-5 overflow-hidden ${cardSurfaceCls}`}
+      className={`studio-card studio-card-static relative rounded-2xl border p-5 sm:p-6 space-y-5 ${cardSurfaceCls}`}
     >
       {/* Header + Circular Today Ring + Open Task Board */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-zinc-800/80">
@@ -588,7 +620,9 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
       {/* Quick-Add Bar */}
       <form
         onSubmit={handleAddTask}
-        className="relative flex flex-wrap sm:flex-nowrap items-center gap-2"
+        className={`relative flex flex-wrap sm:flex-nowrap items-center gap-2 ${
+          isDatePopoverOpen ? 'z-30' : 'z-10'
+        }`}
       >
         <input
           type="text"
@@ -623,77 +657,87 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
               </span>
             </button>
 
-            {isDatePopoverOpen && (
-              <div
-                ref={datePopoverRef}
-                role="dialog"
-                aria-label="Choose due date"
-                className={`absolute right-0 top-12 z-40 w-56 rounded-xl border p-2.5 shadow-2xl space-y-1.5 ${
-                  isAmoledTheme
-                    ? 'bg-black border-white/30'
-                    : 'bg-[var(--surface-panel)] border-zinc-700/90'
-                }`}
-              >
-                <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 px-1 pb-1">
-                  Due Date
-                </div>
-                {(
-                  [
-                    { label: 'Today', value: todayYmd },
-                    { label: 'Tomorrow', value: getTomorrowYmd(todayYmd) },
-                    { label: 'Next week', value: getNextWeekYmd(todayYmd) },
-                    { label: 'No date', value: null },
-                  ] as Array<{ label: string; value: string | null }>
-                ).map((opt) => {
-                  const active = draftDueDate === opt.value;
-                  return (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      onClick={() => {
-                        playDeskClick();
-                        setDraftDueDate(opt.value);
-                        setIsDatePopoverOpen(false);
+            {isDatePopoverOpen &&
+              typeof document !== 'undefined' &&
+              createPortal(
+                <div
+                  ref={datePopoverRef}
+                  role="dialog"
+                  aria-label="Choose due date"
+                  style={{
+                    position: 'fixed',
+                    top: `${datePopoverCoords.top}px`,
+                    left: `${datePopoverCoords.left}px`,
+                  }}
+                  className={`z-[85] w-56 rounded-xl border p-2.5 shadow-2xl space-y-1.5 ${
+                    isPearlTheme
+                      ? 'bg-[#ffffff] border-[#e6d3dc]'
+                      : isAmoledTheme
+                      ? 'bg-black border-white/30'
+                      : 'bg-[#121216] border-zinc-700/90'
+                  }`}
+                >
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 px-1 pb-1">
+                    Due Date
+                  </div>
+                  {(
+                    [
+                      { label: 'Today', value: todayYmd },
+                      { label: 'Tomorrow', value: getTomorrowYmd(todayYmd) },
+                      { label: 'Next week', value: getNextWeekYmd(todayYmd) },
+                      { label: 'No date', value: null },
+                    ] as Array<{ label: string; value: string | null }>
+                  ).map((opt) => {
+                    const active = draftDueDate === opt.value;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => {
+                          playDeskClick();
+                          setDraftDueDate(opt.value);
+                          setIsDatePopoverOpen(false);
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-emerald-400 text-zinc-950 font-bold'
+                            : 'text-zinc-200 hover:bg-zinc-900'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {opt.value && (
+                          <span
+                            className={`text-[10px] font-mono ${
+                              active ? 'text-zinc-950/80' : 'text-zinc-500'
+                            }`}
+                          >
+                            {opt.value.slice(5)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                  <div className="pt-1.5 mt-1 border-t border-zinc-800 space-y-1">
+                    <label className="block text-[11px] text-zinc-400 px-1">Pick a date</label>
+                    <input
+                      type="date"
+                      value={draftDueDate || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) {
+                          setDraftDueDate(null);
+                        } else if (isRealCalendarYmd(val)) {
+                          setDraftDueDate(val);
+                          setIsDatePopoverOpen(false);
+                        }
                       }}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-emerald-400 text-zinc-950 font-bold'
-                          : 'text-zinc-200 hover:bg-zinc-900'
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                      {opt.value && (
-                        <span
-                          className={`text-[10px] font-mono ${
-                            active ? 'text-zinc-950/80' : 'text-zinc-500'
-                          }`}
-                        >
-                          {opt.value.slice(5)}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-                <div className="pt-1.5 mt-1 border-t border-zinc-800 space-y-1">
-                  <label className="block text-[11px] text-zinc-400 px-1">Pick a date</label>
-                  <input
-                    type="date"
-                    value={draftDueDate || ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (!val) {
-                        setDraftDueDate(null);
-                      } else if (isRealCalendarYmd(val)) {
-                        setDraftDueDate(val);
-                        setIsDatePopoverOpen(false);
-                      }
-                    }}
-                    aria-label="Pick a custom due date"
-                    className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono text-white focus:outline-none focus:border-emerald-400 ${wellCls}`}
-                  />
-                </div>
-              </div>
-            )}
+                      aria-label="Pick a custom due date"
+                      className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono text-white focus:outline-none focus:border-emerald-400 ${wellCls}`}
+                    />
+                  </div>
+                </div>,
+                document.body
+              )}
           </div>
 
           <button

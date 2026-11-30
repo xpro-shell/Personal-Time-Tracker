@@ -2,6 +2,7 @@ import { Archive, ChevronDown, ChevronUp, GripVertical, Sliders, X } from 'lucid
 import { motion, MotionConfig, Reorder } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AccountModal } from './components/AccountModal';
 import { AchievementNewsTicker } from './components/AchievementNewsTicker';
 import { AchievementsTab } from './components/AchievementsTab';
 import { BreakBankCard } from './components/BreakBankCard';
@@ -16,7 +17,6 @@ import { LifeShortcodeDrawer } from './components/LifeShortcodeDrawer';
 import { MotivationModal } from './components/MotivationModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PastDayAuditBanner, SubsequentDayTrackedInfo, UnreconciledPastDay } from './components/PastDayAuditBanner';
-import { ResetInfoModal } from './components/ResetInfoModal';
 import { RobotTutorialModal } from './components/RobotTutorialModal';
 import { SettingsPanel, SettingsTabId } from './components/SettingsPanel';
 import { SleepTrackerCard } from './components/SleepTrackerCard';
@@ -548,7 +548,7 @@ export default function App() {
   const pendingWhatsNewAfterIntroRef = useRef<boolean>(initialHasUnseenUpdate);
   const [isWhatsNewOpen, setIsWhatsNewOpen] = useState<boolean>(false);
   const [isDayCloseOpen, setIsDayCloseOpen] = useState<boolean>(false);
-  const [isResetInfoOpen, setIsResetInfoOpen] = useState<boolean>(false);
+  const [isAccountOpen, setIsAccountOpen] = useState<boolean>(false);
   const [isHabitsManagerOpen, setIsHabitsManagerOpen] = useState(false);
   const [forceShowIntro, setForceShowIntro] = useState(false);
   const [motivationModalState, setMotivationModalState] = useState<{
@@ -565,15 +565,21 @@ export default function App() {
   const [studioTheme, setStudioTheme] = useState<StudioThemeId>(() => {
     try {
       const saved = localStorage.getItem('ptt_studio_theme_v1');
+      if (saved === 'synth' || saved === 'gold') {
+        const savedText = localStorage.getItem('ptt_studio_text_style_v1');
+        if (!savedText || savedText === 'auto') {
+          localStorage.setItem('ptt_studio_text_style_v1', saved === 'synth' ? 'orbit' : 'luxury');
+        }
+        localStorage.setItem('ptt_studio_theme_v1', 'emerald');
+        return 'emerald';
+      }
       if (
         saved === 'emerald' ||
-        saved === 'gold' ||
         saved === 'violet' ||
         saved === 'cyan' ||
         saved === 'rose' ||
         saved === 'solar' ||
         saved === 'royal' ||
-        saved === 'synth' ||
         saved === 'cosmic' ||
         saved === 'amoled' ||
         saved === 'pearl'
@@ -728,10 +734,7 @@ export default function App() {
       if (
         saved === 'clean-bars' ||
         saved === 'growth-cards' ||
-        saved === 'studio-matrix' ||
-        saved === 'smooth-wave' ||
-        saved === 'rings-grid' ||
-        saved === 'pulse-blocks'
+        saved === 'studio-matrix'
       ) {
         return saved;
       }
@@ -965,12 +968,54 @@ export default function App() {
 
           if (forceImportSync) {
             try {
-              const t = localStorage.getItem('ptt_studio_theme_v1') as StudioThemeId | null;
-              if (t) setStudioTheme(t);
-              const f = localStorage.getItem('ptt_studio_text_style_v1') as StudioTextStyleId | null;
-              if (f) setStudioTextStyle(f);
-              const p = localStorage.getItem('ptt_progress_template_v1') as ProgressTemplateId | null;
-              if (p) setProgressTemplate(p);
+              const t = localStorage.getItem('ptt_studio_theme_v1');
+              const f = localStorage.getItem('ptt_studio_text_style_v1');
+              if (t === 'synth' || t === 'gold') {
+                const migratedStyle: StudioTextStyleId =
+                  !f || f === 'auto' ? (t === 'synth' ? 'orbit' : 'luxury') : (f as StudioTextStyleId);
+                localStorage.setItem('ptt_studio_theme_v1', 'emerald');
+                localStorage.setItem('ptt_studio_text_style_v1', migratedStyle);
+                setStudioTheme('emerald');
+                setStudioTextStyle(migratedStyle);
+              } else {
+                if (
+                  t === 'emerald' ||
+                  t === 'violet' ||
+                  t === 'cyan' ||
+                  t === 'rose' ||
+                  t === 'solar' ||
+                  t === 'royal' ||
+                  t === 'cosmic' ||
+                  t === 'amoled' ||
+                  t === 'pearl'
+                ) {
+                  setStudioTheme(t);
+                } else if (t) {
+                  setStudioTheme('emerald');
+                }
+                if (
+                  f === 'auto' ||
+                  f === 'observatory' ||
+                  f === 'minimal' ||
+                  f === 'luxury' ||
+                  f === 'aurora' ||
+                  f === 'blueprint' ||
+                  f === 'zen' ||
+                  f === 'neopop' ||
+                  f === 'royal' ||
+                  f === 'monarch' ||
+                  f === 'orbit' ||
+                  f === 'crazy'
+                ) {
+                  setStudioTextStyle(f);
+                }
+              }
+              const p = localStorage.getItem('ptt_progress_template_v1');
+              if (p === 'clean-bars' || p === 'growth-cards' || p === 'studio-matrix') {
+                setProgressTemplate(p);
+              } else if (p) {
+                setProgressTemplate('clean-bars');
+              }
               const dg = localStorage.getItem('ptt_desk_guard_hours_v1');
               if (dg !== null) {
                 const parsedDg = Number(dg);
@@ -2907,7 +2952,10 @@ export default function App() {
           setSettingsInitialTab('layout');
           setIsSettingsOpen(true);
         }}
-        onOpenResetInfo={() => setIsResetInfoOpen(true)}
+        onOpenAccount={() => {
+          playDeskClick();
+          setIsAccountOpen(true);
+        }}
         onReplayIntro={handleReplayIntroBundle}
         onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
         isPearlTheme={studioTheme === 'pearl'}
@@ -2954,7 +3002,7 @@ export default function App() {
         {currentTab === 'desk' && (
           <div className="space-y-10 sm:space-y-12">
             {/* Quick Step Navigation Strip (Drag Chips to Reorder!) + Studio Design Picker */}
-            <div className="cosmic-surface sticky top-[56px] lg:top-[58px] z-30 py-2.5 px-4 bg-[var(--surface-nav)] backdrop-blur-md border border-zinc-800/80 rounded-xl flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 text-xs shadow-xl shadow-black/50 transition-colors duration-500">
+            <div className="cosmic-surface sticky top-[88px] lg:top-[57px] z-40 py-2.5 px-4 bg-[var(--surface-nav)] backdrop-blur-md border border-zinc-800/80 rounded-xl flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 text-xs shadow-xl shadow-black/50 transition-colors duration-500">
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 overflow-x-auto scrollbar-none pr-1">
                 <span className="label-scandi text-emerald-400 shrink-0" title="Drag section chips left or right to reorder">
                   Homepage
@@ -3076,10 +3124,10 @@ export default function App() {
               if (secId === 'command' && layoutPrefs.deskTimer) {
                 const commandTitle =
                   studioTheme === 'cosmic'
-                    ? 'Observatory Command & Session Controls'
-                    : 'Desk Command & Session Controls';
+                    ? 'Observatory Presence & Controls'
+                    : 'Desk Presence & Controls';
                 sectionBody = (
-                  <section id="section-command" className="scroll-mt-28 space-y-3">
+                  <section id="section-command" className="scroll-mt-36 lg:scroll-mt-32 space-y-3">
                     <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-emerald-500/25">
                       <div className="flex items-center gap-2 min-w-0">
                         {renderDragHandle(commandTitle)}
@@ -3092,7 +3140,7 @@ export default function App() {
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
                         <span className="label-scandi text-emerald-400/80 hidden sm:inline">
-                          Elapsed Login Monitor
+                          Sitting &amp; Working
                         </span>
                         {renderHeaderControls(commandTitle)}
                       </div>
@@ -3144,7 +3192,7 @@ export default function App() {
                 );
               } else if (secId === 'timetable' && layoutPrefs.timetable && layoutNumbers.timetable) {
                 sectionBody = (
-                  <section id="section-timetable" className="scroll-mt-28 space-y-3">
+                  <section id="section-timetable" className="scroll-mt-36 lg:scroll-mt-32 space-y-3">
                     <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-cyan-500/25">
                       <div className="flex items-center gap-2 min-w-0">
                         {renderDragHandle('Daily Timetable')}
@@ -3211,7 +3259,7 @@ export default function App() {
                 );
               } else if (secId === 'tasks' && layoutPrefs.tasks && layoutNumbers.tasks) {
                 sectionBody = (
-                  <section id="section-tasks" className="scroll-mt-28 space-y-3">
+                  <section id="section-tasks" className="scroll-mt-36 lg:scroll-mt-32 space-y-3">
                     <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-emerald-500/25">
                       <div className="flex items-center gap-2 min-w-0">
                         {renderDragHandle('Tasks')}
@@ -3244,7 +3292,7 @@ export default function App() {
                 sectionBody = (
                   <div className={`grid ${TRIAD_GRID_CLASSES[visibleTriadCount]} gap-6`}>
                     {/* Study Focus Quota Card */}
-                    <section id="section-focus" className="scroll-mt-28 space-y-3">
+                    <section id="section-focus" className="scroll-mt-36 lg:scroll-mt-32 space-y-3">
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-emerald-500/25">
                         <div className="flex items-center gap-2 min-w-0">
                           {renderDragHandle('Focus Quota, Break & Sleep')}
@@ -3319,7 +3367,7 @@ export default function App() {
 
                     {/* 2-Hour Decrementing Break Bank Card */}
                     {layoutPrefs.breakBank && (
-                      <section id="section-break" className="scroll-mt-28 space-y-3">
+                      <section id="section-break" className="scroll-mt-36 lg:scroll-mt-32 space-y-3">
                         <div className="flex items-baseline gap-2 pb-2 border-b border-amber-500/25">
                           <span className="text-sm font-mono font-bold text-amber-400">
                             {layoutNumbers.break}.
@@ -3352,7 +3400,7 @@ export default function App() {
 
                     {/* 8-Hour Restorative Sleep Tracker Card */}
                     {layoutPrefs.sleep && (
-                      <section id="section-sleep" className="scroll-mt-28 space-y-3">
+                      <section id="section-sleep" className="scroll-mt-36 lg:scroll-mt-32 space-y-3">
                         <div className="flex items-baseline gap-2 pb-2 border-b border-indigo-500/25">
                           <span className="text-sm font-mono font-bold text-indigo-400">
                             {layoutNumbers.sleep}.
@@ -3382,7 +3430,7 @@ export default function App() {
                 );
               } else if (secId === 'habits' && layoutPrefs.habits) {
                 sectionBody = (
-                  <section id="section-habits" className="scroll-mt-28 space-y-3 pt-2">
+                  <section id="section-habits" className="scroll-mt-36 lg:scroll-mt-32 space-y-3 pt-2">
                     <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-purple-500/25">
                       <div className="flex items-center gap-2 min-w-0">
                         {renderDragHandle('Practice & Habits Hub')}
@@ -3441,7 +3489,7 @@ export default function App() {
                 );
               } else if (secId === 'timeline') {
                 sectionBody = (
-                  <section id="section-timeline" className="scroll-mt-28 space-y-3 pt-2">
+                  <section id="section-timeline" className="scroll-mt-36 lg:scroll-mt-32 space-y-3 pt-2">
                     <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-cyan-500/25">
                       <div className="flex items-center gap-2 min-w-0">
                         {renderDragHandle('Progress & Graphs')}
@@ -3481,6 +3529,7 @@ export default function App() {
                       isPearlTheme={studioTheme === 'pearl'}
                       visibility={activityVisibility}
                       rankPulseEnabled={layoutPrefs.rankPulse}
+                      timetablePeriods={timetableState.periods}
                     />
                   </section>
                 );
@@ -3494,7 +3543,7 @@ export default function App() {
                   ref={(el) => {
                     sectionContainerRefs.current[secId] = el;
                   }}
-                  layout="position"
+                  layout={sectionDrag?.isDragging ? 'position' : false}
                   transition={{ type: 'spring', stiffness: 320, damping: 32 }}
                   className={`relative transition-opacity duration-150 ${
                     isBeingDragged ? 'opacity-45' : ''
@@ -3571,6 +3620,7 @@ export default function App() {
             isPearlTheme={studioTheme === 'pearl'}
             visibility={activityVisibility}
             rankPulseEnabled={layoutPrefs.rankPulse}
+            timetablePeriods={timetableState.periods}
           />
         )}
 
@@ -3694,7 +3744,6 @@ export default function App() {
         onSelectTheme={handleSelectStudioTheme}
         studioTextStyle={studioTextStyle}
         onSelectTextStyle={handleSelectStudioTextStyle}
-        onOpenResetInfo={() => setIsResetInfoOpen(true)}
         onOpenTutorial={() => {
           setIsSettingsOpen(false);
           setIsTutorialOpen(true);
@@ -3705,8 +3754,16 @@ export default function App() {
           setReminderPreviewSignal({ nonce: Date.now(), kind })
         }
         isBlockingModalOpen={
-          isResetInfoOpen || isDayCloseOpen || motivationModalState.isOpen || !!vaultCompactPrompt
+          isAccountOpen || isDayCloseOpen || motivationModalState.isOpen || !!vaultCompactPrompt
         }
+      />
+
+      {/* Account & Profile Modal */}
+      <AccountModal
+        isOpen={isAccountOpen}
+        onClose={() => setIsAccountOpen(false)}
+        studioTheme={studioTheme}
+        onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
       />
 
       {/* Smart Reminder Overlay (silenced unless master switch is enabled) */}
@@ -3723,18 +3780,6 @@ export default function App() {
           handleStartSession(ctx.type, ctx.topic, ctx.habitId)
         }
         previewSignal={reminderPreviewSignal}
-      />
-
-      {/* Reset Info & Rollover Schedule Modal */}
-      <ResetInfoModal
-        isOpen={isResetInfoOpen}
-        onClose={() => setIsResetInfoOpen(false)}
-        onTriggerManualClose={() => {
-          setIsResetInfoOpen(false);
-          setIsDayCloseOpen(true);
-        }}
-        onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
-        selectedDate={selectedDate}
       />
 
       {/* First-Open After Software Update Changelog */}
@@ -3781,7 +3826,7 @@ export default function App() {
       )}
 
       {/* Vault Compaction First-Time Confirmation Modal (nothing deleted before confirmation) */}
-      {vaultCompactPrompt && !isResetInfoOpen && (
+      {vaultCompactPrompt && !isAccountOpen && !isSettingsOpen && (
         <div
           className="fixed inset-0 z-[72] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
           role="dialog"
@@ -3835,7 +3880,8 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   playDeskClick();
-                  setIsResetInfoOpen(true);
+                  setSettingsInitialTab('data');
+                  setIsSettingsOpen(true);
                 }}
                 className="px-3.5 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-medium text-zinc-100 hover:border-emerald-400/60 transition-colors cursor-pointer"
               >

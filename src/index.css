@@ -67,24 +67,6 @@
   --chart-cell-empty: #16181f;
 }
 
-[data-studio-theme="gold"] {
-  --studio-orb-1: rgba(245, 158, 11, 0.18);
-  --studio-orb-2: rgba(217, 119, 6, 0.12);
-  --studio-orb-3: rgba(180, 83, 9, 0.09);
-  --studio-accent: #fbbf24;
-  --studio-accent-ring: rgba(251, 191, 36, 0.48);
-  --studio-canvas: #0b0907;
-  --studio-bg-pattern: repeating-linear-gradient(
-    -45deg,
-    rgba(251, 191, 36, 0.03) 0px,
-    rgba(251, 191, 36, 0.03) 1px,
-    transparent 1px,
-    transparent 28px
-  );
-  --studio-bg-size: auto;
-  --card-radius: 0.875rem;
-}
-
 [data-studio-theme="violet"] {
   --studio-orb-1: rgba(168, 85, 247, 0.22);
   --studio-orb-2: rgba(99, 102, 241, 0.16);
@@ -158,19 +140,6 @@
     );
   --studio-bg-size: auto;
   --card-radius: 1.1rem;
-}
-
-[data-studio-theme="synth"] {
-  --studio-orb-1: rgba(236, 72, 153, 0.25);
-  --studio-orb-2: rgba(6, 182, 212, 0.22);
-  --studio-orb-3: rgba(139, 92, 246, 0.18);
-  --studio-accent: #f472b6;
-  --studio-accent-ring: rgba(244, 114, 182, 0.55);
-  --studio-canvas: #070514;
-  --studio-bg-pattern: linear-gradient(to bottom, rgba(236, 72, 153, 0.06) 1px, transparent 1px),
-    linear-gradient(to right, rgba(34, 211, 238, 0.05) 1px, transparent 1px);
-  --studio-bg-size: 44px 28px;
-  --card-radius: 0.75rem;
 }
 
 [data-studio-theme="cosmic"] {
@@ -415,10 +384,6 @@ html {
   box-shadow: 0 16px 40px -18px rgba(168, 85, 247, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-[data-studio-theme="gold"] .studio-card::before {
-  background: linear-gradient(90deg, transparent, rgba(251, 191, 36, 0.55), transparent);
-}
-
 [data-studio-theme="cyan"] .studio-card {
   box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.14), 0 14px 36px -18px rgba(34, 211, 238, 0.25);
 }
@@ -447,14 +412,6 @@ html {
 
 [data-studio-theme="royal"] .studio-card::before {
   background: linear-gradient(90deg, transparent, rgba(252, 211, 77, 0.72), transparent);
-}
-
-[data-studio-theme="synth"] .studio-card {
-  box-shadow: 0 0 0 1px rgba(236, 72, 153, 0.22), 0 16px 38px -16px rgba(34, 211, 238, 0.32);
-}
-
-[data-studio-theme="synth"] .studio-card::before {
-  background: linear-gradient(90deg, rgba(236, 72, 153, 0.65), rgba(34, 211, 238, 0.65));
 }
 
 /* COSMIC — Beyond Time Global Observatory Architecture */

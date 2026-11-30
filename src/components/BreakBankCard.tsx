@@ -177,7 +177,7 @@ export const BreakBankCard: React.FC<BreakBankCardProps> = ({
         )}
 
         {/* Header */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className={`p-2 rounded-lg border shrink-0 ${isExhausted ? 'bg-red-950/70 border-red-500/40' : 'bg-amber-500/10 border-amber-500/30'}`}>
               <Coffee className={`w-4 h-4 ${isExhausted ? 'text-red-400' : 'text-amber-400'}`} />
@@ -186,7 +186,7 @@ export const BreakBankCard: React.FC<BreakBankCardProps> = ({
               2-Hour Break Bank
             </h3>
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-zinc-400 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs font-mono tabular-nums text-zinc-400 max-w-full ml-auto">
             <span className="hidden sm:inline">{Math.round(totalUsedSeconds / 60)}m / 120m</span>
             {onOpenProgress && (
               <button

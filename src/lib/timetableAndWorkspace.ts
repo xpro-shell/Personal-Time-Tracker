@@ -764,28 +764,16 @@ export function clampMinutesToBounds(mins: number, minMins: number, maxMins: num
   return Math.max(minMins, Math.min(maxMins, mins));
 }
 
-export function findOverlappingPeriodIds(periodsForDay: TimetablePeriod[]): Set<string> {
-  const overlapping = new Set<string>();
-  for (let i = 0; i < periodsForDay.length; i++) {
-    const a = periodsForDay[i];
-    const startA = parseHHMMToMinutes(a.startTime);
-    const endA = startA + getPeriodDurationMinutes(a);
-    for (let j = i + 1; j < periodsForDay.length; j++) {
-      const b = periodsForDay[j];
-      const startB = parseHHMMToMinutes(b.startTime);
-      const endB = startB + getPeriodDurationMinutes(b);
-      if (startA < endB && startB < endA) {
-        overlapping.add(a.id);
-        overlapping.add(b.id);
-      }
-    }
-  }
-  return overlapping;
-}
-
 export interface OverlapLaneInfo {
   laneIndex: number;
   laneCount: number;
+  parentId: string | null;
+  parentTitle: string | null;
+  parentColor: TimetableColor | null;
+  isParent: boolean;
+  childLaneIndex: number;
+  childLaneCount: number;
+  isPartialOverlap: boolean;
 }
 
 export function assignTimelineOverlapLanes(
@@ -794,53 +782,203 @@ export function assignTimelineOverlapLanes(
   const result = new Map<string, OverlapLaneInfo>();
   if (periodsForDay.length === 0) return result;
 
-  const sorted = periodsForDay
-    .slice()
-    .sort((a, b) => parseHHMMToMinutes(a.startTime) - parseHHMMToMinutes(b.startTime));
+  interface IndexedPeriod {
+    period: TimetablePeriod;
+    idx: number;
+    startM: number;
+    endM: number;
+    durM: number;
+  }
 
-  // Build connected overlap clusters
-  const clusters: TimetablePeriod[][] = [];
-  let currentCluster: TimetablePeriod[] = [];
-  let clusterEnd = -1;
+  const items: IndexedPeriod[] = periodsForDay.map((period, idx) => {
+    const startM = parseHHMMToMinutes(period.startTime);
+    const durM = getPeriodDurationMinutes(period);
+    return {
+      period,
+      idx,
+      startM,
+      endM: startM + durM,
+      durM,
+    };
+  });
 
-  for (const p of sorted) {
-    const s = parseHHMMToMinutes(p.startTime);
-    const e = s + getPeriodDurationMinutes(p);
-    if (currentCluster.length === 0 || s < clusterEnd) {
-      currentCluster.push(p);
-      clusterEnd = Math.max(clusterEnd, e);
+  // Step 1: Find smallest strictly-longer containing parent for each period
+  const immediateParentById = new Map<string, string | null>();
+  for (const child of items) {
+    let bestParent: IndexedPeriod | null = null;
+    for (const cand of items) {
+      if (cand.period.id === child.period.id) continue;
+      if (
+        cand.durM > child.durM &&
+        child.startM >= cand.startM &&
+        child.endM <= cand.endM
+      ) {
+        if (
+          !bestParent ||
+          cand.durM < bestParent.durM ||
+          (cand.durM === bestParent.durM &&
+            (cand.startM < bestParent.startM ||
+              (cand.startM === bestParent.startM && cand.idx < bestParent.idx)))
+        ) {
+          bestParent = cand;
+        }
+      }
+    }
+    immediateParentById.set(child.period.id, bestParent ? bestParent.period.id : null);
+  }
+
+  // Step 2: Flatten deeper nesting (>2 levels) directly to depth 2 under root ancestor
+  const childrenByParentId = new Map<string, IndexedPeriod[]>();
+  const topLevelItems: IndexedPeriod[] = [];
+
+  for (const item of items) {
+    let currId: string | null = immediateParentById.get(item.period.id) ?? null;
+    const seen = new Set<string>([item.period.id]);
+    let rootParentId: string | null = null;
+    while (currId !== null && !seen.has(currId)) {
+      seen.add(currId);
+      rootParentId = currId;
+      currId = immediateParentById.get(currId) ?? null;
+    }
+
+    if (rootParentId === null) {
+      topLevelItems.push(item);
     } else {
-      clusters.push(currentCluster);
-      currentCluster = [p];
-      clusterEnd = e;
+      const list = childrenByParentId.get(rootParentId) || [];
+      list.push(item);
+      childrenByParentId.set(rootParentId, list);
     }
   }
-  if (currentCluster.length > 0) clusters.push(currentCluster);
 
-  for (const cluster of clusters) {
-    const laneEnds: number[] = [];
-    const assigned: Array<{ id: string; laneIndex: number }> = [];
+  // Helper: interval greedy lane assignment for any list of sibling periods
+  const computeSiblingLanes = (siblings: IndexedPeriod[]): Map<string, { laneIndex: number; laneCount: number }> => {
+    const laneMap = new Map<string, { laneIndex: number; laneCount: number }>();
+    if (siblings.length === 0) return laneMap;
 
-    for (const p of cluster) {
-      const s = parseHHMMToMinutes(p.startTime);
-      const e = s + getPeriodDurationMinutes(p);
-      let placedLane = laneEnds.findIndex((endM) => endM <= s);
-      if (placedLane === -1) {
-        placedLane = laneEnds.length;
-        laneEnds.push(e);
+    const sorted = siblings.slice().sort((a, b) => {
+      if (a.startM !== b.startM) return a.startM - b.startM;
+      if (b.durM !== a.durM) return b.durM - a.durM;
+      return a.idx - b.idx;
+    });
+
+    const clusters: IndexedPeriod[][] = [];
+    let currentCluster: IndexedPeriod[] = [];
+    let clusterEnd = -1;
+
+    for (const p of sorted) {
+      if (currentCluster.length === 0 || p.startM < clusterEnd) {
+        currentCluster.push(p);
+        clusterEnd = Math.max(clusterEnd, p.endM);
       } else {
-        laneEnds[placedLane] = e;
+        clusters.push(currentCluster);
+        currentCluster = [p];
+        clusterEnd = p.endM;
       }
-      assigned.push({ id: p.id, laneIndex: placedLane });
     }
+    if (currentCluster.length > 0) clusters.push(currentCluster);
 
-    const totalLanes = Math.max(1, laneEnds.length);
-    for (const item of assigned) {
-      result.set(item.id, { laneIndex: item.laneIndex, laneCount: totalLanes });
+    for (const cluster of clusters) {
+      const laneEnds: number[] = [];
+      const assigned: Array<{ id: string; laneIndex: number }> = [];
+
+      for (const p of cluster) {
+        let placedLane = laneEnds.findIndex((endM) => endM <= p.startM);
+        if (placedLane === -1) {
+          placedLane = laneEnds.length;
+          laneEnds.push(p.endM);
+        } else {
+          laneEnds[placedLane] = p.endM;
+        }
+        assigned.push({ id: p.period.id, laneIndex: placedLane });
+      }
+
+      const totalLanes = Math.max(1, laneEnds.length);
+      for (const a of assigned) {
+        laneMap.set(a.id, { laneIndex: a.laneIndex, laneCount: totalLanes });
+      }
+    }
+    return laneMap;
+  };
+
+  // Step 3: Compute top-level lanes ONLY among top-level blocks (children never shrink parent)
+  const topLanes = computeSiblingLanes(topLevelItems);
+
+  // Determine partial overlap pairs among top-level blocks
+  const partialOverlapIds = new Set<string>();
+  for (let i = 0; i < topLevelItems.length; i++) {
+    const a = topLevelItems[i];
+    for (let j = i + 1; j < topLevelItems.length; j++) {
+      const b = topLevelItems[j];
+      if (a.startM < b.endM && b.startM < a.endM) {
+        partialOverlapIds.add(a.period.id);
+        partialOverlapIds.add(b.period.id);
+      }
+    }
+  }
+
+  for (const top of topLevelItems) {
+    const lane = topLanes.get(top.period.id) || { laneIndex: 0, laneCount: 1 };
+    const kids = childrenByParentId.get(top.period.id) || [];
+    result.set(top.period.id, {
+      laneIndex: lane.laneIndex,
+      laneCount: lane.laneCount,
+      parentId: null,
+      parentTitle: null,
+      parentColor: null,
+      isParent: kids.length > 0,
+      childLaneIndex: 0,
+      childLaneCount: 1,
+      isPartialOverlap: partialOverlapIds.has(top.period.id),
+    });
+
+    if (kids.length > 0) {
+      const kidLanes = computeSiblingLanes(kids);
+      for (const kid of kids) {
+        const kLane = kidLanes.get(kid.period.id) || { laneIndex: 0, laneCount: 1 };
+        result.set(kid.period.id, {
+          laneIndex: lane.laneIndex,
+          laneCount: lane.laneCount,
+          parentId: top.period.id,
+          parentTitle: top.period.title,
+          parentColor: top.period.color,
+          isParent: false,
+          childLaneIndex: kLane.laneIndex,
+          childLaneCount: kLane.laneCount,
+          isPartialOverlap: false,
+        });
+      }
+    }
+  }
+
+  // Defensive fallback for any orphan edge case
+  for (const item of items) {
+    if (!result.has(item.period.id)) {
+      result.set(item.period.id, {
+        laneIndex: 0,
+        laneCount: 1,
+        parentId: null,
+        parentTitle: null,
+        parentColor: null,
+        isParent: false,
+        childLaneIndex: 0,
+        childLaneCount: 1,
+        isPartialOverlap: false,
+      });
     }
   }
 
   return result;
+}
+
+export function findOverlappingPeriodIds(periodsForDay: TimetablePeriod[]): Set<string> {
+  const overlapping = new Set<string>();
+  const layout = assignTimelineOverlapLanes(periodsForDay);
+  for (const [id, info] of layout.entries()) {
+    if (info.isPartialOverlap) {
+      overlapping.add(id);
+    }
+  }
+  return overlapping;
 }
 
 export function doesEntryMatchPeriod(entry: TimeEntry, period: TimetablePeriod): boolean {

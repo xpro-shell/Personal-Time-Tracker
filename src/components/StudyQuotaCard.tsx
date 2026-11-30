@@ -328,7 +328,7 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-zinc-400 shrink-0 ml-auto">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs font-mono tabular-nums text-zinc-400 max-w-full ml-auto">
             {onOpenGamesSettings && (
               <button
                 type="button"

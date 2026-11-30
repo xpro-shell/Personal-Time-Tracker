@@ -2,15 +2,20 @@ import {
   AlertTriangle,
   Bell,
   BellOff,
+  BookOpen,
   Calendar,
   Check,
   Clock,
+  Coffee,
   Columns3,
   Copy,
   Crosshair,
   Edit3,
   GripVertical,
+  Heart,
+  Layers,
   LayoutList,
+  Moon,
   Plus,
   Sparkles,
   Sunrise,
@@ -283,6 +288,51 @@ const REMINDER_LEAD_OPTIONS: Array<{ value: number | null; label: string }> = [
   { value: 15, label: '15m before' },
 ];
 
+const TIMETABLE_COLOR_HEX: Record<TimetableColor, string> = {
+  emerald: '#34d399',
+  cyan: '#22d3ee',
+  amber: '#fbbf24',
+  violet: '#c084fc',
+  rose: '#fb7185',
+  white: '#e4e4e7',
+  gold: '#fcd34d',
+  royal: '#fde047',
+  synth: '#f472b6',
+  solar: '#facc15',
+  cosmic: '#818cf8',
+};
+
+const PEARL_TIMETABLE_COLOR_HEX: Record<TimetableColor, string> = {
+  emerald: '#059669',
+  cyan: '#0e7490',
+  amber: '#b45309',
+  violet: '#6d28d9',
+  rose: '#be123c',
+  white: '#2b1624',
+  gold: '#b45309',
+  royal: '#be185d',
+  synth: '#a21caf',
+  solar: '#a16207',
+  cosmic: '#4338ca',
+};
+
+function renderPeriodCategoryIcon(category: TimetableCategory, className = 'w-3 h-3 shrink-0'): React.ReactNode {
+  switch (category) {
+    case 'study':
+      return <BookOpen className={className} />;
+    case 'break':
+      return <Coffee className={className} />;
+    case 'habit':
+      return <Sparkles className={className} />;
+    case 'sleep':
+      return <Moon className={className} />;
+    case 'life':
+      return <Heart className={className} />;
+    default:
+      return <Layers className={className} />;
+  }
+}
+
 function formatHourLabel(hour24: number): string {
   const h = ((hour24 % 24) + 24) % 24;
   if (h === 0) return '12 AM';
@@ -316,6 +366,8 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
   isPearlTheme = false,
 }) => {
   const paletteMap = isPearlTheme ? PEARL_COLOR_STYLES : COLOR_STYLES;
+  const colorHexMap = isPearlTheme ? PEARL_TIMETABLE_COLOR_HEX : TIMETABLE_COLOR_HEX;
+  const [weeklyColWidthPx, setWeeklyColWidthPx] = useState(112);
   const [nowClock, setNowClock] = useState(() => new Date());
   const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [isSoundMenuOpen, setIsSoundMenuOpen] = useState(false);
@@ -395,6 +447,20 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
     const id = window.setInterval(() => setNowClock(new Date()), 15000);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    const el = weeklyColumnsRef.current;
+    if (!el || timetableState.layout !== 'weekly') return;
+    const measure = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setWeeklyColWidthPx(w / 7);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [timetableState.layout]);
 
   const updateTemplatePopoverPos = useCallback(() => {
     const btn = templateBtnRef.current;
@@ -1565,8 +1631,16 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                     </div>
                   )}
 
-                  {/* Plotted Period Cards */}
-                  {periodsForSelectedDate.map((period) => {
+                  {/* Plotted Period Cards (Top-level first, then nested depth-2 children inset inside parent) */}
+                  {periodsForSelectedDate
+                    .slice()
+                    .sort((a, b) => {
+                      const aChild = timelineLanes.get(a.id)?.parentId ? 1 : 0;
+                      const bChild = timelineLanes.get(b.id)?.parentId ? 1 : 0;
+                      if (aChild !== bChild) return aChild - bChild;
+                      return parseHHMMToMinutes(a.startTime) - parseHHMMToMinutes(b.startTime);
+                    })
+                    .map((period) => {
                     const startM = parseHHMMToMinutes(period.startTime);
                     const durM = getPeriodDurationMinutes(period);
                     const windowStartM = hoursRange.startH * 60;
@@ -1589,8 +1663,43 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                     const progressPct = durM > 0 ? Math.min(100, Math.round((doneMins / durM) * 100)) : 0;
                     const isCurrent = activePeriod?.id === period.id;
                     const isSelected = selectedPeriodId === period.id;
-                    const isOverlapping = timelineOverlaps.has(period.id);
-                    const lane = timelineLanes.get(period.id) || { laneIndex: 0, laneCount: 1 };
+                    const lane = timelineLanes.get(period.id) || {
+                      laneIndex: 0,
+                      laneCount: 1,
+                      parentId: null,
+                      parentTitle: null,
+                      parentColor: null,
+                      isParent: false,
+                      childLaneIndex: 0,
+                      childLaneCount: 1,
+                      isPartialOverlap: false,
+                    };
+                    const isNestedChild = lane.parentId !== null;
+                    const isParent = lane.isParent;
+                    const isOverlapping = !isNestedChild && timelineOverlaps.has(period.id);
+
+                    const parentLeftPct = (lane.laneIndex / lane.laneCount) * 100;
+                    const parentWidthPct = 100 / lane.laneCount;
+                    const childAreaStartPct = parentLeftPct + parentWidthPct * 0.38;
+                    const childAreaWidthPct = parentWidthPct * 0.62;
+                    const childSpanPct = childAreaWidthPct / Math.max(1, lane.childLaneCount);
+                    const childLeftPct = childAreaStartPct + lane.childLaneIndex * childSpanPct;
+
+                    const boxLeftStyle = isNestedChild
+                      ? lane.childLaneCount > 1 && lane.childLaneIndex > 0
+                        ? `calc(${childLeftPct}% + 2px)`
+                        : `${childLeftPct}%`
+                      : `calc(${parentLeftPct}% + 6px)`;
+                    const boxWidthStyle = isNestedChild
+                      ? lane.childLaneCount > 1
+                        ? `calc(${childSpanPct}% - 5px)`
+                        : `calc(${childSpanPct}% - 8px)`
+                      : `calc(${parentWidthPct}% - 12px)`;
+
+                    const childHex = colorHexMap[period.color] || colorHexMap.emerald;
+                    const parentHex = lane.parentColor
+                      ? colorHexMap[lane.parentColor] || colorHexMap.emerald
+                      : childHex;
 
                     return (
                       <div
@@ -1612,12 +1721,34 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                         style={{
                           top: `${topPx}px`,
                           height: `${heightPx}px`,
-                          left: `calc(${(lane.laneIndex / lane.laneCount) * 100}% + 6px)`,
-                          width: `calc(${100 / lane.laneCount}% - 12px)`,
+                          left: boxLeftStyle,
+                          width: boxWidthStyle,
+                          ...(isNestedChild
+                            ? {
+                                backgroundColor: `color-mix(in srgb, ${parentHex} 14%, transparent)`,
+                                borderLeftWidth: '3px',
+                                borderLeftColor: childHex,
+                                backdropFilter: 'blur(3px)',
+                              }
+                            : {}),
                         }}
-                        title={`Planned ${formatDurationCompact(durM)} - Done ${formatDurationCompact(doneMins)}`}
-                        className={`group/block absolute z-10 rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-cyan-400/70 ${
-                          cStyle.surface
+                        title={
+                          isNestedChild && lane.parentTitle
+                            ? `${period.title} (${period.startTime}–${period.endTime}) · in ${lane.parentTitle} · Planned ${formatDurationCompact(durM)} - Done ${formatDurationCompact(doneMins)}`
+                            : `Planned ${formatDurationCompact(durM)} - Done ${formatDurationCompact(doneMins)}`
+                        }
+                        className={`group/block absolute rounded-lg border transition-colors cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-cyan-400/70 ${
+                          isNestedChild
+                            ? 'z-20 px-2 py-1 flex items-center justify-between gap-1.5 shadow-sm'
+                            : isParent
+                            ? 'z-10 px-2.5 py-2 flex items-start justify-start gap-2'
+                            : 'z-10 px-2.5 py-1.5 flex items-center justify-between gap-2'
+                        } ${
+                          isNestedChild
+                            ? isPearlTheme
+                              ? 'border-[#e6d3dc] hover:border-[#cfaebb]'
+                              : 'border-white/20 hover:border-white/35'
+                            : cStyle.surface
                         } ${
                           isSelected
                             ? 'ring-2 ring-cyan-300/80 border-cyan-300'
@@ -1625,145 +1756,230 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                             ? 'ring-1 ring-white/60 border-white/60'
                             : autoDoneByLog && !isDone
                             ? 'border-emerald-400/55'
-                            : cStyle.border
+                            : !isNestedChild
+                            ? cStyle.border
+                            : ''
                         } ${visuallyDone ? 'opacity-75' : ''}`}
                       >
-                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                          {/* Touch + Mouse Drag Grip */}
-                          <span
-                            onPointerDown={(e) =>
-                              handlePeriodPointerDown('move', period, selectedDow, 'timeline', e)
-                            }
-                            className="touch-none p-0.5 text-zinc-400 hover:text-white cursor-grab active:cursor-grabbing shrink-0"
-                            title="Drag to move (or focus block & press Up/Down arrows)"
-                          >
-                            <GripVertical className="w-3.5 h-3.5" />
-                          </span>
+                        <div
+                          className={`flex items-center gap-1.5 min-w-0 ${
+                            isParent ? 'w-[36%] pr-1 flex-col items-start gap-1' : 'flex-1 sm:gap-2'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0 w-full">
+                            {/* Touch + Mouse Drag Grip */}
+                            <span
+                              onPointerDown={(e) =>
+                                handlePeriodPointerDown('move', period, selectedDow, 'timeline', e)
+                              }
+                              className="touch-none p-0.5 text-zinc-400 hover:text-white cursor-grab active:cursor-grabbing shrink-0"
+                              title="Drag to move (or focus block & press Up/Down arrows)"
+                            >
+                              <GripVertical className="w-3.5 h-3.5" />
+                            </span>
 
-                          <button
-                            type="button"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              playDeskClick();
-                              onTogglePeriodComplete(occKey);
-                            }}
-                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                              isDone
-                                ? 'bg-emerald-400 border-emerald-300 text-zinc-950'
-                                : autoDoneByLog
-                                ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300'
-                                : 'border-zinc-500 hover:border-white text-transparent'
-                            }`}
-                            title={isDone ? 'Mark uncompleted' : 'Mark period complete'}
-                          >
-                            <Check className="w-3 h-3 stroke-[3]" />
-                          </button>
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                playDeskClick();
+                                onTogglePeriodComplete(occKey);
+                              }}
+                              className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                                isDone
+                                  ? 'bg-emerald-400 border-emerald-300 text-zinc-950'
+                                  : autoDoneByLog
+                                  ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300'
+                                  : 'border-zinc-500 hover:border-white text-transparent'
+                              }`}
+                              title={isDone ? 'Mark uncompleted' : 'Mark period complete'}
+                            >
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            </button>
 
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
+                            {isNestedChild && (
                               <span
-                                className={`text-xs sm:text-sm font-semibold text-white truncate ${
-                                  visuallyDone ? 'line-through text-zinc-300' : ''
-                                }`}
+                                className="shrink-0"
+                                style={{ color: childHex }}
+                                aria-hidden="true"
                               >
-                                {period.title}
+                                {renderPeriodCategoryIcon(period.category, 'w-3 h-3')}
                               </span>
-                              <span className="text-[11px] font-mono tabular-nums text-zinc-300 shrink-0">
-                                {period.startTime}–{period.endTime}
-                              </span>
-                              {heightPx < 52 && (
-                                <span className="hidden sm:inline text-[10px] font-mono tabular-nums text-zinc-400 shrink-0">
-                                  · Planned {formatDurationCompact(durM)} - Done {formatDurationCompact(doneMins)}
-                                </span>
-                              )}
-                              {isOverlapping && (
+                            )}
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
                                 <span
-                                  className="inline-flex items-center text-amber-300 shrink-0"
-                                  title="Overlaps with another scheduled period"
-                                >
-                                  <AlertTriangle className="w-3.5 h-3.5" />
-                                </span>
-                              )}
-                              {period.reminderMinutesBefore !== null && (
-                                <span
-                                  className={`hidden md:inline-flex items-center gap-1 text-[10px] font-mono ${cStyle.accentText} shrink-0`}
-                                  title={`Reminder: ${
-                                    period.reminderMinutesBefore === 0
-                                      ? 'At start'
-                                      : `${period.reminderMinutesBefore}m before`
+                                  className={`${
+                                    isNestedChild ? 'text-xs' : 'text-xs sm:text-sm'
+                                  } font-semibold text-white truncate ${
+                                    visuallyDone ? 'line-through text-zinc-300' : ''
                                   }`}
                                 >
-                                  <Bell className="w-3 h-3" />
-                                  {period.reminderMinutesBefore === 0
-                                    ? '0m'
-                                    : `-${period.reminderMinutesBefore}m`}
+                                  {period.title}
                                 </span>
-                              )}
-                            </div>
-                            {heightPx >= 52 && (
-                              <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums text-zinc-300/90 mt-0.5 truncate">
-                                <span className={autoDoneByLog ? 'text-emerald-300 font-semibold' : ''}>
-                                  Planned {formatDurationCompact(durM)} - Done {formatDurationCompact(doneMins)}
-                                </span>
-                                {period.note && (
-                                  <span className="text-zinc-400 truncate">· {period.note}</span>
+                                {!isParent && (
+                                  <span className="text-[11px] font-mono tabular-nums text-zinc-300 shrink-0">
+                                    {period.startTime}–{period.endTime}
+                                  </span>
+                                )}
+                                {!isNestedChild && !isParent && heightPx < 52 && (
+                                  <span className="hidden sm:inline text-[10px] font-mono tabular-nums text-zinc-400 shrink-0">
+                                    · Planned {formatDurationCompact(durM)} - Done {formatDurationCompact(doneMins)}
+                                  </span>
+                                )}
+                                {isNestedChild && lane.parentTitle && (
+                                  <span
+                                    className="hidden sm:inline text-[10px] font-sans text-zinc-400 truncate max-w-[110px]"
+                                    title={`Inside ${lane.parentTitle}`}
+                                  >
+                                    · in {lane.parentTitle}
+                                  </span>
+                                )}
+                                {isOverlapping && (
+                                  <span
+                                    className="inline-flex items-center text-amber-300 shrink-0"
+                                    title="Overlaps with another scheduled period"
+                                  >
+                                    <AlertTriangle className="w-3.5 h-3.5" />
+                                  </span>
+                                )}
+                                {!isNestedChild && period.reminderMinutesBefore !== null && (
+                                  <span
+                                    className={`hidden md:inline-flex items-center gap-1 text-[10px] font-mono ${cStyle.accentText} shrink-0`}
+                                    title={`Reminder: ${
+                                      period.reminderMinutesBefore === 0
+                                        ? 'At start'
+                                        : `${period.reminderMinutesBefore}m before`
+                                    }`}
+                                  >
+                                    <Bell className="w-3 h-3" />
+                                    {period.reminderMinutesBefore === 0
+                                      ? '0m'
+                                      : `-${period.reminderMinutesBefore}m`}
+                                  </span>
                                 )}
                               </div>
-                            )}
+                              {!isParent && heightPx >= 52 && (
+                                <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums text-zinc-300/90 mt-0.5 truncate">
+                                  {isNestedChild && lane.parentTitle ? (
+                                    <span className="sm:hidden text-zinc-400 truncate">
+                                      in {lane.parentTitle} ·
+                                    </span>
+                                  ) : null}
+                                  <span className={autoDoneByLog ? 'text-emerald-300 font-semibold' : ''}>
+                                    Planned {formatDurationCompact(durM)} - Done {formatDurationCompact(doneMins)}
+                                  </span>
+                                  {!isNestedChild && period.note && (
+                                    <span className="text-zinc-400 truncate">· {period.note}</span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </div>
+
+                          {isParent && (
+                            <div className="pl-1 space-y-1 min-w-0 max-w-full">
+                              <div className="text-[11px] font-mono tabular-nums text-zinc-300 truncate">
+                                {period.startTime}–{period.endTime}
+                              </div>
+                              {heightPx >= 68 && (
+                                <div
+                                  className={`text-[10px] font-mono tabular-nums truncate ${
+                                    autoDoneByLog ? 'text-emerald-300 font-semibold' : 'text-zinc-400'
+                                  }`}
+                                >
+                                  {formatDurationCompact(doneMins)} / {formatDurationCompact(durM)}
+                                </div>
+                              )}
+                              <div className="flex items-center gap-0.5 pt-0.5">
+                                <button
+                                  type="button"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditPeriod(period);
+                                  }}
+                                  className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-black/30 cursor-pointer"
+                                  title="Open full editor"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    playDeskClick();
+                                    onDeletePeriod(period.id);
+                                    if (selectedPeriodId === period.id) setSelectedPeriodId(null);
+                                    if (quickEditState?.periodId === period.id) setQuickEditState(null);
+                                  }}
+                                  className="hidden sm:inline-flex p-1 rounded-md text-zinc-400 hover:text-rose-300 hover:bg-black/30 opacity-0 group-hover/block:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                                  title="Remove period"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const endM = parseHHMMToMinutes(period.endTime);
-                              const nextEnd = Math.min(24 * 60, endM + durM);
-                              if (nextEnd <= endM) return;
-                              playEarnedChime();
-                              onUpsertPeriod({
-                                ...period,
-                                id: `tt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                                startTime: formatMinutesAsHHMM(endM),
-                                endTime: formatMinutesAsHHMM(nextEnd),
-                              });
-                            }}
-                            className="hidden sm:inline-flex p-1 rounded-md text-zinc-400 hover:text-cyan-300 hover:bg-black/30 opacity-0 group-hover/block:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
-                            title="Clone block right after"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditPeriod(period);
-                            }}
-                            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-black/30 cursor-pointer"
-                            title="Open full editor"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              playDeskClick();
-                              onDeletePeriod(period.id);
-                              if (selectedPeriodId === period.id) setSelectedPeriodId(null);
-                              if (quickEditState?.periodId === period.id) setQuickEditState(null);
-                            }}
-                            className="hidden sm:inline-flex p-1 rounded-md text-zinc-400 hover:text-rose-300 hover:bg-black/30 opacity-0 group-hover/block:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
-                            title="Remove period"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        {!isParent && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {!isNestedChild && (
+                              <button
+                                type="button"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const endM = parseHHMMToMinutes(period.endTime);
+                                  const nextEnd = Math.min(24 * 60, endM + durM);
+                                  if (nextEnd <= endM) return;
+                                  playEarnedChime();
+                                  onUpsertPeriod({
+                                    ...period,
+                                    id: `tt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                                    startTime: formatMinutesAsHHMM(endM),
+                                    endTime: formatMinutesAsHHMM(nextEnd),
+                                  });
+                                }}
+                                className="hidden sm:inline-flex p-1 rounded-md text-zinc-400 hover:text-cyan-300 hover:bg-black/30 opacity-0 group-hover/block:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                                title="Clone block right after"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditPeriod(period);
+                              }}
+                              className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-black/30 cursor-pointer"
+                              title="Open full editor"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                playDeskClick();
+                                onDeletePeriod(period.id);
+                                if (selectedPeriodId === period.id) setSelectedPeriodId(null);
+                                if (quickEditState?.periodId === period.id) setQuickEditState(null);
+                              }}
+                              className="hidden sm:inline-flex p-1 rounded-md text-zinc-400 hover:text-rose-300 hover:bg-black/30 opacity-0 group-hover/block:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                              title="Remove period"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
 
                         {/* Thin Planned vs Actual Progress Bar */}
                         <div className="pointer-events-none absolute left-1.5 right-1.5 bottom-0.5 h-1 rounded-full bg-black/40 overflow-hidden">
@@ -2115,8 +2331,16 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                               </div>
                             )}
 
-                          {/* Scheduled Day Period Blocks */}
-                          {dayPeriods.map((period) => {
+                          {/* Scheduled Day Period Blocks (parents first, nested depth-2 children inset inside parent) */}
+                          {dayPeriods
+                            .slice()
+                            .sort((a, b) => {
+                              const aChild = dayLanes.get(a.id)?.parentId ? 1 : 0;
+                              const bChild = dayLanes.get(b.id)?.parentId ? 1 : 0;
+                              if (aChild !== bChild) return aChild - bChild;
+                              return parseHHMMToMinutes(a.startTime) - parseHHMMToMinutes(b.startTime);
+                            })
+                            .map((period) => {
                             const startM = parseHHMMToMinutes(period.startTime);
                             const durM = getPeriodDurationMinutes(period);
                             const windowStartM = hoursRange.startH * 60;
@@ -2134,9 +2358,44 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                               ((clampedEnd - clampedStart) / 60) * WEEKLY_HOUR_HEIGHT_PX - 2
                             );
                             const cStyle = paletteMap[period.color] || paletteMap.emerald;
-                            const lane = dayLanes.get(period.id) || { laneIndex: 0, laneCount: 1 };
-                            const isOverlapping = dayOverlaps.has(period.id);
+                            const lane = dayLanes.get(period.id) || {
+                              laneIndex: 0,
+                              laneCount: 1,
+                              parentId: null,
+                              parentTitle: null,
+                              parentColor: null,
+                              isParent: false,
+                              childLaneIndex: 0,
+                              childLaneCount: 1,
+                              isPartialOverlap: false,
+                            };
+                            const isNestedChild = lane.parentId !== null;
+                            const isParent = lane.isParent;
+                            const isOverlapping = !isNestedChild && dayOverlaps.has(period.id);
                             const isSelected = selectedPeriodId === period.id;
+
+                            const parentLeftPct = (lane.laneIndex / lane.laneCount) * 100;
+                            const parentWidthPct = 100 / lane.laneCount;
+                            const childAreaStartPct = parentLeftPct + parentWidthPct * 0.38;
+                            const childAreaWidthPct = parentWidthPct * 0.62;
+                            const childSpanPct = childAreaWidthPct / Math.max(1, lane.childLaneCount);
+                            const childLeftPct = childAreaStartPct + lane.childLaneIndex * childSpanPct;
+
+                            const wLeftStyle = isNestedChild
+                              ? `${childLeftPct}%`
+                              : `calc(${parentLeftPct}% + 2px)`;
+                            const wWidthStyle = isNestedChild
+                              ? `calc(${childSpanPct}% - 3px)`
+                              : `calc(${parentWidthPct}% - 4px)`;
+
+                            const widthPct = isNestedChild ? childSpanPct : parentWidthPct;
+                            const estimatedWidthPx = (weeklyColWidthPx * widthPct) / 100 - 4;
+                            const isNarrowInset = isNestedChild && estimatedWidthPx < 90;
+
+                            const childHex = colorHexMap[period.color] || colorHexMap.emerald;
+                            const parentHex = lane.parentColor
+                              ? colorHexMap[lane.parentColor] || colorHexMap.emerald
+                              : childHex;
 
                             return (
                               <div
@@ -2160,48 +2419,102 @@ export const TimetableSection: React.FC<TimetableSectionProps> = ({
                                 style={{
                                   top: `${topPx}px`,
                                   height: `${heightPx}px`,
-                                  left: `calc(${(lane.laneIndex / lane.laneCount) * 100}% + 2px)`,
-                                  width: `calc(${100 / lane.laneCount}% - 4px)`,
+                                  left: wLeftStyle,
+                                  width: wWidthStyle,
+                                  ...(isNestedChild
+                                    ? {
+                                        backgroundColor: `color-mix(in srgb, ${parentHex} 14%, transparent)`,
+                                        borderLeftWidth: '3px',
+                                        borderLeftColor: childHex,
+                                        backdropFilter: 'blur(2px)',
+                                      }
+                                    : {}),
                                 }}
-                                className={`group/wblock absolute z-10 rounded-md border px-1.5 py-1 flex flex-col justify-between overflow-hidden transition-colors cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-cyan-400/80 ${
-                                  cStyle.surface
+                                title={
+                                  isNestedChild && lane.parentTitle
+                                    ? `${period.title} (${period.startTime}–${period.endTime}) · in ${lane.parentTitle}`
+                                    : `${period.title} (${period.startTime}–${period.endTime})`
+                                }
+                                className={`group/wblock absolute rounded-md border flex flex-col justify-between overflow-hidden transition-colors cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-cyan-400/80 ${
+                                  isNestedChild
+                                    ? 'z-20 px-1 py-0.5 shadow-sm'
+                                    : 'z-10 px-1.5 py-1'
+                                } ${
+                                  isNestedChild
+                                    ? isPearlTheme
+                                      ? 'border-[#e6d3dc] hover:border-[#cfaebb]'
+                                      : 'border-white/20 hover:border-white/35'
+                                    : cStyle.surface
                                 } ${
                                   isSelected
                                     ? 'ring-2 ring-cyan-300/80 border-cyan-300'
-                                    : cStyle.border
+                                    : !isNestedChild
+                                    ? cStyle.border
+                                    : ''
                                 }`}
                               >
-                                <div className="flex items-start justify-between gap-1 min-w-0">
-                                  <div className="flex items-center gap-0.5 min-w-0">
-                                    <span
-                                      onPointerDown={(e) =>
-                                        handlePeriodPointerDown('move', period, dow, 'weekly', e)
-                                      }
-                                      className="touch-none text-zinc-400 hover:text-white cursor-grab shrink-0"
-                                      title="Drag to move"
-                                    >
-                                      <GripVertical className="w-2.5 h-2.5" />
-                                    </span>
-                                    <span className="text-[11px] font-semibold text-white truncate">
-                                      {period.title}
+                                {isNarrowInset ? (
+                                  <div className="flex items-center justify-center h-full min-h-0">
+                                    <span style={{ color: childHex }} aria-hidden="true">
+                                      {renderPeriodCategoryIcon(period.category, 'w-3 h-3')}
                                     </span>
                                   </div>
-                                  {isOverlapping && (
-                                    <span
-                                      className="text-amber-300 shrink-0"
-                                      title="Overlaps with another period on this day"
+                                ) : (
+                                  <>
+                                    <div
+                                      className={`flex items-start justify-between gap-1 min-w-0 ${
+                                        isParent ? 'max-w-[36%]' : ''
+                                      }`}
                                     >
-                                      <AlertTriangle className="w-3 h-3" />
-                                    </span>
-                                  )}
-                                </div>
+                                      <div className="flex items-center gap-0.5 min-w-0">
+                                        {!isNestedChild && (
+                                          <span
+                                            onPointerDown={(e) =>
+                                              handlePeriodPointerDown('move', period, dow, 'weekly', e)
+                                            }
+                                            className="touch-none text-zinc-400 hover:text-white cursor-grab shrink-0"
+                                            title="Drag to move"
+                                          >
+                                            <GripVertical className="w-2.5 h-2.5" />
+                                          </span>
+                                        )}
+                                        {isNestedChild && (
+                                          <span
+                                            className="shrink-0 mr-0.5"
+                                            style={{ color: childHex }}
+                                            aria-hidden="true"
+                                          >
+                                            {renderPeriodCategoryIcon(period.category, 'w-2.5 h-2.5')}
+                                          </span>
+                                        )}
+                                        <span className="text-[11px] font-semibold text-white truncate">
+                                          {period.title}
+                                        </span>
+                                      </div>
+                                      {isOverlapping && (
+                                        <span
+                                          className="text-amber-300 shrink-0"
+                                          title="Overlaps with another period on this day"
+                                        >
+                                          <AlertTriangle className="w-3 h-3" />
+                                        </span>
+                                      )}
+                                    </div>
 
-                                {heightPx >= 38 && (
-                                  <div className="flex items-center justify-between gap-1 text-[9px] font-mono text-zinc-300">
-                                    <span className="truncate">
-                                      {period.startTime}–{period.endTime}
-                                    </span>
-                                  </div>
+                                    {heightPx >= 38 && (
+                                      <div
+                                        className={`flex items-center justify-between gap-1 text-[9px] font-mono text-zinc-300 ${
+                                          isParent ? 'max-w-[36%]' : ''
+                                        }`}
+                                      >
+                                        <span className="truncate">
+                                          {isNestedChild && lane.parentTitle
+                                            ? `${period.startTime} · in ${lane.parentTitle}`
+                                            : `${period.startTime}–${period.endTime}`}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </>
                                 )}
 
                                 {/* Bottom-edge Resize Handle */}
