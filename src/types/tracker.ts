@@ -84,6 +84,11 @@ export interface VaultWeekSummary {
   entryCount: number;
 }
 
+export interface PendingStudyDecision {
+  date: string; // 'YYYY-MM-DD'
+  deficitMinutes: number;
+}
+
 export interface ReviewItem {
   id: string;
   userId: string;

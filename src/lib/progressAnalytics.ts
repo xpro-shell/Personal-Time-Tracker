@@ -418,7 +418,7 @@ function classifyBreakdownKey(entry: TimeEntry): 'study' | 'sleep' | 'break' | '
   return 'habit';
 }
 
-function getEntryDurationMins(entry: TimeEntry): number {
+export function getEntryDurationMins(entry: TimeEntry): number {
   if (
     typeof entry.durationMinutes === 'number' &&
     Number.isFinite(entry.durationMinutes) &&

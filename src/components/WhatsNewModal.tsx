@@ -2,8 +2,8 @@ import { CheckCircle2, ShieldCheck, Wrench, X } from 'lucide-react';
 import React from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
-export const CURRENT_APP_VERSION = '2.11.0';
-export const RELEASE_CODENAME = 'Clean Progress & Nested Timetable';
+export const CURRENT_APP_VERSION = '2.12.0';
+export const RELEASE_CODENAME = 'Identity Card & Next-Day Check';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -12,11 +12,10 @@ interface WhatsNewModalProps {
 }
 
 const RELEASE_HIGHLIGHTS = [
-  'Progress date mover, new stats & waking-hour Gaps',
-  'Nested overlapping blocks in Timetable',
-  'Desk Presence, shorter Wrap Up & Account menu',
-  'Vault Study Debt bubbles & new habit types',
-  'Backups & midnight reset note in Settings > Data',
+  'Next-day Study Decision: carry forward or send to Vault once a day',
+  'Summary-only Wrap Up on Desk Logout with Reopen Today in Vault',
+  'Identity Card with rank, Focus Trait, lifetime stats & badges',
+  'Waking-hour Gaps card enabled by default in Progress',
 ];
 
 export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose }) => {

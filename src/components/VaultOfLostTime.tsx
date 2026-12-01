@@ -17,6 +17,7 @@ import {
   normalizeVaultEntryYmd,
   roundHours2,
 } from '../lib/vaultSummary';
+import { StudyDecisionItem } from '../lib/studyDecisions';
 import { VaultEntry, VaultWeekSummary } from '../types/tracker';
 import { UnreconciledPastDay } from './PastDayAuditBanner';
 import { StudyDebtBubbleChart } from './StudyDebtBubbleChart';
@@ -24,11 +25,16 @@ import { StudyDebtBubbleChart } from './StudyDebtBubbleChart';
 interface VaultOfLostTimeProps {
   vaultEntries: VaultEntry[];
   vaultWeeklySummaries?: VaultWeekSummary[];
+  currentSystemDate?: string;
+  decisionItems?: StudyDecisionItem[];
+  onKeepCarriedDecision?: (item: StudyDecisionItem, reason?: string) => void;
+  onVaultDecision?: (item: StudyDecisionItem, reason?: string) => void;
   unreconciledDays?: UnreconciledPastDay[];
   onVaultPastDay?: (day: UnreconciledPastDay, reason?: string) => void;
   onCarryForwardPastDay?: (day: UnreconciledPastDay, reason: string) => void;
   onCarryForwardVaultEntry?: (entry: VaultEntry, reason: string) => void;
   onUpdateVaultNote?: (entryId: string, newReason: string) => void;
+  onReopenTodayVaultEntry?: (entry: VaultEntry) => void;
 }
 
 type VaultScope = 'week' | 'last_week' | 'all_time';
@@ -55,14 +61,21 @@ function getCurrentWeekRange(): {
 export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
   vaultEntries,
   vaultWeeklySummaries = [],
+  currentSystemDate,
+  decisionItems,
+  onKeepCarriedDecision,
+  onVaultDecision,
   unreconciledDays = [],
   onVaultPastDay,
   onCarryForwardPastDay,
   onCarryForwardVaultEntry,
   onUpdateVaultNote,
+  onReopenTodayVaultEntry,
 }) => {
+  const effectiveTodayYmd = currentSystemDate || formatLocalYMD(new Date());
   // Default to "This Week" lost time, with options for Last Week and All Time
   const [vaultScope, setVaultScope] = useState<VaultScope>('week');
+  const [confirmReopenId, setConfirmReopenId] = useState<string | null>(null);
 
   const { weekStartYmd, weekEndYmd, weekLabel } = useMemo(() => getCurrentWeekRange(), []);
   const lastWeekStartYmd = useMemo(() => shiftYmd(weekStartYmd, -7), [weekStartYmd]);
@@ -208,15 +221,26 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
     }
   };
 
-  const handleSubmitPastCarryForward = (day: UnreconciledPastDay) => {
+  const resolvedDecisionItems = useMemo<StudyDecisionItem[]>(() => {
+    if (decisionItems) return decisionItems;
+    return unreconciledDays.map((d) => ({ ...d, origin: 'derived' as const }));
+  }, [decisionItems, unreconciledDays]);
+
+  const handleSubmitPastCarryForward = (item: StudyDecisionItem) => {
     const trimmed = pastReasonInput.trim();
     if (!trimmed) {
       setPastError('A written reason is required to carry forward this deficit.');
       return;
     }
-    if (onCarryForwardPastDay) {
+    if (onKeepCarriedDecision) {
       playEarnedChime();
-      onCarryForwardPastDay(day, trimmed);
+      onKeepCarriedDecision(item, trimmed);
+      setActivePastDate(null);
+      setPastReasonInput('');
+      setPastError('');
+    } else if (onCarryForwardPastDay) {
+      playEarnedChime();
+      onCarryForwardPastDay(item, trimmed);
       setActivePastDate(null);
       setPastReasonInput('');
       setPastError('');
@@ -365,20 +389,20 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
       />
 
       {/* Pending Unarchived Past Days (This Week) */}
-      {vaultScope === 'week' && unreconciledDays.length > 0 && (
+      {vaultScope === 'week' && resolvedDecisionItems.length > 0 && (
         <div className="studio-card p-5 rounded-2xl bg-[var(--surface-card)] border border-zinc-700 space-y-3">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-emerald-400 shrink-0" />
             <h3 className="font-display text-lg font-bold tracking-tight text-white">
-              Pending Write-Offs: This Week&apos;s Unlogged Weekday Shortfalls
+              Pending Decisions: Previous Weekday Shortfalls
             </h3>
           </div>
           <p className="text-xs text-zinc-400 font-sans">
-            These weekdays have uncompleted study quotas. Write a reason to carry the shortfall forward into your active focus target, or archive it into the Vault.
+            These weekdays have uncompleted study quotas. Keep them carried forward in your active focus target, or send them to the Vault.
           </p>
 
           <div className="space-y-3">
-            {unreconciledDays.map((day) => {
+            {resolvedDecisionItems.map((day) => {
               const deficitHm = `${Math.floor(day.deficitMinutes / 60)}h ${(day.deficitMinutes % 60).toString().padStart(2, '0')}m`;
               const loggedHm = `${Math.floor(day.loggedStudyMinutes / 60)}h ${(day.loggedStudyMinutes % 60).toString().padStart(2, '0')}m`;
               const isWritingReason = activePastDate === day.date;
@@ -397,7 +421,7 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {onCarryForwardPastDay && (
+                      {(onKeepCarriedDecision || onCarryForwardPastDay) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -409,22 +433,28 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                           className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-400 hover:bg-emerald-300 text-zinc-950 font-semibold rounded-lg text-xs transition-colors cursor-pointer"
                         >
                           <ArrowRightCircle className="w-3.5 h-3.5" />
-                          <span>Write Reason &amp; Carry Forward</span>
+                          <span>
+                            {day.origin === 'pending'
+                              ? 'Keep Carried Forward'
+                              : 'Write Reason & Carry Forward'}
+                          </span>
                         </button>
                       )}
 
-                      {onVaultPastDay && (
+                      {(onVaultDecision || onVaultPastDay) && (
                         <button
                           type="button"
-                          onClick={() =>
-                            onVaultPastDay(
-                              day,
-                              `Unlogged study deficit from ${day.dayLabel} archived to Vault to keep week clean`
-                            )
-                          }
+                          onClick={() => {
+                            const defaultNote = `Unlogged study deficit from ${day.dayLabel} archived to Vault to keep week clean`;
+                            if (onVaultDecision) {
+                              onVaultDecision(day, defaultNote);
+                            } else if (onVaultPastDay) {
+                              onVaultPastDay(day, defaultNote);
+                            }
+                          }}
                           className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-semibold rounded-lg text-xs transition-colors cursor-pointer"
                         >
-                          Archive to Vault (-{deficitHm})
+                          Send to Vault (-{deficitHm})
                         </button>
                       )}
                     </div>
@@ -488,6 +518,11 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
             <div className="space-y-3">
               {thisWeekEntries.map((entry) => {
                 const isSelected = activeVaultId === entry.id;
+                const normalizedEntryDate = normalizeVaultEntryYmd(entry.date || '');
+                const isDayStillOpen =
+                  !!normalizedEntryDate && normalizedEntryDate >= effectiveTodayYmd;
+                const isConfirmingReopen = confirmReopenId === entry.id;
+
                 return (
                   <div
                     key={entry.id}
@@ -495,13 +530,18 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Calendar className="w-3.5 h-3.5 text-emerald-400" />
                           <span className="text-zinc-100 font-semibold">{entry.date}</span>
                           <span aria-hidden="true" className="text-zinc-700">·</span>
                           <span className="text-zinc-400 capitalize">
                             {entry.type.replace(/_/g, ' ')}
                           </span>
+                          {isDayStillOpen && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-sans font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-300">
+                              Day still open
+                            </span>
+                          )}
                         </div>
                         <p className="text-zinc-300 font-sans text-xs leading-relaxed">
                           {entry.note || 'No reason written yet.'}
@@ -516,6 +556,20 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                           <span className="label-scandi text-zinc-500 block">In Vault</span>
                         </div>
 
+                        {isDayStillOpen && onReopenTodayVaultEntry && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playDeskClick();
+                              setConfirmReopenId(isConfirmingReopen ? null : entry.id);
+                            }}
+                            className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-amber-300 hover:text-amber-200 bg-amber-500/10 border border-amber-400/40 hover:border-amber-300/70 rounded-lg transition-colors cursor-pointer"
+                            title="Remove this open-day entry from Vault so today can be tracked normally"
+                          >
+                            <span>Reopen today</span>
+                          </button>
+                        )}
+
                         {onUpdateVaultNote && (
                           <button
                             type="button"
@@ -528,7 +582,7 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                           </button>
                         )}
 
-                        {onCarryForwardVaultEntry && entry.hoursLost > 0 && (
+                        {onCarryForwardVaultEntry && entry.hoursLost > 0 && !isDayStillOpen && (
                           <button
                             type="button"
                             onClick={() => handleOpenVaultAction(entry, 'carry')}
@@ -541,6 +595,35 @@ export const VaultOfLostTime: React.FC<VaultOfLostTimeProps> = ({
                         )}
                       </div>
                     </div>
+
+                    {/* Confirmation Step for Reopen Today */}
+                    {isConfirmingReopen && isDayStillOpen && onReopenTodayVaultEntry && (
+                      <div className="pt-3 border-t border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs font-sans animate-in fade-in duration-150">
+                        <span className="text-amber-200">
+                          Remove this entry from the Vault and reopen today&apos;s quota?
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmReopenId(null)}
+                            className="px-3 py-1 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playEarnedChime();
+                              onReopenTodayVaultEntry(entry);
+                              setConfirmReopenId(null);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs cursor-pointer transition-colors"
+                          >
+                            Confirm Reopen
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Inline Write Reason / Carry Forward Form */}
                     {isSelected && (

@@ -20,6 +20,7 @@ import { PastDayAuditBanner, SubsequentDayTrackedInfo, UnreconciledPastDay } fro
 import { RobotTutorialModal } from './components/RobotTutorialModal';
 import { SettingsPanel, SettingsTabId } from './components/SettingsPanel';
 import { SleepTrackerCard } from './components/SleepTrackerCard';
+import { WrapUpSummaryModal } from './components/WrapUpSummaryModal';
 import { ReminderPreviewKind, SmartReminderOverlay } from './components/SmartReminderOverlay';
 import { StudioDesignPicker, THEME_DEFAULT_TEXT_STYLE } from './components/StudioDesignPicker';
 import { StudyQuotaCard } from './components/StudyQuotaCard';
@@ -83,6 +84,12 @@ import {
   shiftYmd,
 } from './lib/sessionRollover';
 import { computeCurrentStreak } from './lib/streak';
+import {
+  expireOldPendingDecisions,
+  normalizePendingStudyDecisions,
+  resolvePendingStudyDecision,
+  StudyDecisionItem,
+} from './lib/studyDecisions';
 import { readTasks, Task, writeTasks } from './lib/tasks';
 import {
   pushTimetableHistory,
@@ -114,6 +121,7 @@ import {
   CustomHabit,
   EntryType,
   GapItem,
+  PendingStudyDecision,
   StudioTextStyleId,
   StudioThemeId,
   TickerSettings,
@@ -135,6 +143,7 @@ interface PersistedAppState {
   rolledOverDates?: string[];
   reconciledDates?: string[];
   dayOffDates?: string[];
+  pendingStudyDecisions?: PendingStudyDecision[];
   vaultWeeklySummaries?: VaultWeekSummary[];
   isDeskLoggedIn: boolean;
   deskLoginTimestamp: string | null;
@@ -153,6 +162,7 @@ const getDefaultAppState = (): PersistedAppState => ({
   rolledOverDates: [],
   reconciledDates: [],
   dayOffDates: [],
+  pendingStudyDecisions: [],
   vaultWeeklySummaries: [],
   isDeskLoggedIn: true,
   deskLoginTimestamp: new Date().toISOString(),
@@ -296,16 +306,21 @@ export default function App() {
   const [lastRolloverDate, setLastRolloverDate] = useState<string>(
     initialAppState.lastRolloverDate || ''
   );
-  const [rolledOverDates, setRolledOverDates] = useState<string[]>(() => {
-    const todayBoot = formatLocalYMD(new Date());
-    return (initialAppState.rolledOverDates || []).filter((d) => d < todayBoot);
-  });
-  const [reconciledDates, setReconciledDates] = useState<string[]>(() => {
-    const todayBoot = formatLocalYMD(new Date());
-    return (initialAppState.reconciledDates || []).filter((d) => d < todayBoot);
-  });
+  const [rolledOverDates, setRolledOverDates] = useState<string[]>(
+    () => initialAppState.rolledOverDates || []
+  );
+  const [reconciledDates, setReconciledDates] = useState<string[]>(
+    () => initialAppState.reconciledDates || []
+  );
   const [dayOffDates, setDayOffDates] = useState<string[]>(() =>
     normalizeDayOffDates(initialAppState.dayOffDates)
+  );
+  const [pendingStudyDecisions, setPendingStudyDecisions] = useState<PendingStudyDecision[]>(() =>
+    expireOldPendingDecisions(
+      normalizePendingStudyDecisions(initialAppState.pendingStudyDecisions),
+      formatLocalYMD(new Date()),
+      7
+    )
   );
 
   const [activeSeconds, setActiveSeconds] = useState<number>(0);
@@ -335,10 +350,9 @@ export default function App() {
     initialAppState.studyDeficitCarryForwardMinutes
   );
   const [bankedCarryForwardMinutes, setBankedCarryForwardMinutes] = useState<number>(0);
-  const [carriedDates, setCarriedDates] = useState<string[]>(() => {
-    const todayBoot = formatLocalYMD(new Date());
-    return (initialAppState.carriedDates || []).filter((d) => d < todayBoot);
-  });
+  const [carriedDates, setCarriedDates] = useState<string[]>(
+    () => initialAppState.carriedDates || []
+  );
 
   // Offline Collections stored in IndexedDB + LocalStorage
   const [entries, setEntries] = useState<TimeEntry[]>(() =>
@@ -348,12 +362,9 @@ export default function App() {
     () => computeCurrentStreak(entries, activeDate, dayOffDates),
     [entries, activeDate, dayOffDates]
   );
-  const [vaultEntries, setVaultEntries] = useState<VaultEntry[]>(() => {
-    const todayBoot = formatLocalYMD(new Date());
-    return readLocalSync<VaultEntry[]>(STORAGE_KEYS.VAULT_ENTRIES, []).filter(
-      (v) => !(v.type === 'unreconciled_study_debt' && v.date >= todayBoot)
-    );
-  });
+  const [vaultEntries, setVaultEntries] = useState<VaultEntry[]>(() =>
+    readLocalSync<VaultEntry[]>(STORAGE_KEYS.VAULT_ENTRIES, [])
+  );
   const [vaultWeeklySummaries, setVaultWeeklySummaries] = useState<VaultWeekSummary[]>(() =>
     normalizeVaultWeeklySummaries(initialAppState.vaultWeeklySummaries)
   );
@@ -557,7 +568,7 @@ export default function App() {
   const pendingWhatsNewAfterIntroRef = useRef<boolean>(initialHasUnseenUpdate);
   const [isWhatsNewOpen, setIsWhatsNewOpen] = useState<boolean>(false);
   const [isDayCloseOpen, setIsDayCloseOpen] = useState<boolean>(false);
-  const [reconcileTargetDay, setReconcileTargetDay] = useState<UnreconciledPastDay | null>(null);
+  const [isWrapUpOpen, setIsWrapUpOpen] = useState<boolean>(false);
   const [isAccountOpen, setIsAccountOpen] = useState<boolean>(false);
   const [isHabitsManagerOpen, setIsHabitsManagerOpen] = useState(false);
   const [forceShowIntro, setForceShowIntro] = useState(false);
@@ -806,14 +817,10 @@ export default function App() {
           const skipOverwrite = !forceImportSync && preHydrationActionRef.current;
           const activeLayoutPrefs = forceImportSync ? readLayoutPrefs() : layoutPrefsRef.current;
 
-          const todayHydrate = formatLocalYMD(new Date());
-          const sanitizeVaultList = (list: VaultEntry[]) =>
-            list.filter((v) => !(v.type === 'unreconciled_study_debt' && v.date >= todayHydrate));
-
           if (!skipOverwrite) {
             if (forceImportSync || loadedEntries.length > 0) setEntries(loadedEntries);
             if (forceImportSync || loadedVault.length > 0) {
-              setVaultEntries(sanitizeVaultList(loadedVault));
+              setVaultEntries(loadedVault);
             }
             if (forceImportSync || loadedGaps.length > 0) setToFillGaps(loadedGaps);
             if (forceImportSync || loadedHabits.length > 0) {
@@ -861,16 +868,15 @@ export default function App() {
               const loadedDeskAccumulatedPausedMs = loadedAppState.deskAccumulatedPausedMs || 0;
               const loadedStudyDeficit = loadedAppState.studyDeficitCarryForwardMinutes || 0;
               const loadedBankedCarry = 0;
-              const loadedCarriedDates = (loadedAppState.carriedDates || []).filter(
-                (d) => d < todayYmd
-              );
-              const loadedRolledOverDates = (loadedAppState.rolledOverDates || []).filter(
-                (d) => d < todayYmd
-              );
-              const loadedReconciledDates = (loadedAppState.reconciledDates || []).filter(
-                (d) => d < todayYmd
-              );
+              const loadedCarriedDates = loadedAppState.carriedDates || [];
+              const loadedRolledOverDates = loadedAppState.rolledOverDates || [];
+              const loadedReconciledDates = loadedAppState.reconciledDates || [];
               const loadedDayOffDates = normalizeDayOffDates(loadedAppState.dayOffDates);
+              const loadedPendingDecisions = expireOldPendingDecisions(
+                normalizePendingStudyDecisions(loadedAppState.pendingStudyDecisions),
+                todayYmd,
+                7
+              );
               const loadedVaultWeeklySummaries = normalizeVaultWeeklySummaries(
                 loadedAppState.vaultWeeklySummaries
               );
@@ -894,6 +900,7 @@ export default function App() {
                 setRolledOverDates(loadedRolledOverDates);
                 setReconciledDates(loadedReconciledDates);
                 setDayOffDates(loadedDayOffDates);
+                setPendingStudyDecisions(loadedPendingDecisions);
                 setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                 setLastRolloverDate(loadedLastRolloverDate);
               } else {
@@ -919,6 +926,7 @@ export default function App() {
                   setRolledOverDates(loadedRolledOverDates);
                   setReconciledDates(loadedReconciledDates);
                   setDayOffDates(loadedDayOffDates);
+                  setPendingStudyDecisions(loadedPendingDecisions);
                   setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                   setLastRolloverDate(loadedLastRolloverDate);
                   setActiveDate(loadedOpenDeskOrigin);
@@ -929,9 +937,8 @@ export default function App() {
                     // Browser reopened on a new day with NO active session -> process rollover once cleanly
                     const effectiveEntries =
                       loadedEntries.length > 0 || forceImportSync ? loadedEntries : entries;
-                    const effectiveVault = sanitizeVaultList(
-                      loadedVault.length > 0 || forceImportSync ? loadedVault : vaultEntries
-                    );
+                    const effectiveVault =
+                      loadedVault.length > 0 || forceImportSync ? loadedVault : vaultEntries;
 
                     const rollover = processDailyRollover({
                       fromDate: candidateActiveDate,
@@ -942,6 +949,7 @@ export default function App() {
                       rolledOverDates: loadedRolledOverDates,
                       reconciledDates: loadedReconciledDates,
                       dayOffDates: loadedDayOffDates,
+                      pendingStudyDecisions: loadedPendingDecisions,
                       studyDeficitCarryForwardMinutes: loadedStudyDeficit,
                       bankedCarryForwardMinutes: loadedBankedCarry,
                       activeSession: null,
@@ -965,6 +973,9 @@ export default function App() {
                     setRolledOverDates(rollover.nextRolledOverDates);
                     setReconciledDates(loadedReconciledDates);
                     setDayOffDates(loadedDayOffDates);
+                    setPendingStudyDecisions(
+                      expireOldPendingDecisions(rollover.nextPendingStudyDecisions, todayYmd, 7)
+                    );
                     setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                     setLastRolloverDate(rollover.nextLastRolloverDate);
                     setActiveDate(rollover.nextActiveDate);
@@ -980,6 +991,7 @@ export default function App() {
                     setRolledOverDates(loadedRolledOverDates);
                     setReconciledDates(loadedReconciledDates);
                     setDayOffDates(loadedDayOffDates);
+                    setPendingStudyDecisions(loadedPendingDecisions);
                     setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                     setLastRolloverDate(loadedLastRolloverDate);
                     setActiveDate(candidateActiveDate);
@@ -1124,6 +1136,7 @@ export default function App() {
       rolledOverDates,
       reconciledDates,
       dayOffDates,
+      pendingStudyDecisions,
       vaultWeeklySummaries,
       isDeskLoggedIn,
       deskLoginTimestamp,
@@ -1141,6 +1154,7 @@ export default function App() {
     rolledOverDates,
     reconciledDates,
     dayOffDates,
+    pendingStudyDecisions,
     vaultWeeklySummaries,
     isDeskLoggedIn,
     deskLoginTimestamp,
@@ -1315,6 +1329,7 @@ export default function App() {
       rolledOverDates,
       reconciledDates,
       dayOffDates,
+      pendingStudyDecisions,
       studyDeficitCarryForwardMinutes,
       bankedCarryForwardMinutes,
       activeSession: null,
@@ -1345,6 +1360,9 @@ export default function App() {
     setBankedCarryForwardMinutes(0);
     setCarriedDates(rollover.nextCarriedDates);
     setRolledOverDates(rollover.nextRolledOverDates);
+    setPendingStudyDecisions(
+      expireOldPendingDecisions(rollover.nextPendingStudyDecisions, currentSystemDate, 7)
+    );
     setLastRolloverDate(rollover.nextLastRolloverDate);
     setActiveDate(rollover.nextActiveDate);
     setSelectedDate((prev) => (prev === activeDate ? rollover.nextActiveDate : prev));
@@ -1359,6 +1377,7 @@ export default function App() {
     rolledOverDates,
     reconciledDates,
     dayOffDates,
+    pendingStudyDecisions,
     studyDeficitCarryForwardMinutes,
     bankedCarryForwardMinutes,
     isDeskLoggedIn,
@@ -1475,36 +1494,19 @@ export default function App() {
     return todayList.length > 0 ? todayList[todayList.length - 1] : null;
   }, [entries, selectedDate]);
 
-  // Guard against same-day (>= currentSystemDate) premature study-debt Vault/reconciliation flags
+  // Expire pending study decisions older than 7 days when system date changes (never touches Vault or historical entries)
   useEffect(() => {
     if (!isHydrated) return;
-    setVaultEntries((prev) => {
-      const next = prev.filter(
-        (v) => !(v.type === 'unreconciled_study_debt' && v.date >= currentSystemDate)
-      );
-      return next.length === prev.length ? prev : next;
-    });
-    setReconciledDates((prev) => {
-      const next = prev.filter((d) => d < currentSystemDate);
-      return next.length === prev.length ? prev : next;
-    });
-    setRolledOverDates((prev) => {
-      const next = prev.filter((d) => d < currentSystemDate);
-      return next.length === prev.length ? prev : next;
-    });
-    setCarriedDates((prev) => {
-      const next = prev.filter((d) => d < currentSystemDate);
+    setPendingStudyDecisions((prev) => {
+      const next = expireOldPendingDecisions(prev, currentSystemDate, 7);
       return next.length === prev.length ? prev : next;
     });
   }, [isHydrated, currentSystemDate]);
 
-  // Dynamic audit of previous weekdays in the active week (Monday up to yesterday)
+  // Dynamic audit of previous weekdays over a 7-day lookback window (so Friday shows on Monday)
   const unreconciledDays = useMemo<UnreconciledPastDay[]>(() => {
     const todayAnchor = parseLocalYmd(currentSystemDate);
-    const todayDow = todayAnchor.getDay(); // 0=Sun, 1=Mon, 2=Tue ... 6=Sat
-    // Days elapsed in current Mon-Fri workweek before today
-    const daysSinceMonday = todayDow === 0 ? 5 : todayDow - 1;
-    if (daysSinceMonday <= 0) return [];
+    const pendingDateSet = new Set(pendingStudyDecisions.map((d) => d.date));
 
     // Respect user's first active day so brand-new users aren't asked about days before they joined
     let firstActiveYmd = currentSystemDate;
@@ -1524,7 +1526,7 @@ export default function App() {
 
     const pastWeekdays: Array<{ date: string; dayLabel: string }> = [];
 
-    for (let offset = daysSinceMonday; offset >= 1; offset--) {
+    for (let offset = 7; offset >= 1; offset--) {
       const d = new Date(todayAnchor);
       d.setDate(todayAnchor.getDate() - offset);
       const ymd = formatLocalYMD(d);
@@ -1546,6 +1548,7 @@ export default function App() {
 
     for (const item of pastWeekdays) {
       if (isFreeDay(item.date, dayOffDates)) continue;
+      if (pendingDateSet.has(item.date)) continue;
       const isVaulted = vaultEntries.some((v) => v.date === item.date);
       const isCarried = carriedDates.includes(item.date);
       const isReconciled = reconciledDates.includes(item.date);
@@ -1579,99 +1582,105 @@ export default function App() {
     carriedDates,
     reconciledDates,
     dayOffDates,
+    pendingStudyDecisions,
     currentSystemDate,
     profile.createdAt,
   ]);
 
-  // Next-day automatic quota check: asks whether to Send to Vault or Carry Forward
-  // (independent of Desk Presence or Login/Logout)
+  // Unified pending + derived next-day study decision items for Yesterday check, banner & Vault
+  const decisionItems = useMemo<StudyDecisionItem[]>(() => {
+    const items: StudyDecisionItem[] = [];
+    const seenDates = new Set<string>();
+
+    for (const p of pendingStudyDecisions) {
+      if (p.date >= currentSystemDate || p.deficitMinutes <= 0) continue;
+      if (isFreeDay(p.date, dayOffDates)) continue;
+      if (seenDates.has(p.date)) continue;
+      seenDates.add(p.date);
+
+      let loggedStudy = 0;
+      entries.forEach((e) => {
+        if (isEntryOnLocalDate(e, p.date) && (e.type === 'study' || e.type === 'content')) {
+          loggedStudy += e.durationMinutes || 0;
+        }
+      });
+
+      const d = parseLocalYmd(p.date);
+      const dayLabel = d.toLocaleDateString('en-US', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      });
+
+      items.push({
+        date: p.date,
+        dayLabel,
+        loggedStudyMinutes: loggedStudy,
+        studyQuotaMinutes: BASE_STUDY_TARGET,
+        deficitMinutes: p.deficitMinutes,
+        origin: 'pending',
+      });
+    }
+
+    for (const d of unreconciledDays) {
+      if (seenDates.has(d.date)) continue;
+      seenDates.add(d.date);
+      items.push({
+        ...d,
+        origin: 'derived',
+      });
+    }
+
+    return items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }, [pendingStudyDecisions, unreconciledDays, entries, dayOffDates, currentSystemDate]);
+
+  // Next-day automatic quota check: opens ONCE per calendar day (including after midnight rollover)
   useEffect(() => {
-    if (!isHydrated || unreconciledDays.length === 0) return;
+    if (!isHydrated || decisionItems.length === 0) return;
     if (
       isDayCloseOpen ||
+      isWrapUpOpen ||
       isWhatsNewOpen ||
       isTutorialOpen ||
       isSettingsOpen ||
       isAccountOpen ||
+      motivationModalState.isOpen ||
       !!vaultCompactPrompt ||
       !!openDeskOriginDate
     ) {
       return;
     }
 
-    const latestUnreconciled = unreconciledDays[unreconciledDays.length - 1];
-    const promptKey = `${currentSystemDate}:${latestUnreconciled.date}`;
     try {
-      if (sessionStorage.getItem('ptt_next_day_prompt_key_v1') === promptKey) {
+      if (localStorage.getItem('ptt_yesterday_check_shown_date_v1') === currentSystemDate) {
         return;
       }
-      sessionStorage.setItem('ptt_next_day_prompt_key_v1', promptKey);
+      localStorage.setItem('ptt_yesterday_check_shown_date_v1', currentSystemDate);
     } catch {
       // ignore storage errors
     }
 
-    setReconcileTargetDay(latestUnreconciled);
     setIsDayCloseOpen(true);
   }, [
     isHydrated,
-    unreconciledDays,
+    decisionItems,
     currentSystemDate,
     isDayCloseOpen,
+    isWrapUpOpen,
     isWhatsNewOpen,
     isTutorialOpen,
     isSettingsOpen,
     isAccountOpen,
+    motivationModalState.isOpen,
     vaultCompactPrompt,
     openDeskOriginDate,
   ]);
 
-  // Map each unreconciled past weekday to post-midnight/subsequent tracked activity that can be sent back
-  const subsequentTrackedMap = useMemo<Record<string, SubsequentDayTrackedInfo>>(() => {
-    const map: Record<string, SubsequentDayTrackedInfo> = {};
-    for (const day of unreconciledDays) {
-      const candidates = entries.filter((e) => {
-        if (e.type === 'day_boundary' || e.type === 'desk') return false;
-        const d = getEntryAssignedDate(e);
-        return !!d && d > day.date && d <= currentSystemDate;
-      });
-      if (candidates.length === 0) continue;
-
-      const hasCurrentSystem = candidates.some(
-        (e) => getEntryAssignedDate(e) === currentSystemDate
-      );
-      const sourceDate = hasCurrentSystem
-        ? currentSystemDate
-        : candidates
-            .map((e) => getEntryAssignedDate(e))
-            .sort()[0];
-
-      const scoped = candidates.filter((e) => getEntryAssignedDate(e) === sourceDate);
-      let studyMinutes = 0;
-      let totalMinutes = 0;
-      for (const e of scoped) {
-        const mins = e.durationMinutes || 0;
-        totalMinutes += mins;
-        if (e.type === 'study' || e.type === 'content') {
-          studyMinutes += mins;
-        }
-      }
-
-      if (scoped.length > 0 && totalMinutes > 0) {
-        map[day.date] = {
-          count: scoped.length,
-          studyMinutes,
-          totalMinutes,
-          sourceDate,
-        };
-      }
-    }
-    return map;
-  }, [entries, unreconciledDays, currentSystemDate]);
-
-  // Archive past unlogged day deficit directly into local Vault of Lost Time
+  // Archive past unlogged day deficit directly into local Vault of Lost Time (strict guard: date < currentSystemDate)
   const handleVaultPastDay = (day: UnreconciledPastDay, customReason?: string) => {
     if (day.date >= currentSystemDate || day.deficitMinutes <= 0) return;
-    const lostHours = roundHours2(day.deficitMinutes / 60);
+    const lostHours = Math.round((day.deficitMinutes / 60) * 10) / 10;
     const nowIso = new Date().toISOString();
     const vaultItem: VaultEntry = {
       id: `local_v_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -1692,12 +1701,6 @@ export default function App() {
     setRolledOverDates((prev) => (prev.includes(day.date) ? prev : [...prev, day.date]));
   };
 
-  const handleVaultAllPastDays = () => {
-    for (const day of unreconciledDays) {
-      handleVaultPastDay(day);
-    }
-  };
-
   const handleCarryForwardPastDay = (day: UnreconciledPastDay) => {
     if (day.date >= currentSystemDate || day.deficitMinutes <= 0) return;
     setStudyDeficitCarryForwardMinutes((prev) => prev + day.deficitMinutes);
@@ -1705,6 +1708,127 @@ export default function App() {
     setReconciledDates((prev) => (prev.includes(day.date) ? prev : [...prev, day.date]));
     setRolledOverDates((prev) => (prev.includes(day.date) ? prev : [...prev, day.date]));
     playEarnedChime();
+  };
+
+  const handleKeepCarriedDecision = (item: StudyDecisionItem, reason?: string) => {
+    if (item.origin === 'pending') {
+      const res = resolvePendingStudyDecision({
+        date: item.date,
+        action: 'keep',
+        reason,
+        todayYmd: currentSystemDate,
+        pendingStudyDecisions,
+        studyDeficitCarryForwardMinutes,
+        vaultEntries,
+        reconciledDates,
+        rolledOverDates,
+        carriedDates,
+      });
+      setPendingStudyDecisions(res.nextPendingStudyDecisions);
+      setStudyDeficitCarryForwardMinutes(res.nextStudyDeficitCarryForwardMinutes);
+      setVaultEntries(res.nextVaultEntries);
+      setReconciledDates(res.nextReconciledDates);
+      setRolledOverDates(res.nextRolledOverDates);
+      setCarriedDates(res.nextCarriedDates);
+    } else {
+      handleCarryForwardPastDay(item);
+    }
+  };
+
+  const handleVaultDecision = (item: StudyDecisionItem, reason?: string) => {
+    if (item.origin === 'pending') {
+      const res = resolvePendingStudyDecision({
+        date: item.date,
+        action: 'vault',
+        reason,
+        todayYmd: currentSystemDate,
+        pendingStudyDecisions,
+        studyDeficitCarryForwardMinutes,
+        vaultEntries,
+        reconciledDates,
+        rolledOverDates,
+        carriedDates,
+      });
+      setPendingStudyDecisions(res.nextPendingStudyDecisions);
+      setStudyDeficitCarryForwardMinutes(res.nextStudyDeficitCarryForwardMinutes);
+      setVaultEntries(res.nextVaultEntries);
+      setReconciledDates(res.nextReconciledDates);
+      setRolledOverDates(res.nextRolledOverDates);
+      setCarriedDates(res.nextCarriedDates);
+    } else {
+      handleVaultPastDay(item, reason);
+    }
+  };
+
+  const handleApplyAllDecisions = (action: 'keep' | 'vault') => {
+    let nextPending = [...pendingStudyDecisions];
+    let nextCarry = studyDeficitCarryForwardMinutes;
+    let nextVault = [...vaultEntries];
+    let nextReconciled = [...reconciledDates];
+    let nextRolledOver = [...rolledOverDates];
+    let nextCarried = [...carriedDates];
+
+    for (const item of decisionItems) {
+      if (item.origin === 'pending') {
+        const res = resolvePendingStudyDecision({
+          date: item.date,
+          action,
+          todayYmd: currentSystemDate,
+          pendingStudyDecisions: nextPending,
+          studyDeficitCarryForwardMinutes: nextCarry,
+          vaultEntries: nextVault,
+          reconciledDates: nextReconciled,
+          rolledOverDates: nextRolledOver,
+          carriedDates: nextCarried,
+        });
+        nextPending = res.nextPendingStudyDecisions;
+        nextCarry = res.nextStudyDeficitCarryForwardMinutes;
+        nextVault = res.nextVaultEntries;
+        nextReconciled = res.nextReconciledDates;
+        nextRolledOver = res.nextRolledOverDates;
+        nextCarried = res.nextCarriedDates;
+      } else if (item.date < currentSystemDate && item.deficitMinutes > 0) {
+        if (action === 'keep') {
+          nextCarry += item.deficitMinutes;
+          if (!nextCarried.includes(item.date)) nextCarried.push(item.date);
+        } else {
+          const lostHours = Math.round((item.deficitMinutes / 60) * 10) / 10;
+          const nowIso = new Date().toISOString();
+          nextVault = [
+            ...nextVault.filter(
+              (v) => !(v.date === item.date && v.type === 'unreconciled_study_debt')
+            ),
+            {
+              id: `local_v_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              userId: 'local_desktop_user',
+              date: item.date,
+              hoursLost: lostHours,
+              type: 'unreconciled_study_debt',
+              note: `Unlogged study deficit from ${item.dayLabel} archived to Vault of Lost Time.`,
+              createdAt: nowIso,
+            },
+          ];
+        }
+        if (!nextReconciled.includes(item.date)) nextReconciled.push(item.date);
+        if (!nextRolledOver.includes(item.date)) nextRolledOver.push(item.date);
+      }
+    }
+
+    setPendingStudyDecisions(nextPending);
+    setStudyDeficitCarryForwardMinutes(nextCarry);
+    setVaultEntries(nextVault);
+    setReconciledDates(nextReconciled);
+    setRolledOverDates(nextRolledOver);
+    setCarriedDates(nextCarried);
+    setIsDayCloseOpen(false);
+  };
+
+  // Explicit "Reopen today" button handler (only after inline confirmation in Vault)
+  const handleReopenTodayVaultEntry = (entry: VaultEntry) => {
+    setVaultEntries((prev) => prev.filter((v) => v.id !== entry.id));
+    setReconciledDates((prev) => prev.filter((d) => d !== entry.date));
+    setRolledOverDates((prev) => prev.filter((d) => d !== entry.date));
+    setCarriedDates((prev) => prev.filter((d) => d !== entry.date));
   };
 
   // Reclaim archived Vault entry: write reason & carry forward lost hours into Study Quota
@@ -1773,6 +1897,7 @@ export default function App() {
         rolledOverDates: workingRolledOverDates,
         reconciledDates,
         dayOffDates,
+        pendingStudyDecisions,
         studyDeficitCarryForwardMinutes: workingStudyDeficit,
         bankedCarryForwardMinutes: workingBankedCarry,
         activeSession: null,
@@ -1802,6 +1927,9 @@ export default function App() {
         setBankedCarryForwardMinutes(0);
         setCarriedDates(workingCarriedDates);
         setRolledOverDates(workingRolledOverDates);
+        setPendingStudyDecisions(
+          expireOldPendingDecisions(rollover.nextPendingStudyDecisions, todayYmd, 7)
+        );
         setLastRolloverDate(rollover.nextLastRolloverDate);
         setDeskLoginTimestamp(workingDeskLoginTs);
         setDeskPausedAt(workingDeskPausedAt);
@@ -2048,6 +2176,7 @@ export default function App() {
         rolledOverDates,
         reconciledDates,
         dayOffDates,
+        pendingStudyDecisions,
         studyDeficitCarryForwardMinutes,
         bankedCarryForwardMinutes,
         activeSession: null,
@@ -2070,6 +2199,9 @@ export default function App() {
       setBankedCarryForwardMinutes(rollover.nextBankedCarryForwardMinutes);
       setCarriedDates(rollover.nextCarriedDates);
       setRolledOverDates(rollover.nextRolledOverDates);
+      setPendingStudyDecisions(
+        expireOldPendingDecisions(rollover.nextPendingStudyDecisions, todayYmd, 7)
+      );
       setLastRolloverDate(rollover.nextLastRolloverDate);
       setActiveDate(todayYmd);
       setSelectedDate(todayYmd);
@@ -2079,51 +2211,6 @@ export default function App() {
       setActiveDate(todayYmd);
       setSelectedDate(todayYmd);
     }
-  };
-
-  // Reassign all subsequent/post-midnight activity entries back to an unreconciled past weekday
-  const handleReassignSubsequentToPastDay = (day: UnreconciledPastDay) => {
-    const info = subsequentTrackedMap[day.date];
-    if (!info) return;
-
-    const entryIds = entries
-      .filter(
-        (e) =>
-          e.type !== 'day_boundary' &&
-          e.type !== 'desk' &&
-          getEntryAssignedDate(e) === info.sourceDate
-      )
-      .map((e) => e.id);
-
-    if (entryIds.length === 0) return;
-
-    const result = reassignEntriesToDate({
-      entries,
-      entryIds,
-      targetDate: day.date,
-      vaultEntries,
-      carriedDates,
-      rolledOverDates,
-      reconciledDates,
-      dayOffDates,
-      studyDeficitCarryForwardMinutes,
-    });
-
-    if (result.reassignedCount > 0) {
-      setEntries(result.nextEntries);
-      setVaultEntries(result.nextVaultEntries);
-      setCarriedDates(result.nextCarriedDates);
-      setStudyDeficitCarryForwardMinutes(result.nextStudyDeficitCarryForwardMinutes);
-      setSelectedDate(day.date);
-    }
-  };
-
-  // Switch DateNavigator to an unreconciled past day & jump straight to Focus card
-  const handleOpenPastDay = (day: UnreconciledPastDay) => {
-    setSelectedDate(day.date);
-    window.setTimeout(() => {
-      document.getElementById('section-focus')?.scrollIntoView({ behavior: 'smooth' });
-    }, 60);
   };
 
   // Reassign a single logged entry back 1 calendar day (e.g., 12:15 AM today -> yesterday)
@@ -2194,6 +2281,7 @@ export default function App() {
         rolledOverDates,
         reconciledDates,
         dayOffDates,
+        pendingStudyDecisions,
         studyDeficitCarryForwardMinutes,
         bankedCarryForwardMinutes,
         activeSession: null,
@@ -2220,6 +2308,9 @@ export default function App() {
         setBankedCarryForwardMinutes(rollover.nextBankedCarryForwardMinutes);
         setCarriedDates(rollover.nextCarriedDates);
         setRolledOverDates(rollover.nextRolledOverDates);
+        setPendingStudyDecisions(
+          expireOldPendingDecisions(rollover.nextPendingStudyDecisions, todayYmd, 7)
+        );
         setLastRolloverDate(rollover.nextLastRolloverDate);
         setActiveDate(rollover.nextActiveDate);
         setSelectedDate(rollover.nextActiveDate);
@@ -2560,7 +2651,58 @@ export default function App() {
     }
   };
 
-  // Day Boundary (Login / Shady Logout Auto-Check + Active Desk Time Recording)
+  // Summary data for the summary-only Wrap Up Today modal (never alters carry, vault, or reconciliation state)
+  const wrapUpSummaryData = useMemo(() => {
+    const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
+    let studied = 0;
+    let slept = 0;
+    entries.forEach((e) => {
+      if (!isEntryOnLocalDate(e, writeDate)) return;
+      if (e.type === 'study' || e.type === 'content') {
+        studied += e.durationMinutes || 0;
+      } else if (e.type === 'sleep') {
+        slept += e.durationMinutes || 0;
+      }
+    });
+    if (activeSession && (activeSession.type === 'study' || activeSession.type === 'content')) {
+      studied += Math.round(activeSeconds / 60);
+    } else if (activeSession && activeSession.type === 'sleep') {
+      slept += Math.round(activeSeconds / 60);
+    }
+    const habitDoneCount = habits.filter((h) => {
+      if (activeSession && (activeSession.habitId === h.id || activeSession.type === h.entryType)) {
+        return true;
+      }
+      return entries.some((e) => {
+        if (!isEntryOnLocalDate(e, writeDate)) return false;
+        if (e.habitId) return e.habitId === h.id;
+        if (h.isDefault) return e.type === h.entryType;
+        return e.type === 'habit' && e.topic?.toLowerCase() === h.name.toLowerCase();
+      });
+    }).length;
+    return {
+      studiedMinutes: studied,
+      sleepMinutes: slept,
+      habitCompletedCount: habitDoneCount,
+      habitTotalCount: habits.length,
+    };
+  }, [activeSession, activeSeconds, entries, habits, selectedDate, openDeskOriginDate]);
+
+  const handleConfirmWrapUpLogout = () => {
+    setIsWrapUpOpen(false);
+    closeAndArchiveDeskSession({
+      finalizeActiveSession: true,
+      openDayCloseModal: false,
+      clearLoginTimestamp: true,
+    });
+    setMotivationModalState({
+      isOpen: true,
+      type: 'logout',
+      timestamp: new Date().toISOString(),
+    });
+  };
+
+  // Day Boundary (Login opens motivation; Logout opens summary-only Wrap Up modal)
   const handleDayBoundary = (
     action: 'start' | 'stop',
     options?: { bypassDeskEnabledGuard?: boolean }
@@ -2605,16 +2747,7 @@ export default function App() {
         timestamp: nowIso,
       });
     } else {
-      closeAndArchiveDeskSession({
-        finalizeActiveSession: true,
-        openDayCloseModal: false,
-        clearLoginTimestamp: true,
-      });
-      setMotivationModalState({
-        isOpen: true,
-        type: 'logout',
-        timestamp: nowIso,
-      });
+      setIsWrapUpOpen(true);
     }
   };
 
@@ -3109,23 +3242,19 @@ export default function App() {
           <DateNavigator
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
-            unreconciledCount={unreconciledDays.length}
+            unreconciledCount={decisionItems.length}
             isCosmicTheme={studioTheme === 'cosmic'}
             isAmoledTheme={studioTheme === 'amoled'}
             isPearlTheme={studioTheme === 'pearl'}
           />
         )}
 
-        {/* Past Day Audit Banner */}
-        {unreconciledDays.length > 0 && currentTab === 'desk' && (
+        {/* Slim Next-Day Decision Reminder */}
+        {decisionItems.length > 0 && currentTab === 'desk' && (
           <PastDayAuditBanner
-            unreconciledDays={unreconciledDays}
-            onVaultPastDay={handleVaultPastDay}
-            onCarryForwardPastDay={handleCarryForwardPastDay}
-            onVaultAllPastDays={handleVaultAllPastDays}
-            subsequentTrackedMap={subsequentTrackedMap}
-            onReassignSubsequentToPastDay={handleReassignSubsequentToPastDay}
-            onOpenPastDay={handleOpenPastDay}
+            decisionItems={decisionItems}
+            onOpenDecisionModal={() => setIsDayCloseOpen(true)}
+            studioTheme={studioTheme}
           />
         )}
 
@@ -3837,32 +3966,42 @@ export default function App() {
             <VaultOfLostTime
               vaultEntries={vaultEntries}
               vaultWeeklySummaries={vaultWeeklySummaries}
-              unreconciledDays={unreconciledDays}
-              onVaultPastDay={handleVaultPastDay}
-              onCarryForwardPastDay={handleCarryForwardPastDay}
+              currentSystemDate={currentSystemDate}
+              decisionItems={decisionItems}
+              onKeepCarriedDecision={handleKeepCarriedDecision}
+              onVaultDecision={handleVaultDecision}
               onCarryForwardVaultEntry={handleCarryForwardVaultEntry}
               onUpdateVaultNote={handleUpdateVaultNote}
+              onReopenTodayVaultEntry={handleReopenTodayVaultEntry}
             />
           </div>
         )}
       </main>
 
-      {/* Next-Day Study Quota Prompt (independent of Desk Login/Logout) */}
+      {/* Summary-Only Wrap Up Today Modal (Desk Logout) */}
+      <WrapUpSummaryModal
+        isOpen={isWrapUpOpen}
+        onCancel={() => setIsWrapUpOpen(false)}
+        onConfirmLogout={handleConfirmWrapUpLogout}
+        studiedMinutes={wrapUpSummaryData.studiedMinutes}
+        sleepMinutes={wrapUpSummaryData.sleepMinutes}
+        habitCompletedCount={wrapUpSummaryData.habitCompletedCount}
+        habitTotalCount={wrapUpSummaryData.habitTotalCount}
+        showSleepLine={layoutPrefs.sleep}
+        showHabitsLine={layoutPrefs.habits}
+        studioTheme={studioTheme}
+      />
+
+      {/* Next-Day Yesterday Check Modal (independent of Desk Login/Logout) */}
       <DayCloseModal
         isOpen={isDayCloseOpen}
-        onClose={() => {
-          setIsDayCloseOpen(false);
-          setReconcileTargetDay(null);
-        }}
-        targetDay={reconcileTargetDay}
-        onSendToVault={(day, reason) => {
-          handleVaultPastDay(day, reason);
-          setReconcileTargetDay(null);
-        }}
-        onCarryForward={(day) => {
-          handleCarryForwardPastDay(day);
-          setReconcileTargetDay(null);
-        }}
+        onClose={() => setIsDayCloseOpen(false)}
+        items={decisionItems}
+        currentCarryMinutes={studyDeficitCarryForwardMinutes}
+        onKeepCarried={handleKeepCarriedDecision}
+        onSendToVault={handleVaultDecision}
+        onApplyAll={handleApplyAllDecisions}
+        studioTheme={studioTheme}
       />
 
       {/* Settings Drawer / Bottom Sheet */}
@@ -3891,7 +4030,7 @@ export default function App() {
           setReminderPreviewSignal({ nonce: Date.now(), kind })
         }
         isBlockingModalOpen={
-          isAccountOpen || isDayCloseOpen || motivationModalState.isOpen || !!vaultCompactPrompt
+          isAccountOpen || isDayCloseOpen || isWrapUpOpen || motivationModalState.isOpen || !!vaultCompactPrompt
         }
       />
 
@@ -3909,6 +4048,13 @@ export default function App() {
         deskEnabled={layoutPrefs.deskTimer}
         isDeskLoggedIn={isDeskLoggedIn}
         onToggleDeskBoundary={handleDayBoundary}
+        entries={entries}
+        habits={habits}
+        tasks={tasks}
+        currentStreak={derivedStreak}
+        dayOffDates={dayOffDates}
+        todayYmd={currentSystemDate}
+        visibility={activityVisibility}
       />
 
       {/* Smart Reminder Overlay (silenced unless master switch is enabled) */}

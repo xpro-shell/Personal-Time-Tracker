@@ -1,4 +1,4 @@
-import { ActiveSession, SessionNote, TimeEntry, VaultEntry } from '../types/tracker';
+import { ActiveSession, PendingStudyDecision, SessionNote, TimeEntry, VaultEntry } from '../types/tracker';
 
 export const BASE_STUDY_TARGET_MINUTES = 360; // 6h
 export const BASE_BREAK_QUOTA_MINUTES = 120; // 2h
@@ -176,6 +176,7 @@ export interface DailyRolloverInput {
   rolledOverDates: string[];
   reconciledDates: string[];
   dayOffDates?: string[];
+  pendingStudyDecisions?: PendingStudyDecision[];
   studyDeficitCarryForwardMinutes: number;
   bankedCarryForwardMinutes: number;
   activeSession: ActiveSession | null;
@@ -199,6 +200,7 @@ export interface DailyRolloverResult {
   nextBankedCarryForwardMinutes: number;
   nextCarriedDates: string[];
   nextRolledOverDates: string[];
+  nextPendingStudyDecisions: PendingStudyDecision[];
   nextEntries: TimeEntry[];
   nextDeskLoginTimestamp: string | null;
   nextDeskPausedAt: string | null;
@@ -215,6 +217,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
     rolledOverDates,
     reconciledDates,
     dayOffDates = [],
+    pendingStudyDecisions = [],
     studyDeficitCarryForwardMinutes,
     bankedCarryForwardMinutes,
     activeSession,
@@ -239,6 +242,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
       nextBankedCarryForwardMinutes: bankedCarryForwardMinutes,
       nextCarriedDates: carriedDates,
       nextRolledOverDates: rolledOverDates,
+      nextPendingStudyDecisions: pendingStudyDecisions,
       nextEntries: entries,
       nextDeskLoginTimestamp: deskLoginTimestamp,
       nextDeskPausedAt: deskPausedAt,
@@ -262,6 +266,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
       nextBankedCarryForwardMinutes: bankedCarryForwardMinutes,
       nextCarriedDates: carriedDates,
       nextRolledOverDates: rolledOverDates,
+      nextPendingStudyDecisions: pendingStudyDecisions,
       nextEntries: entries,
       nextDeskLoginTimestamp: deskLoginTimestamp,
       nextDeskPausedAt: deskPausedAt,
@@ -279,6 +284,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
       nextBankedCarryForwardMinutes: bankedCarryForwardMinutes,
       nextCarriedDates: carriedDates,
       nextRolledOverDates: rolledOverDates,
+      nextPendingStudyDecisions: pendingStudyDecisions,
       nextEntries: entries,
       nextDeskLoginTimestamp: deskLoginTimestamp,
       nextDeskPausedAt: deskPausedAt,
@@ -297,6 +303,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
       nextBankedCarryForwardMinutes: bankedCarryForwardMinutes,
       nextCarriedDates: carriedDates,
       nextRolledOverDates: rolledOverDates,
+      nextPendingStudyDecisions: pendingStudyDecisions,
       nextEntries: entries,
       nextDeskLoginTimestamp: deskLoginTimestamp,
       nextDeskPausedAt: deskPausedAt,
@@ -372,6 +379,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
   // Daily 2-hour Break Bank resets fresh each calendar day and never auto-carries forward
   const nextBankedCarryForward = breakBankEnabled ? 0 : 0;
   const nextCarriedDates = [...carriedDates];
+  let nextPendingStudyDecisions = [...pendingStudyDecisions];
 
   if (!alreadyManuallyReconciled) {
     let studyCompleted = 0;
@@ -385,15 +393,25 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
 
     const freeDay = isFreeDay(fromDate, dayOffDates);
 
-    if (studyDeficitCarryForwardMinutes > 0) {
-      if (freeDay) {
+    if (freeDay) {
+      if (studyDeficitCarryForwardMinutes > 0) {
         nextStudyDeficit = Math.max(0, studyDeficitCarryForwardMinutes - studyCompleted);
-      } else {
-        // On regular weekdays, only study surplus beyond today's 6h quota clears prior carried debt.
-        // Any unfinished portion of fromDate's own 6h quota stays unreconciled so the next day prompts
-        // the user to Send to Vault or Carry Forward (independent of desk login/logout).
-        const surplusBeyondBase = Math.max(0, studyCompleted - BASE_STUDY_TARGET_MINUTES);
-        nextStudyDeficit = Math.max(0, studyDeficitCarryForwardMinutes - surplusBeyondBase);
+      }
+    } else {
+      nextStudyDeficit = Math.max(
+        0,
+        studyDeficitCarryForwardMinutes + BASE_STUDY_TARGET_MINUTES - studyCompleted
+      );
+      const baseShortfallContribution =
+        nextStudyDeficit - Math.max(0, studyDeficitCarryForwardMinutes - studyCompleted);
+      if (baseShortfallContribution > 0) {
+        if (!nextCarriedDates.includes(fromDate)) {
+          nextCarriedDates.push(fromDate);
+        }
+        nextPendingStudyDecisions = [
+          ...nextPendingStudyDecisions.filter((d) => d.date !== fromDate),
+          { date: fromDate, deficitMinutes: baseShortfallContribution },
+        ];
       }
     }
   }
@@ -407,6 +425,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
     nextBankedCarryForwardMinutes: nextBankedCarryForward,
     nextCarriedDates,
     nextRolledOverDates: [...rolledOverDates, fromDate],
+    nextPendingStudyDecisions,
     nextEntries,
     nextDeskLoginTimestamp,
     nextDeskPausedAt,

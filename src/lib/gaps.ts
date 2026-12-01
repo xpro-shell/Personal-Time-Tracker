@@ -12,7 +12,7 @@ export interface ProgressPrefs {
 export const DEFAULT_PROGRESS_PREFS: ProgressPrefs = {
   gapStartHour: 6,
   gapEndHour: 23,
-  showGapsCard: false,
+  showGapsCard: true,
 };
 
 export interface GapInterval {
