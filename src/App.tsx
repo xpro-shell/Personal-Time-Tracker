@@ -18,6 +18,7 @@ import { MotivationModal } from './components/MotivationModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PastDayAuditBanner, SubsequentDayTrackedInfo, UnreconciledPastDay } from './components/PastDayAuditBanner';
 import { RobotTutorialModal } from './components/RobotTutorialModal';
+import { ScreenTimeTab } from './components/ScreenTimeTab';
 import { SettingsPanel, SettingsTabId } from './components/SettingsPanel';
 import { SleepTrackerCard } from './components/SleepTrackerCard';
 import { WrapUpSummaryModal } from './components/WrapUpSummaryModal';
@@ -234,9 +235,7 @@ const TRIAD_GRID_CLASSES: Record<1 | 2 | 3, string> = {
 export default function App() {
   const { profile, loading: profileLoading, syncXpAndLevel } = useLocalProfile();
 
-  const [currentTab, setCurrentTab] = useState<
-    'desk' | 'timeline' | 'timetable' | 'tasks' | 'achievements' | 'vault'
-  >('desk');
+  const [currentTab, setCurrentTab] = useState<AppTabId>('desk');
 
   const {
     layoutPrefs,
@@ -4062,6 +4061,13 @@ export default function App() {
             />
           </div>
         )}
+
+        {/* Tab 5: Screen Time (Golden Highlighted · Coming Soon) */}
+        {currentTab === 'screentime' && (
+          <div id="section-screentime" className="scroll-mt-24">
+            <ScreenTimeTab studioTheme={studioTheme} />
+          </div>
+        )}
       </main>
 
       {/* Summary-Only Wrap Up Today Modal (Desk Logout) */}
@@ -4131,6 +4137,7 @@ export default function App() {
           setIsSettingsOpen(true);
         }}
         onOpenTutorial={() => setIsTutorialOpen(true)}
+        onOpenScreenTime={() => setCurrentTab('screentime')}
         deskEnabled={layoutPrefs.deskTimer}
         isDeskLoggedIn={isDeskLoggedIn}
         onToggleDeskBoundary={handleDayBoundary}

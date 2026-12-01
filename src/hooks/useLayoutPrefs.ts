@@ -20,7 +20,8 @@ export type AppTabId =
   | 'timetable'
   | 'tasks'
   | 'achievements'
-  | 'vault';
+  | 'vault'
+  | 'screentime';
 
 export const DEFAULT_SECTION_ORDER: DeskSectionId[] = [
   'command',
@@ -47,6 +48,7 @@ export const DEFAULT_TAB_ORDER: AppTabId[] = [
   'tasks',
   'achievements',
   'vault',
+  'screentime',
 ];
 
 export interface LayoutPrefs {

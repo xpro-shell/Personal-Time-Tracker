@@ -818,6 +818,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     tasks: 'Tasks',
                     achievements: 'Achievements',
                     vault: 'Vault of Lost Time',
+                    screentime: 'Screen Time (Coming Soon)',
                   };
                   const visibleTabs = layoutPrefs.tabOrder.filter((id) => {
                     if (id === 'achievements') return layoutPrefs.achievements;

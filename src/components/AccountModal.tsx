@@ -20,6 +20,7 @@ import {
   LogIn,
   LogOut,
   Monitor,
+  MonitorSmartphone,
   Moon,
   Palette,
   Pencil,
@@ -68,6 +69,7 @@ interface AccountModalProps {
   onOpenWhatsNew?: () => void;
   onOpenSettings?: () => void;
   onOpenTutorial?: () => void;
+  onOpenScreenTime?: () => void;
   deskEnabled?: boolean;
   isDeskLoggedIn?: boolean;
   onToggleDeskBoundary?: (action: 'start' | 'stop') => void;
@@ -120,6 +122,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onOpenWhatsNew,
   onOpenSettings,
   onOpenTutorial,
+  onOpenScreenTime,
   deskEnabled = true,
   isDeskLoggedIn = true,
   onToggleDeskBoundary,
@@ -955,6 +958,50 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
           {isComingSoonOpen && (
             <div className={`px-3.5 pb-3 pt-2 border-t grid grid-cols-2 gap-2 text-xs ${isPearl ? 'border-[#e6d3dc]' : 'border-zinc-800/80'}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!onOpenScreenTime) return;
+                  playDeskClick();
+                  onClose();
+                  onOpenScreenTime();
+                }}
+                className={`col-span-2 p-2.5 rounded-lg border text-left flex items-start gap-2.5 transition-colors ${
+                  onOpenScreenTime ? 'cursor-pointer' : 'cursor-default'
+                } ${
+                  isPearl
+                    ? 'bg-amber-50 border-amber-400/80 hover:bg-amber-100/80'
+                    : 'bg-amber-500/10 border-amber-400/50 hover:bg-amber-500/15'
+                }`}
+              >
+                <MonitorSmartphone
+                  className={`w-4 h-4 shrink-0 mt-0.5 ${isPearl ? 'text-amber-700' : 'text-amber-300'}`}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`font-semibold text-[11px] leading-snug ${
+                        isPearl ? 'text-amber-900' : 'text-amber-200'
+                      }`}
+                    >
+                      Screen Time
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[9px] font-mono uppercase tracking-wider shrink-0 ${
+                        isPearl
+                          ? 'bg-amber-100 border-amber-400 text-amber-800'
+                          : 'bg-amber-400/20 border-amber-400/50 text-amber-300'
+                      }`}
+                    >
+                      Coming Soon
+                    </span>
+                  </div>
+                  <div className={`text-[10px] leading-snug mt-0.5 ${mutedTextCls}`}>
+                    Track app usage &amp; daily screen time in one screen with category donut, app bars, hourly timeline &amp; soft limits.
+                  </div>
+                </div>
+              </button>
+
               <div className={`p-2.5 rounded-lg border flex items-start gap-2 ${innerTileCls}`}>
                 <Gamepad2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
                 <div className="min-w-0">

@@ -1,4 +1,4 @@
-import { ChevronDown, GripVertical, Settings, Sparkles } from 'lucide-react';
+import { ChevronDown, GripVertical, MonitorSmartphone, Settings, Sparkles } from 'lucide-react';
 import { Reorder } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalProfile } from '../context/LocalProfileContext';
@@ -76,6 +76,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       tasks: 'Tasks',
       achievements: `Achievements${achievementsCount > 0 ? ` (${achievementsCount})` : ''}`,
       vault: `Vault of Lost Time${vaultCount > 0 ? ` (${vaultCount})` : ''}`,
+      screentime: 'Screen Time',
     };
     return tabOrder
       .filter((id) => {
@@ -138,18 +139,48 @@ export const TopBar: React.FC<TopBarProps> = ({
                   if (Date.now() - lastTabDragEndedAtRef.current < 200) return;
                   onSelectTab(link.id);
                 }}
-                title="Click to open · Drag left or right to reorder"
-                className={`inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 py-1 border-b cursor-grab active:cursor-grabbing ${
-                  currentTab === link.id
-                    ? 'text-white border-emerald-400 font-semibold'
-                    : 'border-transparent hover:text-zinc-200'
-                }`}
+                title={
+                  link.id === 'screentime'
+                    ? 'Screen Time · Coming Soon · Click to preview or drag to reorder'
+                    : 'Click to open · Drag left or right to reorder'
+                }
+                className={
+                  link.id === 'screentime'
+                    ? `inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg border cursor-grab active:cursor-grabbing ${
+                        currentTab === link.id
+                          ? isPearlTheme
+                            ? 'bg-amber-100 border-amber-500 text-amber-900 font-semibold shadow-sm'
+                            : 'bg-amber-400/20 border-amber-300 text-amber-200 font-semibold shadow-[0_0_16px_-4px_rgba(251,191,36,0.6)]'
+                          : isPearlTheme
+                          ? 'bg-amber-50 border-amber-400/70 text-amber-800 hover:bg-amber-100 font-semibold'
+                          : 'bg-amber-500/10 border-amber-400/45 text-amber-300 hover:bg-amber-400/20 hover:border-amber-300 shadow-[0_0_12px_-5px_rgba(251,191,36,0.45)]'
+                      }`
+                    : `inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 py-1 border-b cursor-grab active:cursor-grabbing ${
+                        currentTab === link.id
+                          ? 'text-white border-emerald-400 font-semibold'
+                          : 'border-transparent hover:text-zinc-200'
+                      }`
+                }
               >
                 <GripVertical
                   className="w-2.5 h-2.5 opacity-0 group-hover/nav:opacity-60 transition-opacity shrink-0 -ml-1"
                   aria-hidden="true"
                 />
+                {link.id === 'screentime' && (
+                  <MonitorSmartphone className="w-3 h-3 shrink-0" aria-hidden="true" />
+                )}
                 <span>{link.label}</span>
+                {link.id === 'screentime' && (
+                  <span
+                    className={`text-[9px] font-mono uppercase tracking-wider px-1 py-0.5 rounded leading-none ${
+                      isPearlTheme
+                        ? 'bg-amber-200/80 text-amber-900'
+                        : 'bg-amber-400/20 text-amber-200'
+                    }`}
+                  >
+                    Soon
+                  </span>
+                )}
               </button>
             </Reorder.Item>
           ))}
@@ -244,13 +275,28 @@ export const TopBar: React.FC<TopBarProps> = ({
             key={link.id}
             type="button"
             onClick={() => onSelectTab(link.id)}
-            className={`whitespace-nowrap shrink-0 py-0.5 border-b transition-colors cursor-pointer ${
-              currentTab === link.id
-                ? 'text-white border-emerald-400 font-semibold'
-                : 'border-transparent hover:text-zinc-200'
-            }`}
+            className={
+              link.id === 'screentime'
+                ? `inline-flex items-center gap-1 whitespace-nowrap shrink-0 px-2 py-0.5 rounded-md border transition-colors cursor-pointer ${
+                    currentTab === link.id
+                      ? isPearlTheme
+                        ? 'bg-amber-100 border-amber-500 text-amber-900 font-semibold'
+                        : 'bg-amber-400/20 border-amber-300 text-amber-200 font-semibold'
+                      : isPearlTheme
+                      ? 'bg-amber-50 border-amber-400/70 text-amber-800'
+                      : 'bg-amber-500/10 border-amber-400/45 text-amber-300'
+                  }`
+                : `whitespace-nowrap shrink-0 py-0.5 border-b transition-colors cursor-pointer ${
+                    currentTab === link.id
+                      ? 'text-white border-emerald-400 font-semibold'
+                      : 'border-transparent hover:text-zinc-200'
+                  }`
+            }
           >
-            {link.label}
+            <span>{link.label}</span>
+            {link.id === 'screentime' && (
+              <span className="text-[8px] font-mono uppercase opacity-90">· Soon</span>
+            )}
           </button>
         ))}
       </nav>
