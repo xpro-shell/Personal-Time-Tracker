@@ -126,7 +126,7 @@ const OPTIONAL_SWITCHES: Array<{
   {
     key: 'habits',
     label: 'Habits',
-    description: 'Practice & Habits Hub cards and habit progress filters.',
+    description: 'Habits cards and habit progress filters.',
   },
   {
     key: 'life',

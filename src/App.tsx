@@ -2506,6 +2506,7 @@ export default function App() {
       startTimeIso?: string;
       endTimeIso?: string;
       durationMinutes?: number;
+      habitAmount?: number;
       replaceExisting?: boolean;
     }
   ) => {
@@ -2548,6 +2549,7 @@ export default function App() {
       startTime: startIso,
       endTime: endIso,
       durationMinutes: durMins,
+      ...(options?.habitAmount !== undefined ? { habitAmount: options.habitAmount } : {}),
       assignedDate: writeDate,
       source: 'manual',
       createdAt: new Date().toISOString(),
@@ -3693,12 +3695,12 @@ export default function App() {
                   <section id="section-habits" className="scroll-mt-36 lg:scroll-mt-32 space-y-3 pt-2">
                     <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-purple-500/25">
                       <div className="flex items-center gap-2 min-w-0">
-                        {renderDragHandle('Practice & Habits Hub')}
+                        {renderDragHandle('Habits')}
                         <span className="text-sm font-mono font-bold text-purple-400 shrink-0">
                           {layoutNumbers.habits}.
                         </span>
                         <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-purple-50 truncate">
-                          Practice &amp; Habits Hub
+                          Habits
                         </h2>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -3711,7 +3713,7 @@ export default function App() {
                           <span className="hidden sm:inline">Customize / Add Habits</span>
                           <span className="sm:hidden">Habits</span>
                         </button>
-                        {renderHeaderControls('Practice & Habits Hub')}
+                        {renderHeaderControls('Habits')}
                       </div>
                     </div>
 

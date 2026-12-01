@@ -110,7 +110,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     targetElementId: 'section-habits',
     targetTab: 'desk',
     sectionTag: 'Section 05 · Highlighted on screen',
-    title: 'Practice & Habits Hub',
+    title: 'Habits',
     whatItIsFor: 'Tracks daily habits like Riyaz or custom routines (Gym, Reading, Coding) with live timers.',
     howToUse: [
       'Tap "Start Timer" to track Riyaz or any habit live, with Pause, Resume, and Stop & Save.',

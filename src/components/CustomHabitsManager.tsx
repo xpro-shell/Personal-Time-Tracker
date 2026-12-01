@@ -20,6 +20,24 @@ import React, { useState } from 'react';
 import { playDeskClick } from '../lib/audioAlert';
 import { CustomHabit } from '../types/tracker';
 
+const HABIT_LIBRARY: Array<{ name: string; mode: 'tick' | 'timed' | 'counter'; target: number; unit: string; frequency?: 'daily' | 'weekly'; icon: CustomHabit['iconType']; color: CustomHabit['colorTheme'] }> = [
+  { name: 'Water Intake', mode: 'counter', target: 2000, unit: 'ml', frequency: 'daily', icon: 'heart', color: 'blue' },
+  { name: 'Walking / Steps', mode: 'counter', target: 8000, unit: 'steps', icon: 'heart', color: 'emerald' },
+  { name: 'Reading', mode: 'timed', target: 0.5, unit: 'hours', icon: 'book', color: 'blue' },
+  { name: 'Meditation', mode: 'timed', target: 0.2, unit: 'hours', icon: 'sparkles', color: 'indigo' },
+  { name: 'Workout', mode: 'timed', target: 1, unit: 'hours', icon: 'dumbbell', color: 'bronze' },
+  { name: 'Music Practice', mode: 'timed', target: 1, unit: 'hours', icon: 'music', color: 'purple' },
+  { name: 'English Practice', mode: 'timed', target: 0.5, unit: 'hours', icon: 'book', color: 'blue' },
+  { name: 'Studying', mode: 'timed', target: 2, unit: 'hours', icon: 'flame', color: 'amber' },
+  { name: 'Journaling', mode: 'tick', target: 1, unit: 'times', icon: 'book', color: 'rose' },
+  { name: 'Stretching', mode: 'timed', target: 0.25, unit: 'hours', icon: 'heart', color: 'emerald' },
+  { name: 'Yoga', mode: 'timed', target: 0.5, unit: 'hours', icon: 'heart', color: 'indigo' },
+  { name: 'Coding', mode: 'timed', target: 1, unit: 'hours', icon: 'code', color: 'blue' },
+  { name: 'Skincare', mode: 'tick', target: 1, unit: 'times', icon: 'sparkles', color: 'rose' },
+  { name: 'Sleep Schedule', mode: 'tick', target: 1, unit: 'times', icon: 'moon', color: 'indigo' },
+  { name: 'Outdoor Time', mode: 'timed', target: 0.5, unit: 'hours', icon: 'heart', color: 'emerald' },
+];
+
 export const DEFAULT_HABITS: CustomHabit[] = [
   {
     id: 'music',
@@ -61,6 +79,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
 }) => {
   const [editingHabit, setEditingHabit] = useState<CustomHabit | null>(null);
   const [isAddingNew, setIsAddingNew] = useState(false);
+  const [showLibrary, setShowLibrary] = useState(false);
 
   // Form state
   const [formName, setFormName] = useState('');
@@ -70,6 +89,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
   const [formTargetHours, setFormTargetHours] = useState(3);
   const [formTargetCount, setFormTargetCount] = useState(3);
   const [formUnitLabel, setFormUnitLabel] = useState('times');
+  const [formFrequency, setFormFrequency] = useState<'daily' | 'weekly'>('daily');
   const [formColorTheme, setFormColorTheme] = useState<CustomHabit['colorTheme']>('purple');
   const [formIconType, setFormIconType] = useState<CustomHabit['iconType']>('music');
 
@@ -86,23 +106,32 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setFormTargetHours(Math.round((habit.dailyTargetMinutes / 60) * 10) / 10);
     setFormTargetCount(habit.dailyTargetCount || 3);
     setFormUnitLabel(habit.unitLabel || 'times');
+    setFormFrequency(habit.targetFrequency || 'daily');
     setFormColorTheme(habit.colorTheme);
     setFormIconType(habit.iconType);
   };
 
   const handleStartAdd = () => {
     playDeskClick();
+    setShowLibrary(true);
+    setEditingHabit(null);
+    setIsAddingNew(false);
+  };
+
+  const handleChooseTemplate = (template: typeof HABIT_LIBRARY[number]) => {
     setIsAddingNew(true);
     setEditingHabit(null);
-    setFormName('Gym & Fitness');
-    setFormShortcode('gym');
-    setFormTrackingMode('timed');
-    setFormDurationHours(1.5);
-    setFormTargetHours(1.5);
-    setFormTargetCount(3);
-    setFormUnitLabel('sets');
-    setFormColorTheme('bronze');
-    setFormIconType('dumbbell');
+    setShowLibrary(false);
+    setFormName(template.name);
+    setFormShortcode(template.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+    setFormTrackingMode(template.mode);
+    setFormDurationHours(template.mode === 'timed' ? template.target : 1);
+    setFormTargetHours(template.mode === 'timed' ? template.target : 1);
+    setFormTargetCount(template.target);
+    setFormUnitLabel(template.unit);
+    setFormFrequency(template.frequency || 'daily');
+    setFormColorTheme(template.color);
+    setFormIconType(template.icon);
   };
 
   const handleSaveForm = (e: React.FormEvent) => {
@@ -133,6 +162,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
         iconType: formIconType,
         entryType: 'habit',
         trackingMode: formTrackingMode,
+        targetFrequency: formFrequency,
         ...(formTrackingMode === 'counter'
           ? {
               dailyTargetCount: Math.max(1, Math.round(formTargetCount || 1)),
@@ -154,6 +184,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
             colorTheme: formColorTheme,
             iconType: formIconType,
             trackingMode: formTrackingMode,
+            targetFrequency: formFrequency,
             ...(formTrackingMode === 'counter'
               ? {
                   dailyTargetCount: Math.max(1, Math.round(formTargetCount || 1)),
@@ -202,15 +233,26 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
         <div className="flex items-center gap-2.5 mb-2">
           <Sliders className="w-5 h-5 text-emerald-400" />
           <h2 className="font-display text-lg font-semibold text-white tracking-tight">
-            Customize Habits & Practice Trackers
+            Habits
           </h2>
         </div>
         <p className="text-xs text-zinc-400 mb-5">
-          Rename Riyaz or add your own daily habits (Tick check-offs, Timed hours, or Daily Counters).
+          Build your routine from a template or create a custom habit. Set your own target, unit, and frequency.
         </p>
 
         {/* Existing Habits List */}
-        {!editingHabit && !isAddingNew && (
+        {showLibrary && (
+          <div className="space-y-3 mb-6">
+            <div className="flex items-center justify-between"><span className="label-scandi text-zinc-300">Habit Library</span><button type="button" onClick={() => setShowLibrary(false)} className="text-xs text-zinc-400 hover:text-white">Back</button></div>
+            <p className="text-[11px] text-zinc-500">Choose a starting point; customize its settings before adding.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[55vh] overflow-y-auto">
+              {HABIT_LIBRARY.map((template) => <button key={template.name} type="button" onClick={() => handleChooseTemplate(template)} className="p-3 text-left rounded-xl border border-zinc-800 bg-zinc-950/70 hover:border-emerald-400/60 hover:bg-zinc-900"><span className="block text-sm text-zinc-100 font-semibold">{template.name}</span><span className="block text-[11px] text-zinc-400 mt-1">{template.mode === 'timed' ? `${template.target} hours / day` : `${template.target} ${template.unit} / day`}</span></button>)}
+            </div>
+            <button type="button" onClick={() => { setShowLibrary(false); setIsAddingNew(true); setFormName(''); setFormShortcode(''); setFormTrackingMode('timed'); setFormTargetCount(1); setFormUnitLabel('times'); }} className="w-full py-2 text-xs font-semibold text-emerald-300 border border-emerald-500/30 rounded-lg">Create a custom habit</button>
+          </div>
+        )}
+
+        {!showLibrary && !editingHabit && !isAddingNew && (
           <div className="space-y-3 mb-6">
             <div className="flex items-center justify-between">
               <span className="label-scandi text-zinc-400">
@@ -231,10 +273,10 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                 const mode = habit.trackingMode || 'timed';
                 const modeSummary =
                   mode === 'tick'
-                    ? 'Tick · Daily check-off'
+                    ? `Tick · ${habit.targetFrequency === 'weekly' ? 'Weekly' : 'Daily'} check-off`
                     : mode === 'counter'
-                    ? `Counter · ${habit.dailyTargetCount || 3} ${habit.unitLabel || 'times'}/day`
-                    : `Hours · ${Math.round((habit.dailyTargetMinutes / 60) * 10) / 10}h/day`;
+                    ? `Counter · ${habit.dailyTargetCount || 3} ${habit.unitLabel || 'times'}/${habit.targetFrequency === 'weekly' ? 'week' : 'day'}`
+                    : `Hours · ${Math.round((habit.dailyTargetMinutes / 60) * 10) / 10}h/${habit.targetFrequency === 'weekly' ? 'week' : 'day'}`;
 
                 return (
                   <div
@@ -441,9 +483,9 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                     <input
                       type="number"
                       min="1"
-                      max="100"
                       value={formTargetCount}
-                      onChange={(e) => setFormTargetCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                      step="any"
+                      onChange={(e) => setFormTargetCount(Math.max(0.01, parseFloat(e.target.value) || 0.01))}
                       className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                     />
                   </div>
@@ -462,6 +504,11 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                   </div>
                 </>
               )}
+
+              <div>
+                <label className="label-scandi block text-zinc-400 mb-1.5">Target frequency</label>
+                <select value={formFrequency} onChange={(e) => setFormFrequency(e.target.value as 'daily' | 'weekly')} className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100"><option value="daily">Per day</option><option value="weekly">Per week</option></select>
+              </div>
 
               {/* Color Theme */}
               <div className="col-span-1 sm:col-span-2">

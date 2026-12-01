@@ -29,6 +29,7 @@
         "startTime": { "type": "string", "format": "date-time" },
         "endTime": { "type": "string", "format": "date-time" },
         "durationMinutes": { "type": "number" },
+        "habitAmount": { "type": "number", "minimum": 0 },
         "source": { "type": "string", "enum": ["manual", "shortcode", "whatsapp_import"] },
         "sourceHash": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -106,6 +107,10 @@
         "shortcode": { "type": "string", "maxLength": 30 },
         "defaultDurationHours": { "type": "number" },
         "dailyTargetMinutes": { "type": "number" },
+        "dailyTargetCount": { "type": "number" },
+        "unitLabel": { "type": "string", "maxLength": 30 },
+        "trackingMode": { "type": "string", "enum": ["timed", "tick", "counter"] },
+        "targetFrequency": { "type": "string", "enum": ["daily", "weekly"] },
         "colorTheme": { "type": "string", "enum": ["purple", "amber", "emerald", "blue", "rose", "bronze", "indigo"] },
         "iconType": { "type": "string", "enum": ["music", "dumbbell", "book", "flame", "sparkles", "code", "heart", "moon"] },
         "entryType": { "type": "string", "enum": ["study", "break", "music", "content", "day_boundary", "sleep", "habit"] },
