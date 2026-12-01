@@ -3,11 +3,14 @@ import { readLocalAsync, readLocalSync, STORAGE_KEYS, writeLocalData } from '../
 import { formatLocalYMD } from '../lib/sessionRollover';
 import { UserProfile } from '../types/tracker';
 
+import { computeLevelFromTotalXp } from '../lib/xpLedger';
+
 interface LocalProfileContextType {
   profile: UserProfile;
   loading: boolean;
   updateDisplayName: (newName: string) => void;
   addXp: (amount: number) => void;
+  syncXpAndLevel: (totalXp: number, minLevel?: number) => void;
   updateStreak: (newStreak: number) => void;
 }
 
@@ -37,6 +40,7 @@ const LocalProfileContext = createContext<LocalProfileContextType>({
   loading: false,
   updateDisplayName: () => {},
   addXp: () => {},
+  syncXpAndLevel: () => {},
   updateStreak: () => {},
 });
 
@@ -104,12 +108,34 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const addXp = (amount: number) => {
     setProfile((prev) => {
-      const newXp = Math.max(0, (prev.totalXp || 0) + amount);
-      const newLevel = Math.max(1, Math.floor(newXp / 300) + 1);
+      const newXp = Math.max(0, Math.round((prev.totalXp || 0) + amount));
+      // Monotonic level rule: level can go up when totalXp exceeds higher thresholds, never down.
+      const newLevel = Math.max(1, prev.level || 1, computeLevelFromTotalXp(newXp));
+      if (newXp === prev.totalXp && newLevel === prev.level) {
+        return prev;
+      }
       const updated: UserProfile = {
         ...prev,
         totalXp: newXp,
         level: newLevel,
+        updatedAt: new Date().toISOString(),
+      };
+      void writeLocalData(STORAGE_KEYS.PROFILE, updated);
+      return updated;
+    });
+  };
+
+  const syncXpAndLevel = (totalXp: number, minLevel = 1) => {
+    const safeXp = Math.max(0, Math.round(Number.isFinite(totalXp) ? totalXp : 0));
+    setProfile((prev) => {
+      const safeLevel = Math.max(1, prev.level || 1, minLevel, computeLevelFromTotalXp(safeXp));
+      if (safeXp === (prev.totalXp || 0) && safeLevel === (prev.level || 1)) {
+        return prev;
+      }
+      const updated: UserProfile = {
+        ...prev,
+        totalXp: safeXp,
+        level: safeLevel,
         updatedAt: new Date().toISOString(),
       };
       void writeLocalData(STORAGE_KEYS.PROFILE, updated);
@@ -131,7 +157,7 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   return (
-    <LocalProfileContext.Provider value={{ profile, loading, updateDisplayName, addXp, updateStreak }}>
+    <LocalProfileContext.Provider value={{ profile, loading, updateDisplayName, addXp, syncXpAndLevel, updateStreak }}>
       {children}
     </LocalProfileContext.Provider>
   );

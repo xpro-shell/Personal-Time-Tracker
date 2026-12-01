@@ -1,5 +1,6 @@
 import {
   Book,
+  CalendarDays,
   CheckSquare,
   Clock,
   Code,
@@ -7,6 +8,7 @@ import {
   Flame,
   Hash,
   Heart,
+  Library,
   Moon,
   Music,
   Plus,
@@ -18,25 +20,13 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { playDeskClick } from '../lib/audioAlert';
+import {
+  generateUniqueHabitId,
+  generateUniqueShortcode,
+  HabitFrequency,
+  HabitTrackingMode,
+} from '../lib/habitMatching';
 import { CustomHabit } from '../types/tracker';
-
-const HABIT_LIBRARY: Array<{ name: string; mode: 'tick' | 'timed' | 'counter'; target: number; unit: string; frequency?: 'daily' | 'weekly'; icon: CustomHabit['iconType']; color: CustomHabit['colorTheme'] }> = [
-  { name: 'Water Intake', mode: 'counter', target: 2000, unit: 'ml', frequency: 'daily', icon: 'heart', color: 'blue' },
-  { name: 'Walking / Steps', mode: 'counter', target: 8000, unit: 'steps', icon: 'heart', color: 'emerald' },
-  { name: 'Reading', mode: 'timed', target: 0.5, unit: 'hours', icon: 'book', color: 'blue' },
-  { name: 'Meditation', mode: 'timed', target: 0.2, unit: 'hours', icon: 'sparkles', color: 'indigo' },
-  { name: 'Workout', mode: 'timed', target: 1, unit: 'hours', icon: 'dumbbell', color: 'bronze' },
-  { name: 'Music Practice', mode: 'timed', target: 1, unit: 'hours', icon: 'music', color: 'purple' },
-  { name: 'English Practice', mode: 'timed', target: 0.5, unit: 'hours', icon: 'book', color: 'blue' },
-  { name: 'Studying', mode: 'timed', target: 2, unit: 'hours', icon: 'flame', color: 'amber' },
-  { name: 'Journaling', mode: 'tick', target: 1, unit: 'times', icon: 'book', color: 'rose' },
-  { name: 'Stretching', mode: 'timed', target: 0.25, unit: 'hours', icon: 'heart', color: 'emerald' },
-  { name: 'Yoga', mode: 'timed', target: 0.5, unit: 'hours', icon: 'heart', color: 'indigo' },
-  { name: 'Coding', mode: 'timed', target: 1, unit: 'hours', icon: 'code', color: 'blue' },
-  { name: 'Skincare', mode: 'tick', target: 1, unit: 'times', icon: 'sparkles', color: 'rose' },
-  { name: 'Sleep Schedule', mode: 'tick', target: 1, unit: 'times', icon: 'moon', color: 'indigo' },
-  { name: 'Outdoor Time', mode: 'timed', target: 0.5, unit: 'hours', icon: 'heart', color: 'emerald' },
-];
 
 export const DEFAULT_HABITS: CustomHabit[] = [
   {
@@ -49,7 +39,178 @@ export const DEFAULT_HABITS: CustomHabit[] = [
     iconType: 'music',
     entryType: 'music',
     trackingMode: 'timed',
+    targetFrequency: 'daily',
     isDefault: true,
+  },
+];
+
+export interface HabitLibraryTemplate {
+  id: string;
+  name: string;
+  trackingMode: HabitTrackingMode;
+  targetFrequency: HabitFrequency;
+  defaultDurationHours: number;
+  dailyTargetMinutes: number;
+  dailyTargetCount?: number;
+  unitLabel?: string;
+  iconType: CustomHabit['iconType'];
+  colorTheme: CustomHabit['colorTheme'];
+}
+
+export const HABIT_LIBRARY_TEMPLATES: HabitLibraryTemplate[] = [
+  {
+    id: 'water_intake',
+    name: 'Water intake',
+    trackingMode: 'counter',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    dailyTargetCount: 2500,
+    unitLabel: 'ml',
+    iconType: 'sparkles',
+    colorTheme: 'blue',
+  },
+  {
+    id: 'walking_steps',
+    name: 'Walking / steps',
+    trackingMode: 'counter',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    dailyTargetCount: 10000,
+    unitLabel: 'steps',
+    iconType: 'flame',
+    colorTheme: 'emerald',
+  },
+  {
+    id: 'reading',
+    name: 'Reading',
+    trackingMode: 'timed',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0.5,
+    dailyTargetMinutes: 60,
+    iconType: 'book',
+    colorTheme: 'amber',
+  },
+  {
+    id: 'meditation',
+    name: 'Meditation',
+    trackingMode: 'timed',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0.25,
+    dailyTargetMinutes: 30,
+    iconType: 'sparkles',
+    colorTheme: 'indigo',
+  },
+  {
+    id: 'workout',
+    name: 'Workout',
+    trackingMode: 'timed',
+    targetFrequency: 'weekly',
+    defaultDurationHours: 1,
+    dailyTargetMinutes: 240,
+    iconType: 'dumbbell',
+    colorTheme: 'bronze',
+  },
+  {
+    id: 'music_practice',
+    name: 'Music practice',
+    trackingMode: 'timed',
+    targetFrequency: 'daily',
+    defaultDurationHours: 1,
+    dailyTargetMinutes: 60,
+    iconType: 'music',
+    colorTheme: 'purple',
+  },
+  {
+    id: 'english_practice',
+    name: 'English practice',
+    trackingMode: 'timed',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0.5,
+    dailyTargetMinutes: 30,
+    iconType: 'book',
+    colorTheme: 'blue',
+  },
+  {
+    id: 'studying',
+    name: 'Studying',
+    trackingMode: 'timed',
+    targetFrequency: 'daily',
+    defaultDurationHours: 1.5,
+    dailyTargetMinutes: 120,
+    iconType: 'book',
+    colorTheme: 'emerald',
+  },
+  {
+    id: 'journaling',
+    name: 'Journaling',
+    trackingMode: 'tick',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    iconType: 'heart',
+    colorTheme: 'amber',
+  },
+  {
+    id: 'stretching',
+    name: 'Stretching',
+    trackingMode: 'tick',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    iconType: 'heart',
+    colorTheme: 'emerald',
+  },
+  {
+    id: 'yoga',
+    name: 'Yoga',
+    trackingMode: 'timed',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0.5,
+    dailyTargetMinutes: 30,
+    iconType: 'heart',
+    colorTheme: 'purple',
+  },
+  {
+    id: 'coding',
+    name: 'Coding',
+    trackingMode: 'timed',
+    targetFrequency: 'daily',
+    defaultDurationHours: 1.5,
+    dailyTargetMinutes: 120,
+    iconType: 'code',
+    colorTheme: 'indigo',
+  },
+  {
+    id: 'skincare',
+    name: 'Skincare',
+    trackingMode: 'tick',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    iconType: 'sparkles',
+    colorTheme: 'rose',
+  },
+  {
+    id: 'sleep_schedule',
+    name: 'Sleep schedule',
+    trackingMode: 'tick',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    iconType: 'moon',
+    colorTheme: 'indigo',
+  },
+  {
+    id: 'outdoor_time',
+    name: 'Outdoor time',
+    trackingMode: 'timed',
+    targetFrequency: 'weekly',
+    defaultDurationHours: 1,
+    dailyTargetMinutes: 300,
+    iconType: 'flame',
+    colorTheme: 'bronze',
   },
 ];
 
@@ -61,15 +222,45 @@ interface CustomHabitsManagerProps {
 }
 
 const HABIT_MODE_OPTIONS: Array<{
-  id: 'tick' | 'timed' | 'counter';
+  id: HabitTrackingMode;
   label: string;
   hint: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'tick', label: 'Tick', hint: '1-tap check-off', icon: CheckSquare },
   { id: 'timed', label: 'Hours', hint: 'Timer & duration', icon: Clock },
-  { id: 'counter', label: 'Counter', hint: 'Daily count / reps', icon: Hash },
+  { id: 'counter', label: 'Counter', hint: 'Numeric amount', icon: Hash },
 ];
+
+const FREQUENCY_OPTIONS: Array<{
+  id: HabitFrequency;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'daily', label: 'Daily', hint: 'Resets each day' },
+  { id: 'weekly', label: 'Weekly', hint: 'Mon–Sun goal' },
+];
+
+function renderHabitIcon(iconType: CustomHabit['iconType'], className = 'w-4 h-4') {
+  switch (iconType) {
+    case 'music':
+      return <Music className={className} />;
+    case 'dumbbell':
+      return <Dumbbell className={className} />;
+    case 'book':
+      return <Book className={className} />;
+    case 'flame':
+      return <Flame className={className} />;
+    case 'sparkles':
+      return <Sparkles className={className} />;
+    case 'code':
+      return <Code className={className} />;
+    case 'heart':
+      return <Heart className={className} />;
+    case 'moon':
+      return <Moon className={className} />;
+  }
+}
 
 export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
   isOpen,
@@ -77,19 +268,20 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
   habits,
   onSaveHabits,
 }) => {
+  const [activeView, setActiveView] = useState<'list' | 'library'>('list');
   const [editingHabit, setEditingHabit] = useState<CustomHabit | null>(null);
   const [isAddingNew, setIsAddingNew] = useState(false);
-  const [showLibrary, setShowLibrary] = useState(false);
+  const [selectedLibraryTitle, setSelectedLibraryTitle] = useState<string | null>(null);
 
   // Form state
   const [formName, setFormName] = useState('');
   const [formShortcode, setFormShortcode] = useState('');
-  const [formTrackingMode, setFormTrackingMode] = useState<'tick' | 'timed' | 'counter'>('timed');
-  const [formDurationHours, setFormDurationHours] = useState(3);
-  const [formTargetHours, setFormTargetHours] = useState(3);
+  const [formTrackingMode, setFormTrackingMode] = useState<HabitTrackingMode>('timed');
+  const [formTargetFrequency, setFormTargetFrequency] = useState<HabitFrequency>('daily');
+  const [formDurationHours, setFormDurationHours] = useState(1);
+  const [formTargetHours, setFormTargetHours] = useState(1);
   const [formTargetCount, setFormTargetCount] = useState(3);
   const [formUnitLabel, setFormUnitLabel] = useState('times');
-  const [formFrequency, setFormFrequency] = useState<'daily' | 'weekly'>('daily');
   const [formColorTheme, setFormColorTheme] = useState<CustomHabit['colorTheme']>('purple');
   const [formIconType, setFormIconType] = useState<CustomHabit['iconType']>('music');
 
@@ -99,96 +291,120 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     playDeskClick();
     setEditingHabit(habit);
     setIsAddingNew(false);
+    setSelectedLibraryTitle(null);
     setFormName(habit.name);
     setFormShortcode(habit.shortcode);
     setFormTrackingMode(habit.trackingMode || 'timed');
-    setFormDurationHours(habit.defaultDurationHours);
-    setFormTargetHours(Math.round((habit.dailyTargetMinutes / 60) * 10) / 10);
-    setFormTargetCount(habit.dailyTargetCount || 3);
+    setFormTargetFrequency(habit.targetFrequency === 'weekly' ? 'weekly' : 'daily');
+    setFormDurationHours(habit.defaultDurationHours || 1);
+    setFormTargetHours(Math.round(((habit.dailyTargetMinutes || 60) / 60) * 100) / 100);
+    setFormTargetCount(Math.max(1, habit.dailyTargetCount || 3));
     setFormUnitLabel(habit.unitLabel || 'times');
-    setFormFrequency(habit.targetFrequency || 'daily');
     setFormColorTheme(habit.colorTheme);
     setFormIconType(habit.iconType);
   };
 
-  const handleStartAdd = () => {
+  const handleStartAddCustom = () => {
     playDeskClick();
-    setShowLibrary(true);
-    setEditingHabit(null);
-    setIsAddingNew(false);
-  };
-
-  const handleChooseTemplate = (template: typeof HABIT_LIBRARY[number]) => {
     setIsAddingNew(true);
     setEditingHabit(null);
-    setShowLibrary(false);
-    setFormName(template.name);
-    setFormShortcode(template.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
-    setFormTrackingMode(template.mode);
-    setFormDurationHours(template.mode === 'timed' ? template.target : 1);
-    setFormTargetHours(template.mode === 'timed' ? template.target : 1);
-    setFormTargetCount(template.target);
-    setFormUnitLabel(template.unit);
-    setFormFrequency(template.frequency || 'daily');
-    setFormColorTheme(template.color);
-    setFormIconType(template.icon);
+    setSelectedLibraryTitle(null);
+    setFormName('');
+    setFormShortcode('');
+    setFormTrackingMode('timed');
+    setFormTargetFrequency('daily');
+    setFormDurationHours(1);
+    setFormTargetHours(1);
+    setFormTargetCount(10);
+    setFormUnitLabel('times');
+    setFormColorTheme('emerald');
+    setFormIconType('sparkles');
+  };
+
+  const handleSelectLibraryTemplate = (tpl: HabitLibraryTemplate) => {
+    playDeskClick();
+    setIsAddingNew(true);
+    setEditingHabit(null);
+    setSelectedLibraryTitle(tpl.name);
+    setFormName(tpl.name);
+    setFormShortcode('');
+    setFormTrackingMode(tpl.trackingMode);
+    setFormTargetFrequency(tpl.targetFrequency);
+    setFormDurationHours(tpl.defaultDurationHours || 1);
+    setFormTargetHours(
+      tpl.trackingMode === 'timed'
+        ? Math.round(((tpl.dailyTargetMinutes || 60) / 60) * 100) / 100
+        : 1
+    );
+    setFormTargetCount(Math.max(1, tpl.dailyTargetCount || 1));
+    setFormUnitLabel(tpl.unitLabel || 'times');
+    setFormColorTheme(tpl.colorTheme);
+    setFormIconType(tpl.iconType);
   };
 
   const handleSaveForm = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim()) return;
+    const trimmedName = formName.trim();
+    if (!trimmedName) return;
 
     const resolvedDurationHours =
-      formTrackingMode === 'tick'
-        ? 0.25
-        : formTrackingMode === 'counter'
-        ? 0.25
-        : formDurationHours || 1;
+      formTrackingMode === 'timed' ? Math.max(0.25, Number(formDurationHours) || 1) : 0;
     const resolvedTargetMinutes =
-      formTrackingMode === 'tick'
-        ? 15
-        : formTrackingMode === 'counter'
-        ? Math.max(1, Math.round(formTargetCount || 1)) * 15
-        : Math.round((formTargetHours || 1) * 60);
+      formTrackingMode === 'timed' ? Math.max(15, Math.round((Number(formTargetHours) || 1) * 60)) : 0;
+    const resolvedTargetCount = Math.max(1, Math.round(Number(formTargetCount) || 1));
+    const resolvedUnitLabel = formUnitLabel.trim() || 'times';
 
     if (isAddingNew) {
+      const uniqueId = generateUniqueHabitId(habits);
+      const uniqueShortcode = generateUniqueShortcode(trimmedName, habits);
       const newHabit: CustomHabit = {
-        id: `habit_${Date.now()}`,
-        name: formName.trim(),
-        shortcode: formShortcode.trim().toLowerCase() || 'habit',
+        id: uniqueId,
+        name: trimmedName,
+        shortcode: uniqueShortcode,
         defaultDurationHours: resolvedDurationHours,
         dailyTargetMinutes: resolvedTargetMinutes,
         colorTheme: formColorTheme,
         iconType: formIconType,
         entryType: 'habit',
         trackingMode: formTrackingMode,
-        targetFrequency: formFrequency,
+        targetFrequency: formTargetFrequency,
         ...(formTrackingMode === 'counter'
           ? {
-              dailyTargetCount: Math.max(1, Math.round(formTargetCount || 1)),
-              unitLabel: formUnitLabel.trim() || 'times',
+              dailyTargetCount: resolvedTargetCount,
+              unitLabel: resolvedUnitLabel,
             }
           : {}),
         isDefault: false,
       };
       onSaveHabits([...habits, newHabit]);
     } else if (editingHabit) {
+      const desiredShortcode =
+        editingHabit.isDefault && editingHabit.shortcode
+          ? editingHabit.shortcode
+          : generateUniqueShortcode(
+              formShortcode.trim() && formShortcode.trim().toLowerCase() !== 'gym'
+                ? formShortcode.trim()
+                : trimmedName,
+              habits,
+              editingHabit.id
+            );
+
       const updated = habits.map((h) => {
         if (h.id === editingHabit.id) {
           return {
             ...h,
-            name: formName.trim(),
-            shortcode: formShortcode.trim().toLowerCase() || h.shortcode,
+            name: trimmedName,
+            shortcode: desiredShortcode,
             defaultDurationHours: resolvedDurationHours,
             dailyTargetMinutes: resolvedTargetMinutes,
             colorTheme: formColorTheme,
             iconType: formIconType,
             trackingMode: formTrackingMode,
-            targetFrequency: formFrequency,
+            targetFrequency: formTargetFrequency,
             ...(formTrackingMode === 'counter'
               ? {
-                  dailyTargetCount: Math.max(1, Math.round(formTargetCount || 1)),
-                  unitLabel: formUnitLabel.trim() || 'times',
+                  dailyTargetCount: resolvedTargetCount,
+                  unitLabel: resolvedUnitLabel,
                 }
               : {
                   dailyTargetCount: undefined,
@@ -203,6 +419,8 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
 
     setEditingHabit(null);
     setIsAddingNew(false);
+    setSelectedLibraryTitle(null);
+    setActiveView('list');
   };
 
   const handleDeleteHabit = (id: string) => {
@@ -218,138 +436,213 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     onSaveHabits(DEFAULT_HABITS);
     setEditingHabit(null);
     setIsAddingNew(false);
+    setSelectedLibraryTitle(null);
   };
+
+  const formatTemplateSummary = (tpl: HabitLibraryTemplate) => {
+    const freqSuffix = tpl.targetFrequency === 'weekly' ? '/wk' : '/day';
+    if (tpl.trackingMode === 'tick') {
+      return tpl.targetFrequency === 'weekly' ? 'Tick · Weekly' : 'Tick · Daily';
+    }
+    if (tpl.trackingMode === 'counter') {
+      return `${tpl.dailyTargetCount || 1} ${tpl.unitLabel || 'times'}${freqSuffix}`;
+    }
+    const hrs = Math.round(((tpl.dailyTargetMinutes || 60) / 60) * 100) / 100;
+    return `${hrs}h${freqSuffix}`;
+  };
+
+  const freqLabelPrefix = formTargetFrequency === 'weekly' ? 'Weekly' : 'Daily';
 
   return (
     <div className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
       <div className="w-full max-w-xl bg-[var(--surface-panel)] border border-zinc-800 rounded-2xl p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
         <button
+          type="button"
           onClick={onClose}
           className="absolute top-4 right-4 text-zinc-400 hover:text-white p-1 rounded-md cursor-pointer"
+          aria-label="Close Habits manager"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-2.5 mb-2">
+        <div className="flex items-center gap-2.5 mb-1.5">
           <Sliders className="w-5 h-5 text-emerald-400" />
           <h2 className="font-display text-lg font-semibold text-white tracking-tight">
-            Habits
+            Customize Habits
           </h2>
         </div>
-        <p className="text-xs text-zinc-400 mb-5">
-          Build your routine from a template or create a custom habit. Set your own target, unit, and frequency.
+        <p className="text-xs text-zinc-400 mb-4">
+          Pick from the Habit Library or create a custom habit with daily or weekly goals.
         </p>
 
-        {/* Existing Habits List */}
-        {showLibrary && (
-          <div className="space-y-3 mb-6">
-            <div className="flex items-center justify-between"><span className="label-scandi text-zinc-300">Habit Library</span><button type="button" onClick={() => setShowLibrary(false)} className="text-xs text-zinc-400 hover:text-white">Back</button></div>
-            <p className="text-[11px] text-zinc-500">Choose a starting point; customize its settings before adding.</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[55vh] overflow-y-auto">
-              {HABIT_LIBRARY.map((template) => <button key={template.name} type="button" onClick={() => handleChooseTemplate(template)} className="p-3 text-left rounded-xl border border-zinc-800 bg-zinc-950/70 hover:border-emerald-400/60 hover:bg-zinc-900"><span className="block text-sm text-zinc-100 font-semibold">{template.name}</span><span className="block text-[11px] text-zinc-400 mt-1">{template.mode === 'timed' ? `${template.target} hours / day` : `${template.target} ${template.unit} / day`}</span></button>)}
-            </div>
-            <button type="button" onClick={() => { setShowLibrary(false); setIsAddingNew(true); setFormName(''); setFormShortcode(''); setFormTrackingMode('timed'); setFormTargetCount(1); setFormUnitLabel('times'); }} className="w-full py-2 text-xs font-semibold text-emerald-300 border border-emerald-500/30 rounded-lg">Create a custom habit</button>
-          </div>
-        )}
+        {/* Overview Tabs: My Habits vs Habit Library */}
+        {!editingHabit && !isAddingNew && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-950/90 border border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    setActiveView('list');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    activeView === 'list'
+                      ? 'bg-zinc-800 text-white shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  My Habits ({habits.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    setActiveView('library');
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    activeView === 'library'
+                      ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Library className="w-3.5 h-3.5" />
+                  <span>Habit Library ({HABIT_LIBRARY_TEMPLATES.length})</span>
+                </button>
+              </div>
 
-        {!showLibrary && !editingHabit && !isAddingNew && (
-          <div className="space-y-3 mb-6">
-            <div className="flex items-center justify-between">
-              <span className="label-scandi text-zinc-400">
-                Active Habits ({habits.length})
-              </span>
               <button
                 type="button"
-                onClick={handleStartAdd}
+                onClick={handleStartAddCustom}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Add Habit</span>
+                <span>Custom Habit</span>
               </button>
             </div>
 
-            <div className="divide-y divide-zinc-800/80 border border-zinc-800 rounded-xl bg-zinc-950/60 overflow-hidden">
-              {habits.map((habit) => {
-                const mode = habit.trackingMode || 'timed';
-                const modeSummary =
-                  mode === 'tick'
-                    ? `Tick · ${habit.targetFrequency === 'weekly' ? 'Weekly' : 'Daily'} check-off`
-                    : mode === 'counter'
-                    ? `Counter · ${habit.dailyTargetCount || 3} ${habit.unitLabel || 'times'}/${habit.targetFrequency === 'weekly' ? 'week' : 'day'}`
-                    : `Hours · ${Math.round((habit.dailyTargetMinutes / 60) * 10) / 10}h/${habit.targetFrequency === 'weekly' ? 'week' : 'day'}`;
+            {activeView === 'list' ? (
+              <div className="space-y-3">
+                <div className="divide-y divide-zinc-800/80 border border-zinc-800 rounded-xl bg-zinc-950/60 overflow-hidden">
+                  {habits.map((habit) => {
+                    const mode = habit.trackingMode || 'timed';
+                    const freq = habit.targetFrequency === 'weekly' ? 'weekly' : 'daily';
+                    const freqUnit = freq === 'weekly' ? 'week' : 'day';
+                    const modeSummary =
+                      mode === 'tick'
+                        ? `Tick · ${freq === 'weekly' ? 'Weekly' : 'Daily'} check-off`
+                        : mode === 'counter'
+                        ? `Counter · ${habit.dailyTargetCount || 1} ${habit.unitLabel || 'times'}/${freqUnit}`
+                        : `Hours · ${Math.round(((habit.dailyTargetMinutes || 60) / 60) * 100) / 100}h/${freqUnit}`;
 
-                return (
-                  <div
-                    key={habit.id}
-                    className="p-3.5 flex items-center justify-between gap-3 hover:bg-zinc-900/40 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-700/80 flex items-center justify-center text-emerald-400">
-                        {habit.iconType === 'music' && <Music className="w-4 h-4" />}
-                        {habit.iconType === 'dumbbell' && <Dumbbell className="w-4 h-4" />}
-                        {habit.iconType === 'book' && <Book className="w-4 h-4" />}
-                        {habit.iconType === 'flame' && <Flame className="w-4 h-4" />}
-                        {habit.iconType === 'sparkles' && <Sparkles className="w-4 h-4" />}
-                        {habit.iconType === 'code' && <Code className="w-4 h-4" />}
-                        {habit.iconType === 'heart' && <Heart className="w-4 h-4" />}
-                        {habit.iconType === 'moon' && <Moon className="w-4 h-4" />}
-                      </div>
-                      <div>
-                        <div className="text-xs font-semibold text-zinc-100 flex items-center gap-2">
-                          <span>{habit.name}</span>
-                          {habit.isDefault && (
-                            <span className="label-scandi text-[9px] text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
-                              Primary
-                            </span>
+                    return (
+                      <div
+                        key={habit.id}
+                        className="p-3.5 flex items-center justify-between gap-3 hover:bg-zinc-900/40 transition-colors"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-700/80 flex items-center justify-center text-emerald-400 shrink-0">
+                            {renderHabitIcon(habit.iconType)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-zinc-100 flex items-center gap-2 truncate">
+                              <span className="truncate">{habit.name}</span>
+                              {habit.isDefault && (
+                                <span className="label-scandi text-[9px] text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 shrink-0">
+                                  Primary
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                              {modeSummary}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEdit(habit)}
+                            className="px-2.5 py-1 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-900 border border-zinc-800 rounded hover:bg-zinc-800 transition-colors cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          {!habit.isDefault && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteHabit(habit.id)}
+                              className="p-1.5 text-zinc-500 hover:text-red-400 hover:bg-red-950/40 rounded transition-colors cursor-pointer"
+                              title="Delete Habit"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           )}
                         </div>
-                        <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
-                          {modeSummary}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-2 flex justify-between items-center text-xs">
+                  <button
+                    type="button"
+                    onClick={handleResetDefaults}
+                    className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset to Default (Riyaz)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-1.5 text-xs font-semibold text-zinc-950 bg-zinc-100 hover:bg-white rounded-lg transition-colors cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {HABIT_LIBRARY_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => handleSelectLibraryTemplate(tpl)}
+                      className="p-3 rounded-xl border border-zinc-800 bg-zinc-950/75 hover:bg-zinc-900/90 hover:border-emerald-400/60 transition-all text-left flex items-center justify-between gap-2.5 cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 group-hover:border-emerald-400/40 flex items-center justify-center text-emerald-400 shrink-0">
+                          {renderHabitIcon(tpl.iconType)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-zinc-100 truncate">
+                            {tpl.name}
+                          </div>
+                          <div className="text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
+                            {formatTemplateSummary(tpl)}
+                          </div>
                         </div>
                       </div>
-                    </div>
+                      <Plus className="w-3.5 h-3.5 text-zinc-500 group-hover:text-emerald-400 shrink-0" />
+                    </button>
+                  ))}
+                </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleStartEdit(habit)}
-                        className="px-2.5 py-1 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-900 border border-zinc-800 rounded hover:bg-zinc-800 transition-colors cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      {!habit.isDefault && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteHabit(habit.id)}
-                          className="p-1.5 text-zinc-500 hover:text-red-400 hover:bg-red-950/40 rounded transition-colors cursor-pointer"
-                          title="Delete Habit"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="pt-2 flex justify-between items-center text-xs">
-              <button
-                type="button"
-                onClick={handleResetDefaults}
-                className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset to Default (Riyaz)</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-1.5 text-xs font-semibold text-zinc-950 bg-zinc-100 hover:bg-white rounded-lg transition-colors cursor-pointer"
-              >
-                Done
-              </button>
-            </div>
+                <div className="pt-2 flex justify-between items-center text-xs">
+                  <span className="text-[11px] text-zinc-400">
+                    Click any template to customize before adding.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-1.5 text-xs font-semibold text-zinc-950 bg-zinc-100 hover:bg-white rounded-lg transition-colors cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -358,10 +651,14 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
           <form onSubmit={handleSaveForm} className="space-y-4">
             <div className="p-3 bg-zinc-900/80 border border-zinc-800 rounded-xl mb-3">
               <h3 className="label-scandi text-zinc-200 mb-1">
-                {isAddingNew ? 'Create New Habit' : `Edit: ${editingHabit?.name}`}
+                {isAddingNew
+                  ? selectedLibraryTitle
+                    ? `Setup Habit: ${selectedLibraryTitle}`
+                    : 'Create Custom Habit'
+                  : `Edit: ${editingHabit?.name}`}
               </h3>
               <p className="text-[11px] text-zinc-400">
-                Choose how to track it, then set the name and target.
+                Customize the name, tracking mode, target, unit, and frequency before saving.
               </p>
             </div>
 
@@ -401,6 +698,39 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
               </div>
             </div>
 
+            {/* Frequency Selector (Daily / Weekly) */}
+            <div>
+              <label className="label-scandi block text-zinc-400 mb-1.5">
+                Frequency
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {FREQUENCY_OPTIONS.map((opt) => {
+                  const active = formTargetFrequency === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        setFormTargetFrequency(opt.id);
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-500/12 text-white shadow-sm'
+                          : 'border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div>
+                        <div className="text-xs font-semibold">{opt.label}</div>
+                        <div className="text-[10px] text-zinc-400">{opt.hint}</div>
+                      </div>
+                      <CalendarDays className={`w-4 h-4 shrink-0 ${active ? 'text-emerald-400' : 'text-zinc-600'}`} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {/* Name */}
               <div className="col-span-1 sm:col-span-2">
@@ -412,7 +742,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                   required
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
-                  placeholder="e.g. Guitar Practice, Gym Workout, Hydration"
+                  placeholder="e.g. Water intake, Walking / steps, Guitar practice"
                   className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                 />
               </div>
@@ -428,46 +758,44 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                   className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                 >
                   <option value="music">Music / Riyaz</option>
-                  <option value="dumbbell">Dumbbell / Gym</option>
+                  <option value="dumbbell">Dumbbell / Workout</option>
                   <option value="book">Book / Reading</option>
                   <option value="flame">Flame / High Energy</option>
-                  <option value="sparkles">Sparkles / Creative</option>
+                  <option value="sparkles">Sparkles / Wellness</option>
                   <option value="code">Code / Development</option>
                   <option value="heart">Heart / Health</option>
-                  <option value="moon">Moon / Night</option>
+                  <option value="moon">Moon / Sleep</option>
                 </select>
               </div>
 
               {formTrackingMode === 'timed' && (
                 <>
-                  {/* Default Duration (Auto Extension) */}
+                  {/* Default Session (Hours) */}
                   <div>
                     <label className="label-scandi block text-zinc-400 mb-1.5">
                       Default Session (Hours)
                     </label>
                     <input
                       type="number"
-                      step="0.5"
-                      min="0.5"
-                      max="12"
+                      step="0.25"
+                      min="0.25"
                       value={formDurationHours}
-                      onChange={(e) => setFormDurationHours(parseFloat(e.target.value) || 1)}
+                      onChange={(e) => setFormDurationHours(parseFloat(e.target.value) || 0.5)}
                       className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                     />
                   </div>
 
-                  {/* Daily Target Hours */}
+                  {/* Quota Target (Hours) */}
                   <div>
                     <label className="label-scandi block text-zinc-400 mb-1.5">
-                      Daily Quota Target (Hours)
+                      {freqLabelPrefix} Quota Target (Hours)
                     </label>
                     <input
                       type="number"
-                      step="0.5"
-                      min="0.5"
-                      max="12"
+                      step="0.25"
+                      min="0.25"
                       value={formTargetHours}
-                      onChange={(e) => setFormTargetHours(parseFloat(e.target.value) || 1)}
+                      onChange={(e) => setFormTargetHours(parseFloat(e.target.value) || 0.5)}
                       className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                     />
                   </div>
@@ -478,14 +806,14 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                 <>
                   <div>
                     <label className="label-scandi block text-zinc-400 mb-1.5">
-                      Daily Target Count
+                      {freqLabelPrefix} Target Count
                     </label>
                     <input
                       type="number"
                       min="1"
+                      step="1"
                       value={formTargetCount}
-                      step="any"
-                      onChange={(e) => setFormTargetCount(Math.max(0.01, parseFloat(e.target.value) || 0.01))}
+                      onChange={(e) => setFormTargetCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
                       className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                     />
                   </div>
@@ -495,20 +823,15 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                     </label>
                     <input
                       type="text"
-                      maxLength={14}
+                      maxLength={30}
                       value={formUnitLabel}
                       onChange={(e) => setFormUnitLabel(e.target.value)}
-                      placeholder="sets, pages, cups"
+                      placeholder="ml, steps, pages, sets"
                       className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                     />
                   </div>
                 </>
               )}
-
-              <div>
-                <label className="label-scandi block text-zinc-400 mb-1.5">Target frequency</label>
-                <select value={formFrequency} onChange={(e) => setFormFrequency(e.target.value as 'daily' | 'weekly')} className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100"><option value="daily">Per day</option><option value="weekly">Per week</option></select>
-              </div>
 
               {/* Color Theme */}
               <div className="col-span-1 sm:col-span-2">
@@ -541,6 +864,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                 onClick={() => {
                   setEditingHabit(null);
                   setIsAddingNew(false);
+                  setSelectedLibraryTitle(null);
                 }}
                 className="px-3.5 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
               >
@@ -550,7 +874,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                 type="submit"
                 className="px-4 py-2 text-xs font-semibold text-zinc-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer"
               >
-                {isAddingNew ? 'Create Habit' : 'Save Changes'}
+                {isAddingNew ? 'Add Habit' : 'Save Changes'}
               </button>
             </div>
           </form>

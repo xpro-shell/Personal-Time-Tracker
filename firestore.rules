@@ -53,7 +53,11 @@ service cloud.firestore {
              data.name is string && data.name.size() > 0 && data.name.size() <= 60 &&
              data.shortcode is string && data.shortcode.size() > 0 && data.shortcode.size() <= 30 &&
              data.defaultDurationHours is number &&
-             data.dailyTargetMinutes is number;
+             data.dailyTargetMinutes is number &&
+             (!('dailyTargetCount' in data) || (data.dailyTargetCount is number && data.dailyTargetCount > 0)) &&
+             (!('unitLabel' in data) || (data.unitLabel is string && data.unitLabel.size() <= 30)) &&
+             (!('trackingMode' in data) || data.trackingMode in ['timed', 'tick', 'counter']) &&
+             (!('targetFrequency' in data) || data.targetFrequency in ['daily', 'weekly']);
     }
 
     // Daily summary validation

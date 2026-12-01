@@ -14,6 +14,7 @@ import {
   formatMinutesHm,
   getActivityOptions,
 } from './progressAnalytics';
+import { getEffectiveEntryDurationMinutes } from './habitMatching';
 import { getEntryAssignedDate } from './sessionRollover';
 import { computeCurrentStreak } from './streak';
 
@@ -115,24 +116,8 @@ function addDaysYmd(ymd: string, delta: number): string {
   return formatLocalYMD(d);
 }
 
-function getSafeEntryMinutes(e: TimeEntry): number {
-  if (
-    typeof e.durationMinutes === 'number' &&
-    Number.isFinite(e.durationMinutes) &&
-    e.durationMinutes > 0
-  ) {
-    return e.durationMinutes;
-  }
-  if (e.startTime && e.endTime) {
-    const s = new Date(e.startTime).getTime();
-    const en = new Date(e.endTime).getTime();
-    if (Number.isFinite(s) && Number.isFinite(en) && en > s) {
-      return Math.round((en - s) / 60000);
-    }
-  }
-  if (e.type === 'music') return 180;
-  if (e.type === 'sleep') return 480;
-  return 0;
+function getSafeEntryMinutes(e: TimeEntry, habits: CustomHabit[] = []): number {
+  return getEffectiveEntryDurationMinutes(e, habits);
 }
 
 function computeAccurateGrowth(currentMinutes: number, previousMinutes: number): PeriodGrowthMetric {
@@ -176,9 +161,9 @@ function sumMatchingMinutes(
     if (!ymd) continue;
     if (startYmd && ymd < startYmd) continue;
     if (endYmd && ymd > endYmd) continue;
-    const m = getSafeEntryMinutes(e);
+    const m = getSafeEntryMinutes(e, habits);
     minutes += m;
-    count++;
+    if (m > 0) count++;
   }
   return { minutes: Math.round(minutes), count };
 }
@@ -292,7 +277,7 @@ export function buildGrowthAnalyticsSnapshot(params: {
     const d = new Date(e.startTime);
     const ymd = getEntryAssignedDate(e);
     if (!ymd || isNaN(d.getTime())) continue;
-    const mins = getSafeEntryMinutes(e);
+    const mins = getSafeEntryMinutes(e, habits);
     distinctDays.add(ymd);
     if (!firstEntryDate || ymd < firstEntryDate) firstEntryDate = ymd;
     if (!lastEntryDate || ymd > lastEntryDate) lastEntryDate = ymd;

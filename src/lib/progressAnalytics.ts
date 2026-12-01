@@ -1,5 +1,6 @@
 import { formatLocalYMD } from '../components/DateNavigator';
 import { CustomHabit, TimeEntry } from '../types/tracker';
+import { entryMatchesHabit, getEffectiveEntryDurationMinutes } from './habitMatching';
 import { getEntryAssignedDate, isEntryOnLocalDate } from './sessionRollover';
 import {
   computePeriodActualMinutes,
@@ -254,6 +255,14 @@ export function getActivityOptions(
   const habitItems: ActivityMeta[] = showHabits
     ? habits.map((habit) => {
         const c = HABIT_COLORS[habit.colorTheme] || HABIT_COLORS.purple;
+        const mode = habit.trackingMode || 'timed';
+        const rawTargetMinutes = Math.max(15, habit.dailyTargetMinutes || 60);
+        const normalizedDailyTarget =
+          mode === 'timed'
+            ? habit.targetFrequency === 'weekly'
+              ? Math.max(15, Math.round(rawTargetMinutes / 7))
+              : rawTargetMinutes
+            : 0;
         return {
           id: `habit:${habit.id}`,
           label: habit.name,
@@ -262,7 +271,7 @@ export function getActivityOptions(
           bgClass: c.bgClass,
           textClass: c.textClass,
           borderClass: c.borderClass,
-          dailyTargetMinutes: Math.max(15, habit.dailyTargetMinutes || 60),
+          dailyTargetMinutes: normalizedDailyTarget,
         };
       })
     : [];
@@ -401,11 +410,7 @@ export function entryMatchesActivity(
     const habitId = filterId.slice(6);
     const habit = habits.find((h) => h.id === habitId);
     if (!habit) return false;
-    return (
-      entry.habitId === habit.id ||
-      entry.type === habit.entryType ||
-      (!!entry.topic && entry.topic.toLowerCase().includes(habit.shortcode.toLowerCase()))
-    );
+    return entryMatchesHabit(entry, habit, habits);
   }
   return false;
 }
@@ -418,25 +423,8 @@ function classifyBreakdownKey(entry: TimeEntry): 'study' | 'sleep' | 'break' | '
   return 'habit';
 }
 
-export function getEntryDurationMins(entry: TimeEntry): number {
-  if (
-    typeof entry.durationMinutes === 'number' &&
-    Number.isFinite(entry.durationMinutes) &&
-    entry.durationMinutes > 0
-  ) {
-    return entry.durationMinutes;
-  }
-  if (entry.startTime && entry.endTime) {
-    const startMs = new Date(entry.startTime).getTime();
-    const endMs = new Date(entry.endTime).getTime();
-    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
-      const derived = Math.round((endMs - startMs) / 60000);
-      if (derived > 0) return derived;
-    }
-  }
-  if (entry.type === 'music') return 180;
-  if (entry.type === 'sleep') return 480;
-  return 0;
+export function getEntryDurationMins(entry: TimeEntry, habits: CustomHabit[] = []): number {
+  return getEffectiveEntryDurationMinutes(entry, habits);
 }
 
 export function formatMinutesHm(totalMinutes: number): string {
@@ -510,7 +498,7 @@ function sumMinutesForRange(
     const ymd = getEntryAssignedDate(e);
     if (!ymd) return;
     if (ymd >= startYmd && ymd <= endYmd) {
-      total += getEntryDurationMins(e);
+      total += getEntryDurationMins(e, habits);
     }
   });
   return total;
@@ -533,7 +521,7 @@ function sumMinutesForDateUpToTimeOfDay(
     const assigned = getEntryAssignedDate(e);
     if (assigned !== ymd) return;
 
-    const dur = getEntryDurationMins(e);
+    const dur = getEntryDurationMins(e, habits);
     if (dur <= 0) return;
 
     const startMs = e.startTime ? new Date(e.startTime).getTime() : NaN;
@@ -566,7 +554,7 @@ export function isVirtualDeskEntry(entry: TimeEntry): boolean {
   return entry.id === '__live_desk_session__' || entry.id.startsWith('__legacy_desk_');
 }
 
-export function computeEntryEfficiencyPct(entry: TimeEntry): number | null {
+export function computeEntryEfficiencyPct(entry: TimeEntry, habits: CustomHabit[] = []): number | null {
   if (!entry || entry.source === 'manual' || isVirtualDeskEntry(entry)) return null;
   if (entry.type === 'desk' || entry.type === 'day_boundary') return null;
   if (!entry.startTime || !entry.endTime) return null;
@@ -575,7 +563,7 @@ export function computeEntryEfficiencyPct(entry: TimeEntry): number | null {
   const endMs = new Date(entry.endTime).getTime();
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
 
-  const activeMins = getEntryDurationMins(entry);
+  const activeMins = getEntryDurationMins(entry, habits);
   if (activeMins < 5) return null;
 
   const wallMins = (endMs - startMs) / 60000;
@@ -584,7 +572,10 @@ export function computeEntryEfficiencyPct(entry: TimeEntry): number | null {
   return Math.min(100, Math.max(0, Math.round((activeMins / wallMins) * 100)));
 }
 
-export function computeEfficiencyStats(periodEntries: TimeEntry[]): {
+export function computeEfficiencyStats(
+  periodEntries: TimeEntry[],
+  habits: CustomHabit[] = []
+): {
   pct: number | null;
   qualifyingCount: number;
 } {
@@ -601,7 +592,7 @@ export function computeEfficiencyStats(periodEntries: TimeEntry[]): {
     const endMs = new Date(entry.endTime).getTime();
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) continue;
 
-    const activeMins = getEntryDurationMins(entry);
+    const activeMins = getEntryDurationMins(entry, habits);
     if (activeMins <= 0) continue;
 
     const wallMins = (endMs - startMs) / 60000;
@@ -627,12 +618,13 @@ export function computeFocusHoursCount(buckets: ProgressBucket[]): number {
 }
 
 export function computeLongestSession(
-  periodEntries: TimeEntry[]
+  periodEntries: TimeEntry[],
+  habits: CustomHabit[] = []
 ): { entry: TimeEntry; minutes: number } | null {
   let best: { entry: TimeEntry; minutes: number } | null = null;
   for (const entry of periodEntries) {
     if (!entry || entry.type === 'day_boundary') continue;
-    const mins = getEntryDurationMins(entry);
+    const mins = getEntryDurationMins(entry, habits);
     if (mins <= 0) continue;
     if (!best || mins > best.minutes) {
       best = { entry, minutes: mins };
@@ -747,7 +739,8 @@ export interface PlanAdherenceResult {
 export function computePlanAdherence(
   entries: TimeEntry[],
   ymd: string,
-  timetablePeriods?: TimetablePeriod[]
+  timetablePeriods?: TimetablePeriod[],
+  habits: CustomHabit[] = []
 ): PlanAdherenceResult | null {
   if (!Array.isArray(timetablePeriods) || timetablePeriods.length === 0) return null;
   const dayPeriods = getPeriodsForDate(timetablePeriods, ymd);
@@ -760,7 +753,7 @@ export function computePlanAdherence(
   for (const period of dayPeriods) {
     const pDur = getPeriodDurationMinutes(period);
     if (pDur <= 0) continue;
-    const act = computePeriodActualMinutes(period, ymd, entries);
+    const act = computePeriodActualMinutes(period, ymd, entries, habits);
     plannedMinutes += pDur;
     actualMinutes += act;
     actualMatchedCapped += Math.min(pDur, act);
@@ -828,7 +821,8 @@ export function buildProgressSeries(options: {
         }
         const startMs = new Date(entry.startTime).getTime();
         if (isNaN(startMs)) return;
-        const dur = getEntryDurationMins(entry);
+        const dur = getEntryDurationMins(entry, habits);
+        if (dur <= 0) return;
         const endMs = entry.endTime ? new Date(entry.endTime).getTime() : startMs + dur * 60000;
         const overlapMs = Math.max(0, Math.min(endMs, slotEndMs) - Math.max(startMs, slotStartMs));
         if (overlapMs > 0) {
@@ -871,7 +865,7 @@ export function buildProgressSeries(options: {
       let mins = 0;
 
       dayEntries.forEach((e) => {
-        const d = getEntryDurationMins(e);
+        const d = getEntryDurationMins(e, habits);
         mins += d;
         breakdown[classifyBreakdownKey(e)] += d;
       });
@@ -883,7 +877,10 @@ export function buildProgressSeries(options: {
         minutes: mins,
         hours: Math.round((mins / 60) * 10) / 10,
         targetMinutes: activity.dailyTargetMinutes,
-        pctOfTarget: Math.min(100, Math.round((mins / activity.dailyTargetMinutes) * 100)),
+        pctOfTarget:
+          activity.dailyTargetMinutes > 0
+            ? Math.min(100, Math.round((mins / activity.dailyTargetMinutes) * 100))
+            : 0,
         isCurrent: ymd === selectedDate,
         breakdown,
         entries: dayEntries,
@@ -918,7 +915,7 @@ export function buildProgressSeries(options: {
         const eYmd = getEntryAssignedDate(e);
         if (!eYmd) return;
         if (eYmd >= startYmd && eYmd <= endYmd) {
-          const d = getEntryDurationMins(e);
+          const d = getEntryDurationMins(e, habits);
           mins += d;
           breakdown[classifyBreakdownKey(e)] += d;
           weekEntries.push(e);
@@ -933,7 +930,8 @@ export function buildProgressSeries(options: {
         minutes: mins,
         hours: Math.round((mins / 60) * 10) / 10,
         targetMinutes: weekTarget,
-        pctOfTarget: Math.min(100, Math.round((mins / weekTarget) * 100)),
+        pctOfTarget:
+          weekTarget > 0 ? Math.min(100, Math.round((mins / weekTarget) * 100)) : 0,
         isCurrent: weeksBack === 0,
         breakdown,
         entries: weekEntries,
@@ -960,7 +958,7 @@ export function buildProgressSeries(options: {
         if (!eYmd) return;
         const [eYr, eMo] = eYmd.split('-').map(Number);
         if (eYr === yr && eMo - 1 === mo) {
-          const d = getEntryDurationMins(e);
+          const d = getEntryDurationMins(e, habits);
           mins += d;
           breakdown[classifyBreakdownKey(e)] += d;
           monthEntries.push(e);
@@ -974,7 +972,8 @@ export function buildProgressSeries(options: {
         minutes: mins,
         hours: Math.round((mins / 60) * 10) / 10,
         targetMinutes: monthTarget,
-        pctOfTarget: Math.min(100, Math.round((mins / monthTarget) * 100)),
+        pctOfTarget:
+          monthTarget > 0 ? Math.min(100, Math.round((mins / monthTarget) * 100)) : 0,
         isCurrent: monthsBack === 0,
         breakdown,
         entries: monthEntries,
@@ -1007,7 +1006,7 @@ export function buildProgressSeries(options: {
         if (!eYmd) return;
         const eYr = Number(eYmd.slice(0, 4));
         if (eYr === yr) {
-          const d = getEntryDurationMins(e);
+          const d = getEntryDurationMins(e, habits);
           mins += d;
           breakdown[classifyBreakdownKey(e)] += d;
           yearEntries.push(e);
@@ -1021,7 +1020,8 @@ export function buildProgressSeries(options: {
         minutes: mins,
         hours: Math.round((mins / 60) * 10) / 10,
         targetMinutes: yearTarget,
-        pctOfTarget: Math.min(100, Math.round((mins / yearTarget) * 100)),
+        pctOfTarget:
+          yearTarget > 0 ? Math.min(100, Math.round((mins / yearTarget) * 100)) : 0,
         isCurrent: yr === currentYear,
         breakdown,
         entries: yearEntries,
@@ -1101,7 +1101,7 @@ export function buildProgressSeries(options: {
       const ymd = formatLocalYMD(d);
       const dayM = sumMinutesForRange(entries, act.id, habits, ymd, ymd, visibility);
       totalRangeMins += dayM;
-      if (dayM >= Math.min(30, act.dailyTargetMinutes * 0.5)) {
+      if (act.dailyTargetMinutes > 0 && dayM >= Math.min(30, act.dailyTargetMinutes * 0.5)) {
         daysHit++;
       }
     }
@@ -1133,7 +1133,9 @@ export function buildProgressSeries(options: {
           ) || todayActMins;
 
     const pct =
-      timeframe === 'hours'
+      act.dailyTargetMinutes <= 0
+        ? 0
+        : timeframe === 'hours'
         ? Math.min(100, Math.round((todayActMins / Math.max(1, act.dailyTargetMinutes)) * 100))
         : Math.min(100, Math.round((daysHit / windowDays) * 100));
 
@@ -1168,7 +1170,7 @@ export function buildProgressSeries(options: {
       maxBucketMinutes = b.minutes;
       peakBucket = b;
     }
-    if (b.minutes >= b.targetMinutes * 0.85 && b.minutes > 0) {
+    if (b.targetMinutes > 0 && b.minutes >= b.targetMinutes * 0.85 && b.minutes > 0) {
       targetHitCount++;
     }
   });
@@ -1176,7 +1178,7 @@ export function buildProgressSeries(options: {
   // Compute multi-activity Matrix Grid (dynamically uses software colors & local user habits)
   const buildMatrix = (): ActivityMatrixData => {
     const toIntensity = (mins: number, targetMins: number): { pct: number; intensity: 0 | 1 | 2 | 3 | 4 } => {
-      if (mins <= 0) return { pct: 0, intensity: 0 };
+      if (mins <= 0 || targetMins <= 0) return { pct: 0, intensity: 0 };
       const pct = Math.min(100, Math.round((mins / Math.max(1, targetMins)) * 100));
       if (pct >= 85) return { pct, intensity: 4 };
       if (pct >= 50) return { pct, intensity: 3 };
@@ -1217,7 +1219,8 @@ export function buildProgressSeries(options: {
           if (entryYmd && entryYmd !== selectedDate && (e.assignedDate || e.type !== 'sleep')) return;
           const startMs = new Date(e.startTime).getTime();
           if (isNaN(startMs)) return;
-          const dur = getEntryDurationMins(e);
+          const dur = getEntryDurationMins(e, habits);
+          if (dur <= 0) return;
           const endMs = e.endTime ? new Date(e.endTime).getTime() : startMs + dur * 60000;
           const overlapMs = Math.max(0, Math.min(endMs, slotEndMs) - Math.max(startMs, slotStartMs));
           if (overlapMs > 0) mins += Math.round(overlapMs / 60000);

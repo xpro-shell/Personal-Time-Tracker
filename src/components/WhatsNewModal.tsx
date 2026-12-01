@@ -2,8 +2,8 @@ import { CheckCircle2, ShieldCheck, Wrench, X } from 'lucide-react';
 import React from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
-export const CURRENT_APP_VERSION = '2.12.0';
-export const RELEASE_CODENAME = 'Identity Card & Next-Day Check';
+export const CURRENT_APP_VERSION = '2.13.0';
+export const RELEASE_CODENAME = 'Accurate Habits & Fair XP';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -12,10 +12,10 @@ interface WhatsNewModalProps {
 }
 
 const RELEASE_HIGHLIGHTS = [
-  'Next-day Study Decision: carry forward or send to Vault once a day',
-  'Summary-only Wrap Up on Desk Logout with Reopen Today in Vault',
-  'Identity Card with rank, Focus Trait, lifetime stats & badges',
-  'Waking-hour Gaps card enabled by default in Progress',
+  'Counter habits log exact amounts (e.g. Water ml) with 0 fake minutes',
+  'Strict per-habit ID matching prevents wrong goal badges or cross-habit counts',
+  'Idempotent XP ledger settles completed days cleanly without log/undo farming',
+  'Monotonic levels preserve earned level milestones even after XP deductions',
 ];
 
 export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose }) => {

@@ -241,7 +241,22 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
         {/* Footer */}
         <div className="px-4 sm:px-5 py-3 border-t border-zinc-800/80 bg-zinc-950/60 flex items-center justify-between gap-3">
           <span className="text-[11px] font-mono text-zinc-400">
-            Daily Target: {formatMinutesHm(activityMeta.dailyTargetMinutes)}
+            {(() => {
+              const matched = activityFilter.startsWith('habit:')
+                ? habits.find((h) => h.id === activityFilter.slice(6))
+                : undefined;
+              const freqLabel = matched?.targetFrequency === 'weekly' ? 'Weekly' : 'Daily';
+              if (matched?.trackingMode === 'counter') {
+                return `${freqLabel} Target: ${Math.max(1, matched.dailyTargetCount || 1)} ${matched.unitLabel || 'times'} (0m timed)`;
+              }
+              if (matched?.trackingMode === 'tick') {
+                return `${freqLabel} Check-off (0m timed)`;
+              }
+              if (matched?.targetFrequency === 'weekly') {
+                return `Weekly Target: ${formatMinutesHm(Math.max(15, matched.dailyTargetMinutes || 60))}`;
+              }
+              return `Daily Target: ${formatMinutesHm(activityMeta.dailyTargetMinutes)}`;
+            })()}
           </span>
           <div className="flex items-center gap-2">
             <button

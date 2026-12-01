@@ -178,7 +178,7 @@ export function computeStrengths(
       if (!entryMatchesActivity(entry, act.id, habits, visibility)) continue;
       const assigned = getEntryAssignedDate(entry);
       if (!assigned || assigned < windowStart || assigned > anchorToday) continue;
-      totalMinutes += getEntryDurationMins(entry);
+      totalMinutes += getEntryDurationMins(entry, habits);
     }
     if (totalMinutes <= 0) continue;
 
@@ -198,7 +198,8 @@ export function computeStrengths(
 
 export function computeLifetimeStats(
   entries: TimeEntry[],
-  todayYmd: string
+  todayYmd: string,
+  habits: CustomHabit[] = []
 ): IdentityLifetimeStats {
   const anchorToday = isValidYmd(todayYmd) ? todayYmd : formatLocalYMD(new Date());
   const weekMonday = getLocalWeekMondayYmd(anchorToday);
@@ -212,7 +213,7 @@ export function computeLifetimeStats(
     for (const entry of entries) {
       if (!entry || entry.type === 'day_boundary') continue;
       const assigned = getEntryAssignedDate(entry);
-      const mins = getEntryDurationMins(entry);
+      const mins = getEntryDurationMins(entry, habits);
       if (mins <= 0) continue;
 
       if (isFocusType(entry.type)) {
@@ -267,8 +268,9 @@ export function computeIdentityBadges(options: {
   currentStreak: number;
   level: number;
   todayYmd: string;
+  habits?: CustomHabit[];
 }): IdentityBadge[] {
-  const { entries, tasks, currentStreak, level, todayYmd } = options;
+  const { entries, tasks, currentStreak, level, todayYmd, habits = [] } = options;
   const anchorToday = isValidYmd(todayYmd) ? todayYmd : formatLocalYMD(new Date());
   const start14 = shiftYmd(anchorToday, -13);
   const start30 = shiftYmd(anchorToday, -29);
@@ -283,7 +285,7 @@ export function computeIdentityBadges(options: {
       if (!entry || entry.type === 'day_boundary') continue;
       const assigned = getEntryAssignedDate(entry);
       if (!assigned || !isValidYmd(assigned) || assigned > anchorToday) continue;
-      const mins = getEntryDurationMins(entry);
+      const mins = getEntryDurationMins(entry, habits);
       if (mins <= 0) continue;
 
       if (isFocusType(entry.type) && assigned >= start14) {
@@ -302,7 +304,7 @@ export function computeIdentityBadges(options: {
         (entry.type === 'study' || entry.type === 'content' || entry.type === 'music' || entry.type === 'habit') &&
         mins >= 45
       ) {
-        const eff = computeEntryEfficiencyPct(entry);
+        const eff = computeEntryEfficiencyPct(entry, habits);
         if (eff !== null && eff >= 85) {
           deepFocusCount += 1;
         }

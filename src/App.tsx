@@ -116,6 +116,13 @@ import {
   snoozeVaultCompaction24h,
 } from './lib/vaultSummary';
 import {
+  activeSessionMatchesHabit,
+  getEffectiveEntryDurationMinutes,
+  getHabitEntriesInPeriod,
+  getHabitProgressOnDate,
+  normalizeAndDeduplicateHabits,
+} from './lib/habitMatching';
+import {
   AchievementItem,
   ActiveSession,
   CustomHabit,
@@ -128,7 +135,9 @@ import {
   TimeEntry,
   VaultEntry,
   VaultWeekSummary,
+  XpLedgerState,
 } from './types/tracker';
+import { reconcileXpLedger } from './lib/xpLedger';
 
 function normalizeDayOffDates(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
@@ -153,6 +162,7 @@ interface PersistedAppState {
   studyDeficitCarryForwardMinutes: number;
   bankedCarryForwardMinutes: number;
   carriedDates: string[];
+  xpLedger?: XpLedgerState;
 }
 
 const getDefaultAppState = (): PersistedAppState => ({
@@ -172,6 +182,7 @@ const getDefaultAppState = (): PersistedAppState => ({
   studyDeficitCarryForwardMinutes: 0,
   bankedCarryForwardMinutes: 0,
   carriedDates: [],
+  xpLedger: undefined,
 });
 
 const DEFAULT_TICKER_SETTINGS: TickerSettings = {
@@ -221,7 +232,7 @@ const TRIAD_GRID_CLASSES: Record<1 | 2 | 3, string> = {
 };
 
 export default function App() {
-  const { profile, addXp } = useLocalProfile();
+  const { profile, loading: profileLoading, syncXpAndLevel } = useLocalProfile();
 
   const [currentTab, setCurrentTab] = useState<
     'desk' | 'timeline' | 'timetable' | 'tasks' | 'achievements' | 'vault'
@@ -353,6 +364,9 @@ export default function App() {
   const [carriedDates, setCarriedDates] = useState<string[]>(
     () => initialAppState.carriedDates || []
   );
+  const [xpLedger, setXpLedger] = useState<XpLedgerState | undefined>(
+    () => initialAppState.xpLedger
+  );
 
   // Offline Collections stored in IndexedDB + LocalStorage
   const [entries, setEntries] = useState<TimeEntry[]>(() =>
@@ -377,7 +391,9 @@ export default function App() {
     readLocalSync<GapItem[]>(STORAGE_KEYS.TO_FILL_GAPS, [])
   );
   const [habits, setHabits] = useState<CustomHabit[]>(() =>
-    readLocalSync<CustomHabit[]>(STORAGE_KEYS.CUSTOM_HABITS, DEFAULT_HABITS)
+    normalizeAndDeduplicateHabits(
+      readLocalSync<CustomHabit[]>(STORAGE_KEYS.CUSTOM_HABITS, DEFAULT_HABITS)
+    )
   );
   const [achievements, setAchievements] = useState<AchievementItem[]>(() =>
     readLocalSync<AchievementItem[]>(STORAGE_KEYS.ACHIEVEMENTS, [])
@@ -824,20 +840,9 @@ export default function App() {
             }
             if (forceImportSync || loadedGaps.length > 0) setToFillGaps(loadedGaps);
             if (forceImportSync || loadedHabits.length > 0) {
-              const normalizedHabits = (loadedHabits.length > 0 ? loadedHabits : DEFAULT_HABITS).map(
-                (h) => {
-                  const safeHours = h.defaultDurationHours || 1;
-                  return {
-                    ...h,
-                    defaultDurationHours: safeHours,
-                    dailyTargetMinutes: Math.max(
-                      15,
-                      h.dailyTargetMinutes || Math.round(safeHours * 60) || 60
-                    ),
-                  };
-                }
+              setHabits(
+                normalizeAndDeduplicateHabits(loadedHabits.length > 0 ? loadedHabits : DEFAULT_HABITS)
               );
-              setHabits(normalizedHabits);
             }
             if (forceImportSync || loadedAchievements.length > 0) {
               setAchievements(loadedAchievements);
@@ -903,6 +908,7 @@ export default function App() {
                 setPendingStudyDecisions(loadedPendingDecisions);
                 setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                 setLastRolloverDate(loadedLastRolloverDate);
+                setXpLedger(loadedAppState.xpLedger);
               } else {
                 const loadedOpenDeskOrigin = activeLayoutPrefs.deskTimer
                   ? getDeskOriginDate(loadedIsDeskLoggedIn, loadedDeskLoginTimestamp)
@@ -929,6 +935,7 @@ export default function App() {
                   setPendingStudyDecisions(loadedPendingDecisions);
                   setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                   setLastRolloverDate(loadedLastRolloverDate);
+                  setXpLedger(loadedAppState.xpLedger);
                   setActiveDate(loadedOpenDeskOrigin);
                   setSelectedDate(loadedOpenDeskOrigin);
                 } else {
@@ -978,6 +985,7 @@ export default function App() {
                     );
                     setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                     setLastRolloverDate(rollover.nextLastRolloverDate);
+                    setXpLedger(loadedAppState.xpLedger);
                     setActiveDate(rollover.nextActiveDate);
                     setSelectedDate(rollover.nextActiveDate);
                   } else {
@@ -994,6 +1002,7 @@ export default function App() {
                     setPendingStudyDecisions(loadedPendingDecisions);
                     setVaultWeeklySummaries(loadedVaultWeeklySummaries);
                     setLastRolloverDate(loadedLastRolloverDate);
+                    setXpLedger(loadedAppState.xpLedger);
                     setActiveDate(candidateActiveDate);
                   }
                 }
@@ -1146,6 +1155,7 @@ export default function App() {
       studyDeficitCarryForwardMinutes,
       bankedCarryForwardMinutes,
       carriedDates,
+      xpLedger,
     });
   }, [
     activeSession,
@@ -1164,6 +1174,60 @@ export default function App() {
     studyDeficitCarryForwardMinutes,
     bankedCarryForwardMinutes,
     carriedDates,
+    xpLedger,
+  ]);
+
+  // Deterministic, idempotent XP & level reconciliation (prevents undo/re-log farming & enforces monotonic level)
+  useEffect(() => {
+    if (!isHydrated || profileLoading) return;
+    const result = reconcileXpLedger({
+      entries,
+      habits,
+      achievements,
+      tutorialClaimed: Boolean(tutorialPrefs.claimedBonus),
+      rolledOverDates,
+      reconciledDates,
+      dayOffDates,
+      todayYmd: currentSystemDate,
+      currentLedger: xpLedger,
+      currentTotalXp: profile.totalXp || 0,
+      currentLevel: profile.level || 1,
+    });
+    if (!result.changed) return;
+
+    const ledgerNeedsUpdate =
+      !xpLedger ||
+      !xpLedger.initialized ||
+      xpLedger.baselineXp !== result.ledger.baselineXp ||
+      xpLedger.settledFromDate !== result.ledger.settledFromDate ||
+      JSON.stringify(xpLedger.entryXp) !== JSON.stringify(result.ledger.entryXp) ||
+      JSON.stringify(xpLedger.dayXp) !== JSON.stringify(result.ledger.dayXp) ||
+      JSON.stringify(xpLedger.bonusXp) !== JSON.stringify(result.ledger.bonusXp);
+
+    if (ledgerNeedsUpdate) {
+      setXpLedger(result.ledger);
+    }
+    if (
+      result.totalXp !== Math.round(profile.totalXp || 0) ||
+      result.level !== Math.round(profile.level || 1)
+    ) {
+      syncXpAndLevel(result.totalXp, result.level);
+    }
+  }, [
+    isHydrated,
+    profileLoading,
+    entries,
+    habits,
+    achievements,
+    tutorialPrefs.claimedBonus,
+    rolledOverDates,
+    reconciledDates,
+    dayOffDates,
+    currentSystemDate,
+    xpLedger,
+    profile.totalXp,
+    profile.level,
+    syncXpAndLevel,
   ]);
 
   // Mark initial mount pass complete AFTER the first render's persistence effects have run
@@ -1847,18 +1911,8 @@ export default function App() {
     );
   };
 
-  // Shared synchronous finalizer so Stop / Switch / Logout never lose or misdate entries or double-rollover
-  const awardXpForSession = (session: ActiveSession, elapsedMins: number) => {
-    if (session.type === 'study') {
-      const earnedXp = Math.min(60, Math.round(elapsedMins * 0.5));
-      addXp(earnedXp);
-    } else if (session.type === 'sleep') {
-      addXp(30);
-    } else if (session.type === 'music' || session.type === 'habit') {
-      const earnedXp = Math.min(50, Math.max(10, Math.round(elapsedMins * 0.5)));
-      addXp(earnedXp);
-    }
-  };
+  // Stop Session XP is settled deterministically via reconcileXpLedger (no direct addXp mutation)
+  const awardXpForSession = (_session: ActiveSession, _elapsedMins: number) => {};
 
   // Start Session (safely finalizes any previous running session & processes pending rollover first)
   const handleStartSession = (type: EntryType, topic?: string, habitId?: string) => {
@@ -2376,16 +2430,6 @@ export default function App() {
         }
       }
     }
-
-    if (entryToDelete.type === 'music' || entryToDelete.type === 'habit') {
-      const xpToDeduct = Math.min(50, Math.max(10, Math.round((entryToDelete.durationMinutes || 0) * 0.5)));
-      addXp(-xpToDeduct);
-    } else if (entryToDelete.type === 'study') {
-      const xpToDeduct = Math.min(60, Math.round((entryToDelete.durationMinutes || 0) * 0.5));
-      addXp(-xpToDeduct);
-    } else if (entryToDelete.type === 'sleep') {
-      addXp(-30);
-    }
   };
 
   // Log Custom Sleep Window (Bedtime -> Wake up) strictly anchored to active writeDate
@@ -2397,9 +2441,6 @@ export default function App() {
   }) => {
     const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
     const replaceId = options.replaceExisting && todaySleepEntry ? todaySleepEntry.id : null;
-    if (replaceId) {
-      addXp(-30);
-    }
 
     const newEntry: TimeEntry = {
       id: `local_sleep_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -2420,14 +2461,14 @@ export default function App() {
         (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
       )
     );
-    addXp(30);
     playEarnedChime();
   };
 
-  // Save / Update Custom Habits
+  // Save / Update Custom Habits (ensures unique habit IDs & normalized tracking modes)
   const handleSaveHabits = (newHabits: CustomHabit[]) => {
-    setHabits(newHabits);
-    writeLocalData(STORAGE_KEYS.CUSTOM_HABITS, newHabits);
+    const normalized = normalizeAndDeduplicateHabits(newHabits);
+    setHabits(normalized);
+    writeLocalData(STORAGE_KEYS.CUSTOM_HABITS, normalized);
   };
 
   // Unified Retroactive / Manual Entry Logger for Study, Break, Content, Desk, Sleep, Life, or Habits
@@ -2440,23 +2481,39 @@ export default function App() {
     assignedDate?: string;
     note?: string;
     habitId?: string;
+    trackingMode?: 'timed' | 'tick' | 'counter';
+    habitAmount?: number;
+    amount?: number;
+    unit?: string;
   }) => {
     if (options.type === 'break' && !layoutPrefsRef.current.breakBank) return;
     if (options.type === 'desk' && !layoutPrefsRef.current.deskTimer) return;
     const targetDate =
       options.assignedDate || getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
     const now = new Date();
-    const mins = Math.max(1, Math.round(options.durationMinutes));
+    const isNonTimed = options.trackingMode === 'counter' || options.trackingMode === 'tick';
+    const mins = isNonTimed ? 0 : Math.max(1, Math.round(options.durationMinutes));
+    const resolvedCounterAmount = Math.max(
+      1,
+      Math.round(options.habitAmount ?? options.amount ?? 1)
+    );
 
     const newEntry: TimeEntry = {
       id: `local_manual_${options.type}_${now.getTime()}_${Math.random().toString(36).slice(2, 6)}`,
       userId: 'local_desktop_user',
       type: options.type,
-      action: 'stop',
+      action: isNonTimed ? 'tick' : 'stop',
       topic: options.topic,
       ...(options.habitId ? { habitId: options.habitId } : {}),
+      ...(options.trackingMode ? { trackingMode: options.trackingMode } : {}),
+      ...(options.trackingMode === 'counter'
+        ? {
+            habitAmount: resolvedCounterAmount,
+            unit: (options.unit || 'times').trim() || 'times',
+          }
+        : {}),
       startTime: options.startTimeIso,
-      endTime: options.endTimeIso,
+      endTime: isNonTimed ? options.startTimeIso : options.endTimeIso,
       durationMinutes: mins,
       assignedDate: targetDate,
       ...(options.note ? { note: options.note } : {}),
@@ -2490,77 +2547,115 @@ export default function App() {
       if (debtUpdate.nextStudyDeficitCarryForwardMinutes !== studyDeficitCarryForwardMinutes) {
         setStudyDeficitCarryForwardMinutes(debtUpdate.nextStudyDeficitCarryForwardMinutes);
       }
-      addXp(Math.min(60, Math.round(mins * 0.5)));
-    } else if (options.type === 'sleep') {
-      addXp(30);
-    } else if (options.type === 'music') {
-      addXp(50);
     }
     playEarnedChime();
   };
 
-  // Generic Habit Toggle (respects active session's assignedDate)
+  // Generic Habit Toggle / Counter Log (respects active session's assignedDate, weekly/daily period & strict habitId identity)
   const handleToggleHabit = (
     habit: CustomHabit,
     options?: {
       startTimeIso?: string;
       endTimeIso?: string;
       durationMinutes?: number;
-      habitAmount?: number;
       replaceExisting?: boolean;
+      habitAmount?: number;
+      amount?: number;
+      unit?: string;
+      trackingMode?: 'timed' | 'tick' | 'counter';
     }
   ) => {
     const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
-    const existing = entries.find((e) => {
-      if (!isEntryOnLocalDate(e, writeDate)) return false;
-      if (e.habitId) return e.habitId === habit.id;
-      if (habit.isDefault) return e.type === habit.entryType;
-      return (
-        e.type === 'habit' &&
-        (e.topic?.toLowerCase() === habit.name.toLowerCase() ||
-          (habit.shortcode && e.topic?.toLowerCase().includes(habit.shortcode.toLowerCase())))
-      );
-    });
+    const matchingForPeriod = getHabitEntriesInPeriod(habit, entries, writeDate, habits);
+    const existing =
+      matchingForPeriod.length > 0 ? matchingForPeriod[matchingForPeriod.length - 1] : undefined;
 
-    if (existing && !options) {
+    const mode = options?.trackingMode || habit.trackingMode || 'timed';
+
+    if (mode === 'tick' && existing && !options?.startTimeIso && !options?.replaceExisting) {
+      handleDeleteEntry(existing.id);
+      return;
+    }
+
+    if (mode === 'timed' && existing && !options) {
       handleDeleteEntry(existing.id);
       return;
     }
 
     const shouldReplace = !!existing && !!options?.replaceExisting;
-    if (shouldReplace) {
-      addXp(-50);
-    }
-
     const now = new Date();
     const startIso = options?.startTimeIso || now.toISOString();
-    const durMins = options?.durationMinutes || Math.round(habit.defaultDurationHours * 60);
-    const endIso =
-      options?.endTimeIso ||
-      new Date(new Date(startIso).getTime() + durMins * 60000).toISOString();
 
-    const newEntry: TimeEntry = {
-      id: `local_h_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-      userId: 'local_desktop_user',
-      type: habit.entryType,
-      action: 'tick',
-      topic: habit.name,
-      habitId: habit.id,
-      startTime: startIso,
-      endTime: endIso,
-      durationMinutes: durMins,
-      ...(options?.habitAmount !== undefined ? { habitAmount: options.habitAmount } : {}),
-      assignedDate: writeDate,
-      source: 'manual',
-      createdAt: new Date().toISOString(),
-    };
+    let newEntry: TimeEntry;
+    if (mode === 'counter') {
+      const habitAmount = Math.max(
+        1,
+        Math.round(options?.habitAmount ?? options?.amount ?? 1)
+      );
+      const unit = (options?.unit || habit.unitLabel || 'times').trim() || 'times';
+      newEntry = {
+        id: `local_h_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        userId: 'local_desktop_user',
+        type: habit.entryType,
+        action: 'tick',
+        topic: habit.name,
+        habitId: habit.id,
+        trackingMode: 'counter',
+        habitAmount,
+        unit,
+        startTime: startIso,
+        endTime: startIso,
+        durationMinutes: 0,
+        assignedDate: writeDate,
+        source: 'manual',
+        createdAt: now.toISOString(),
+      };
+    } else if (mode === 'tick') {
+      newEntry = {
+        id: `local_h_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        userId: 'local_desktop_user',
+        type: habit.entryType,
+        action: 'tick',
+        topic: habit.name,
+        habitId: habit.id,
+        trackingMode: 'tick',
+        startTime: startIso,
+        endTime: startIso,
+        durationMinutes: 0,
+        assignedDate: writeDate,
+        source: 'manual',
+        createdAt: now.toISOString(),
+      };
+    } else {
+      const durMins = Math.max(
+        1,
+        Math.round(options?.durationMinutes || Math.round(habit.defaultDurationHours * 60) || 60)
+      );
+      const endIso =
+        options?.endTimeIso ||
+        new Date(new Date(startIso).getTime() + durMins * 60000).toISOString();
+      newEntry = {
+        id: `local_h_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        userId: 'local_desktop_user',
+        type: habit.entryType,
+        action: 'tick',
+        topic: habit.name,
+        habitId: habit.id,
+        trackingMode: 'timed',
+        startTime: startIso,
+        endTime: endIso,
+        durationMinutes: durMins,
+        assignedDate: writeDate,
+        source: 'manual',
+        createdAt: now.toISOString(),
+      };
+    }
 
     setEntries((prev) =>
       [...(shouldReplace ? prev.filter((e) => e.id !== existing?.id) : prev), newEntry].sort(
         (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
       )
     );
-    addXp(50);
     playEarnedChime();
   };
 
@@ -2661,9 +2756,9 @@ export default function App() {
     entries.forEach((e) => {
       if (!isEntryOnLocalDate(e, writeDate)) return;
       if (e.type === 'study' || e.type === 'content') {
-        studied += e.durationMinutes || 0;
+        studied += getEffectiveEntryDurationMinutes(e, habits);
       } else if (e.type === 'sleep') {
-        slept += e.durationMinutes || 0;
+        slept += getEffectiveEntryDurationMinutes(e, habits);
       }
     });
     if (activeSession && (activeSession.type === 'study' || activeSession.type === 'content')) {
@@ -2671,17 +2766,9 @@ export default function App() {
     } else if (activeSession && activeSession.type === 'sleep') {
       slept += Math.round(activeSeconds / 60);
     }
-    const habitDoneCount = habits.filter((h) => {
-      if (activeSession && (activeSession.habitId === h.id || activeSession.type === h.entryType)) {
-        return true;
-      }
-      return entries.some((e) => {
-        if (!isEntryOnLocalDate(e, writeDate)) return false;
-        if (e.habitId) return e.habitId === h.id;
-        if (h.isDefault) return e.type === h.entryType;
-        return e.type === 'habit' && e.topic?.toLowerCase() === h.name.toLowerCase();
-      });
-    }).length;
+    const habitDoneCount = habits.filter((h) =>
+      getHabitProgressOnDate(h, entries, writeDate, habits, activeSession).hasAnyActivity
+    ).length;
     return {
       studiedMinutes: studied,
       sleepMinutes: slept,
@@ -2823,7 +2910,6 @@ export default function App() {
     if (created.showInTicker) {
       setTickerFlashTrigger((n) => n + 1);
     }
-    addXp(25);
   };
 
   const handleUpdateAchievement = (id: string, updates: Partial<AchievementItem>) => {
@@ -3150,7 +3236,6 @@ export default function App() {
 
   const handleCompleteTutorialLesson = () => {
     if (!tutorialPrefs.claimedBonus) {
-      addXp(25);
       const updated: TutorialPrefs = { ...tutorialPrefs, claimedBonus: true };
       setTutorialPrefs(updated);
       writeLocalData(STORAGE_KEYS.TUTORIAL_PREFS, updated);
@@ -3719,17 +3804,16 @@ export default function App() {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                       {habits.map((habit) => {
-                        const isThisHabitActive =
-                          !!activeSession &&
-                          (activeSession.habitId === habit.id ||
-                            (habit.id === 'music' && activeSession.type === 'music') ||
-                            (!activeSession.habitId &&
-                              activeSession.type === habit.entryType &&
-                              activeSession.topic?.toLowerCase() === habit.name.toLowerCase()));
+                        const isThisHabitActive = activeSessionMatchesHabit(
+                          activeSession,
+                          habit,
+                          habits
+                        );
                         return (
                           <HabitCard
                             key={habit.id}
                             habit={habit}
+                            allHabits={habits}
                             todayEntries={entries}
                             isHabitActive={isThisHabitActive}
                             isSessionPaused={isThisHabitActive ? !!activeSession?.isPaused : false}

@@ -1,4 +1,5 @@
-import { EntryType, TimeEntry } from '../types/tracker';
+import { CustomHabit, EntryType, TimeEntry } from '../types/tracker';
+import { isNonTimedHabitEntry } from './habitMatching';
 import { formatLocalYMD, getEntryAssignedDate, isValidYmd, parseLocalYmd } from './sessionRollover';
 
 export const TIMETABLE_STORAGE_KEY = 'ptt_timetable_state_v1';
@@ -1013,7 +1014,8 @@ export function doesEntryMatchPeriod(entry: TimeEntry, period: TimetablePeriod):
 export function computePeriodActualMinutes(
   period: TimetablePeriod,
   ymd: string,
-  entries: TimeEntry[]
+  entries: TimeEntry[],
+  habits: CustomHabit[] = []
 ): number {
   if (!isValidYmd(ymd) || !Array.isArray(entries) || entries.length === 0) return 0;
 
@@ -1027,6 +1029,7 @@ export function computePeriodActualMinutes(
 
   for (const entry of entries) {
     if (!entry || getEntryAssignedDate(entry) !== ymd) continue;
+    if (isNonTimedHabitEntry(entry, habits)) continue;
     if (!doesEntryMatchPeriod(entry, period)) continue;
 
     const entryStartMs = new Date(entry.startTime).getTime();

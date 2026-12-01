@@ -35,6 +35,13 @@ import {
   writeProgressPrefs,
 } from '../lib/gaps';
 import {
+  findHabitForEntry,
+  getEffectiveEntryDurationMinutes,
+  getEntryCounterAmount,
+  getEntryTrackingMode,
+  isNonTimedHabitEntry,
+} from '../lib/habitMatching';
+import {
   ActiveDeskTelemetry,
   ActivityFilterId,
   ActivityMeta,
@@ -154,23 +161,20 @@ function formatDateMoverLabel(viewDate: string, todayYmd: string, timeframe: Pro
   return `Years · through ${d.getFullYear()}`;
 }
 
-function getEntryDurationSafe(entry: TimeEntry): number {
-  if (
-    typeof entry.durationMinutes === 'number' &&
-    Number.isFinite(entry.durationMinutes) &&
-    entry.durationMinutes > 0
-  ) {
-    return entry.durationMinutes;
-  }
-  if (entry.startTime && entry.endTime) {
-    const s = new Date(entry.startTime).getTime();
-    const e = new Date(entry.endTime).getTime();
-    if (Number.isFinite(s) && Number.isFinite(e) && e > s) {
-      return Math.max(0, Math.round((e - s) / 60000));
-    }
-  }
-  return 0;
+function getEntryDurationSafe(entry: TimeEntry, habits: CustomHabit[] = []): number {
+  return getEffectiveEntryDurationMinutes(entry, habits);
 }
+
+const GENERIC_HABIT_META: ActivityMeta = {
+  id: 'all',
+  label: 'Habit Log',
+  shortLabel: 'Habit',
+  colorHex: '#a78bfa',
+  bgClass: 'bg-purple-400',
+  textClass: 'text-purple-300',
+  borderClass: 'border-purple-400/45',
+  dailyTargetMinutes: 0,
+};
 
 function getActivityMetaForEntry(entry: TimeEntry, options: ActivityMeta[], habits: CustomHabit[]): ActivityMeta {
   if (entry.type === 'study' || entry.type === 'content') {
@@ -188,16 +192,11 @@ function getActivityMetaForEntry(entry: TimeEntry, options: ActivityMeta[], habi
   if (entry.type === 'desk') {
     return options.find((o) => o.id === 'desk') || options[0];
   }
-  const matchedHabit = habits.find(
-    (h) =>
-      entry.habitId === h.id ||
-      entry.type === h.entryType ||
-      (!!entry.topic && entry.topic.toLowerCase().includes(h.shortcode.toLowerCase()))
-  );
+  const matchedHabit = findHabitForEntry(entry, habits);
   if (matchedHabit) {
-    return options.find((o) => o.id === `habit:${matchedHabit.id}`) || options[0];
+    return options.find((o) => o.id === `habit:${matchedHabit.id}`) || GENERIC_HABIT_META;
   }
-  return options[0];
+  return GENERIC_HABIT_META;
 }
 
 function renderEntryIcon(type: TimeEntry['type'], colorHex: string) {
@@ -395,7 +394,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     let deskMins = 0;
 
     todayItems.forEach((e) => {
-      const d = getEntryDurationSafe(e);
+      const d = getEntryDurationSafe(e, habits);
       if (e.type === 'desk') deskMins += d;
       else if (e.type === 'study' || e.type === 'content') study += d;
       else if (e.type === 'sleep') sleep += d;
@@ -406,7 +405,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
     const accounted = study + sleep + (breakBankEnabled ? brk : 0) + life + habitsMins;
     return { study, sleep, brk, habitsMins, life, deskMins, accounted, totalCount: todayItems.length };
-  }, [effectiveEntries, viewDate, breakBankEnabled]);
+  }, [effectiveEntries, viewDate, breakBankEnabled, habits]);
 
   const activeBucket: ProgressBucket | undefined = useMemo(() => {
     return (
@@ -453,12 +452,12 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     const deepIds = new Set<string>();
 
     for (const entry of periodSessions) {
-      const dur = getEntryDurationSafe(entry);
+      const dur = getEntryDurationSafe(entry, habits);
       if (dur >= 15 && dur > bestDur) {
         bestDur = dur;
         bestId = entry.id;
       }
-      const eff = computeEntryEfficiencyPct(entry);
+      const eff = computeEntryEfficiencyPct(entry, habits);
       if (eff !== null) {
         if (eff >= 80 && eff > bestEff) {
           bestEff = eff;
@@ -470,11 +469,11 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       }
     }
     return { bestId, mostEffId, deepIds };
-  }, [periodSessions]);
+  }, [periodSessions, habits]);
 
   // KPI computations
-  const efficiencyStats = useMemo(() => computeEfficiencyStats(periodSessions), [periodSessions]);
-  const longestSession = useMemo(() => computeLongestSession(periodSessions), [periodSessions]);
+  const efficiencyStats = useMemo(() => computeEfficiencyStats(periodSessions, habits), [periodSessions, habits]);
+  const longestSession = useMemo(() => computeLongestSession(periodSessions, habits), [periodSessions, habits]);
   const focusHoursCount = useMemo(
     () => (timeframe === 'hours' ? computeFocusHoursCount(series.buckets) : 0),
     [timeframe, series.buckets]
@@ -494,8 +493,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   );
 
   const planAdherence = useMemo(
-    () => computePlanAdherence(effectiveEntries, viewDate, timetablePeriods),
-    [effectiveEntries, viewDate, timetablePeriods]
+    () => computePlanAdherence(effectiveEntries, viewDate, timetablePeriods, habits),
+    [effectiveEntries, viewDate, timetablePeriods, habits]
   );
 
   const effectiveGoalTarget = useMemo(() => {
@@ -503,18 +502,18 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     return series.buckets.reduce((sum, b) => sum + b.targetMinutes, 0) || series.activity.dailyTargetMinutes;
   }, [timeframe, series.activity.dailyTargetMinutes, series.buckets]);
 
-  const effectivenessPct = Math.min(
-    100,
-    Math.round((series.totalMinutes / Math.max(1, effectiveGoalTarget)) * 100)
-  );
+  const effectivenessPct =
+    effectiveGoalTarget > 0
+      ? Math.min(100, Math.round((series.totalMinutes / effectiveGoalTarget) * 100))
+      : 0;
 
   // Gaps computations (single day + Mon..Sun week up to min(viewDate, today))
   const windowStartMin = progressPrefs.gapStartHour * 60;
   const windowEndMin = progressPrefs.gapEndHour * 60;
 
   const dayGaps = useMemo(
-    () => computeGaps(effectiveEntries, viewDate, windowStartMin, windowEndMin, liveTickMs),
-    [effectiveEntries, viewDate, windowStartMin, windowEndMin, liveTickMs]
+    () => computeGaps(effectiveEntries, viewDate, windowStartMin, windowEndMin, liveTickMs, habits),
+    [effectiveEntries, viewDate, windowStartMin, windowEndMin, liveTickMs, habits]
   );
 
   const weekGapsData = useMemo(() => {
@@ -529,7 +528,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + idx);
       const ymd = formatLocalYMD(d);
       const label = d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 2);
-      const res = computeGaps(effectiveEntries, ymd, windowStartMin, windowEndMin, liveTickMs);
+      const res = computeGaps(effectiveEntries, ymd, windowStartMin, windowEndMin, liveTickMs, habits);
       const isIncludedInTotal = ymd <= capYmd;
       if (isIncludedInTotal) {
         totalGapMinutes += res.gapMinutes;
@@ -546,7 +545,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     });
 
     return { totalGapMinutes, days };
-  }, [effectiveEntries, viewDate, todayYmd, windowStartMin, windowEndMin, liveTickMs]);
+  }, [effectiveEntries, viewDate, todayYmd, windowStartMin, windowEndMin, liveTickMs, habits]);
 
   const topThreeGaps = useMemo(() => {
     return dayGaps.gaps
@@ -581,9 +580,11 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
     for (const entry of periodSessions) {
       if (entry.type === 'desk' || entry.type === 'day_boundary') continue;
+      if (isNonTimedHabitEntry(entry, habits)) continue;
       const startMs = new Date(entry.startTime).getTime();
       if (!Number.isFinite(startMs)) continue;
-      const dur = getEntryDurationSafe(entry);
+      const dur = getEntryDurationSafe(entry, habits);
+      if (dur <= 0) continue;
       const endMs = entry.endTime ? new Date(entry.endTime).getTime() : startMs + dur * 60000;
       if (!Number.isFinite(endMs) || endMs <= startMs) continue;
 
@@ -726,14 +727,17 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
         groups.push(g);
       }
       g.items.push(entry);
-      g.dayTotalMins += getEntryDurationSafe(entry);
+      g.dayTotalMins += getEntryDurationSafe(entry, habits);
     }
     return groups;
-  }, [timeframe, viewDate, displayedSessions]);
+  }, [timeframe, viewDate, displayedSessions, habits]);
 
   const renderSessionCard = (entry: TimeEntry) => {
     const startD = new Date(entry.startTime);
-    const durMins = getEntryDurationSafe(entry);
+    const matchedHabit = findHabitForEntry(entry, habits);
+    const entryMode = getEntryTrackingMode(entry, habits);
+    const isNonTimed = entryMode === 'counter' || entryMode === 'tick';
+    const durMins = getEntryDurationSafe(entry, habits);
     const endD = entry.endTime
       ? new Date(entry.endTime)
       : new Date(startD.getTime() + durMins * 60000);
@@ -745,12 +749,21 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       : '--:--';
     const isVirtualDesk = isVirtualDeskEntry(entry);
     const meta = getActivityMetaForEntry(entry, activityOptions, habits);
-    const effPct = computeEntryEfficiencyPct(entry);
-    const goalSharePct = Math.min(999, Math.round((durMins / Math.max(1, meta.dailyTargetMinutes)) * 100));
+    const effPct = isNonTimed ? null : computeEntryEfficiencyPct(entry, habits);
+    const counterAmount = entryMode === 'counter' ? getEntryCounterAmount(entry) : 0;
+    const counterUnit = entry.unit || matchedHabit?.unitLabel || 'units';
+    const counterPct =
+      entryMode === 'counter' && matchedHabit?.dailyTargetCount
+        ? Math.min(999, Math.round((counterAmount / Math.max(1, matchedHabit.dailyTargetCount)) * 100))
+        : null;
+    const goalSharePct =
+      !isNonTimed && meta.dailyTargetMinutes > 0
+        ? Math.min(999, Math.round((durMins / meta.dailyTargetMinutes) * 100))
+        : null;
 
-    const isBest = sessionBadges.bestId === entry.id;
-    const isMostEfficient = sessionBadges.mostEffId === entry.id;
-    const isDeepFocus = sessionBadges.deepIds.has(entry.id);
+    const isBest = !isNonTimed && sessionBadges.bestId === entry.id;
+    const isMostEfficient = !isNonTimed && sessionBadges.mostEffId === entry.id;
+    const isDeepFocus = !isNonTimed && sessionBadges.deepIds.has(entry.id);
 
     const isBucketHighlighted =
       (selectedBucketKey !== null && intersectingSessionIds.has(entry.id)) ||
@@ -793,7 +806,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
         <div className="flex-1 min-w-0 px-3.5 py-3 flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1.5">
-            {/* Primary row: icon + title + time + duration */}
+            {/* Primary row: icon + title + time/amount */}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
               {renderEntryIcon(entry.type, meta.colorHex)}
               <span className="text-xs sm:text-sm font-semibold text-zinc-100 truncate max-w-[220px] sm:max-w-xs">
@@ -801,32 +814,68 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               </span>
               <span aria-hidden="true" className="text-zinc-600">·</span>
               <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
-                {sStr} → {eStr}
+                {isNonTimed ? sStr : `${sStr} → ${eStr}`}
               </span>
               <span aria-hidden="true" className="text-zinc-600">·</span>
               <span
                 className="text-xs font-mono font-bold tabular-nums"
                 style={{ color: meta.colorHex }}
               >
-                {formatMinutesHm(durMins)}
+                {entryMode === 'counter'
+                  ? `+${counterAmount} ${counterUnit}`
+                  : entryMode === 'tick'
+                  ? 'Done'
+                  : formatMinutesHm(durMins)}
               </span>
             </div>
 
-            {/* Metadata row: Efficiency / Manual + Goal Share + Earned Badges */}
+            {/* Metadata row: Efficiency / Manual + Goal Share / Counter / Tick + Earned Badges */}
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono tabular-nums">
-              {effPct !== null ? (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-300">
-                  {effPct}% eff
-                </span>
-              ) : entry.source === 'manual' && !isVirtualDesk ? (
-                <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
-                  Manual
-                </span>
-              ) : null}
+              {entryMode === 'counter' ? (
+                <>
+                  <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
+                    Counter · 0m timed
+                  </span>
+                  {counterPct !== null && matchedHabit ? (
+                    <span className="px-1.5 py-0.5 rounded bg-zinc-900/75 border border-zinc-800 text-zinc-300">
+                      {counterPct}% of {matchedHabit.name}{' '}
+                      {matchedHabit.targetFrequency === 'weekly' ? 'weekly goal' : 'goal'} (
+                      {matchedHabit.dailyTargetCount} {counterUnit})
+                    </span>
+                  ) : (
+                    <span className="px-1.5 py-0.5 rounded bg-zinc-900/75 border border-zinc-800 text-zinc-300">
+                      {meta.label}
+                    </span>
+                  )}
+                </>
+              ) : entryMode === 'tick' ? (
+                <>
+                  <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
+                    Check-off · 0m timed
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-zinc-900/75 border border-zinc-800 text-zinc-300">
+                    {matchedHabit ? `${matchedHabit.name} goal` : meta.label}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {effPct !== null ? (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-300">
+                      {effPct}% eff
+                    </span>
+                  ) : entry.source === 'manual' && !isVirtualDesk ? (
+                    <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
+                      Manual
+                    </span>
+                  ) : null}
 
-              <span className="px-1.5 py-0.5 rounded bg-zinc-900/75 border border-zinc-800 text-zinc-300">
-                {goalSharePct}% of {meta.shortLabel} goal
-              </span>
+                  {goalSharePct !== null && (
+                    <span className="px-1.5 py-0.5 rounded bg-zinc-900/75 border border-zinc-800 text-zinc-300">
+                      {goalSharePct}% of {meta.shortLabel} goal
+                    </span>
+                  )}
+                </>
+              )}
 
               {isDeepFocus && (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/35 text-violet-300">

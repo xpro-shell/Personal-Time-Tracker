@@ -57,6 +57,9 @@ export interface TimeEntry {
   action: ActionType;
   topic?: string;
   habitId?: string;
+  trackingMode?: 'timed' | 'tick' | 'counter';
+  amount?: number;
+  unit?: string;
   startTime: string; // ISO string
   endTime?: string;   // ISO string (optional if active)
   durationMinutes?: number;
@@ -66,6 +69,21 @@ export interface TimeEntry {
   note?: string;
   source: EntrySource;
   createdAt: string;
+}
+
+export interface XpDaySettlement {
+  awardedXp: number;
+  settledAt: string;
+}
+
+export interface XpLedgerState {
+  version: 1;
+  initialized: boolean;
+  baselineXp: number;
+  settledFromDate?: string;
+  entryXp: Record<string, number>;
+  dayXp: Record<string, XpDaySettlement>;
+  bonusXp: Record<string, number>;
 }
 
 export interface VaultEntry {

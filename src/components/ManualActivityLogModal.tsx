@@ -26,6 +26,10 @@ export interface ManualLogPayload {
   assignedDate: string;
   note?: string;
   habitId?: string;
+  trackingMode?: 'timed' | 'tick' | 'counter';
+  habitAmount?: number;
+  amount?: number;
+  unit?: string;
 }
 
 interface ManualActivityLogModalProps {
@@ -84,6 +88,9 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
     label: string;
     type: EntryType;
     habitId?: string;
+    trackingMode: 'timed' | 'tick' | 'counter';
+    unitLabel?: string;
+    defaultAmount?: number;
     defaultTopic: string;
     defaultMins: number;
     icon: React.ComponentType<{ className?: string }>;
@@ -92,23 +99,31 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
 
   const categories = useMemo<CategoryOption[]>(() => {
     const core: CategoryOption[] = [
-      { id: 'study', label: 'Study Focus', type: 'study', defaultTopic: 'Deep Work', defaultMins: 60, icon: BookOpen, color: 'text-emerald-400 border-emerald-500/40 bg-emerald-500/15' },
-      { id: 'break', label: 'Break Bank', type: 'break', defaultTopic: 'Break', defaultMins: 20, icon: Coffee, color: 'text-amber-400 border-amber-500/40 bg-amber-500/15' },
-      { id: 'content', label: 'Content Creation', type: 'content', defaultTopic: 'Content Creation', defaultMins: 60, icon: Video, color: 'text-violet-400 border-violet-500/40 bg-violet-500/15' },
-      { id: 'desk', label: 'Active Desk Time', type: 'desk', defaultTopic: 'Active Desk Time', defaultMins: 120, icon: Laptop, color: 'text-teal-400 border-teal-500/40 bg-teal-500/15' },
-      { id: 'sleep', label: 'Restorative Sleep', type: 'sleep', defaultTopic: 'Restorative Sleep', defaultMins: 480, icon: Moon, color: 'text-indigo-400 border-indigo-500/40 bg-indigo-500/15' },
-      { id: 'life', label: 'Life / Leisure', type: 'life', defaultTopic: 'Life Activity', defaultMins: 45, icon: Tv, color: 'text-pink-400 border-pink-500/40 bg-pink-500/15' },
+      { id: 'study', label: 'Study Focus', type: 'study', trackingMode: 'timed', defaultTopic: 'Deep Work', defaultMins: 60, icon: BookOpen, color: 'text-emerald-400 border-emerald-500/40 bg-emerald-500/15' },
+      { id: 'break', label: 'Break Bank', type: 'break', trackingMode: 'timed', defaultTopic: 'Break', defaultMins: 20, icon: Coffee, color: 'text-amber-400 border-amber-500/40 bg-amber-500/15' },
+      { id: 'content', label: 'Content Creation', type: 'content', trackingMode: 'timed', defaultTopic: 'Content Creation', defaultMins: 60, icon: Video, color: 'text-violet-400 border-violet-500/40 bg-violet-500/15' },
+      { id: 'desk', label: 'Active Desk Time', type: 'desk', trackingMode: 'timed', defaultTopic: 'Active Desk Time', defaultMins: 120, icon: Laptop, color: 'text-teal-400 border-teal-500/40 bg-teal-500/15' },
+      { id: 'sleep', label: 'Restorative Sleep', type: 'sleep', trackingMode: 'timed', defaultTopic: 'Restorative Sleep', defaultMins: 480, icon: Moon, color: 'text-indigo-400 border-indigo-500/40 bg-indigo-500/15' },
+      { id: 'life', label: 'Life / Leisure', type: 'life', trackingMode: 'timed', defaultTopic: 'Life Activity', defaultMins: 45, icon: Tv, color: 'text-pink-400 border-pink-500/40 bg-pink-500/15' },
     ];
-    const habitItems: CategoryOption[] = habits.map((h) => ({
-      id: `habit:${h.id}`,
-      label: h.name,
-      type: h.entryType,
-      habitId: h.id,
-      defaultTopic: h.name,
-      defaultMins: Math.round((h.defaultDurationHours || 1) * 60),
-      icon: Flame,
-      color: 'text-purple-400 border-purple-500/40 bg-purple-500/15',
-    }));
+    const habitItems: CategoryOption[] = habits.map((h) => {
+      const mode = h.trackingMode || 'timed';
+      const targetCount = Math.max(1, h.dailyTargetCount || 1);
+      const step = targetCount >= 1000 ? 250 : targetCount >= 100 ? 50 : targetCount >= 20 ? 5 : 1;
+      return {
+        id: `habit:${h.id}`,
+        label: h.name,
+        type: h.entryType,
+        habitId: h.id,
+        trackingMode: mode,
+        unitLabel: h.unitLabel || 'times',
+        defaultAmount: step,
+        defaultTopic: h.name,
+        defaultMins: mode === 'timed' ? Math.max(15, Math.round((h.defaultDurationHours || 1) * 60)) : 0,
+        icon: Flame,
+        color: 'text-purple-400 border-purple-500/40 bg-purple-500/15',
+      };
+    });
     return [...core, ...habitItems];
   }, [habits]);
 
@@ -117,6 +132,7 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
   const [topic, setTopic] = useState<string>('Deep Work');
   const [note, setNote] = useState<string>('');
   const [durationMinutes, setDurationMinutes] = useState<number>(60);
+  const [counterAmount, setCounterAmount] = useState<number>(1);
   const [endTime, setEndTime] = useState<string>(() => formatHHMM(new Date()));
   const [startTime, setStartTime] = useState<string>(() =>
     subtractMinsFromHHMM(formatHHMM(new Date()), 60)
@@ -131,8 +147,9 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
     setTopic(cat.defaultTopic);
     setNote('');
     setDurationMinutes(cat.defaultMins);
+    setCounterAmount(cat.defaultAmount || 1);
     setEndTime(nowStr);
-    setStartTime(subtractMinsFromHHMM(nowStr, cat.defaultMins));
+    setStartTime(subtractMinsFromHHMM(nowStr, Math.max(0, cat.defaultMins)));
   }, [isOpen, defaultDate, initialCategory, categories]);
 
   if (!isOpen) return null;
@@ -147,7 +164,8 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
     if (cat) {
       setTopic(cat.defaultTopic);
       setDurationMinutes(cat.defaultMins);
-      setStartTime(subtractMinsFromHHMM(endTime, cat.defaultMins));
+      setCounterAmount(cat.defaultAmount || 1);
+      setStartTime(subtractMinsFromHHMM(endTime, Math.max(0, cat.defaultMins)));
     }
   };
 
@@ -181,20 +199,50 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
     const [y, m, d] = assignedDate.split('-').map(Number);
     const [sH, sM] = startTime.split(':').map((v) => parseInt(v, 10) || 0);
     const startDate = new Date(y, m - 1, d, sH, sM, 0, 0);
-    const safeMins = Math.max(1, durationMinutes);
-    const endDate = new Date(startDate.getTime() + safeMins * 60000);
 
     playEarnedChime();
-    onSaveLog({
-      type: activeCategory.type,
-      topic: topic.trim() || activeCategory.defaultTopic,
-      startTimeIso: startDate.toISOString(),
-      endTimeIso: endDate.toISOString(),
-      durationMinutes: safeMins,
-      assignedDate,
-      ...(note.trim() ? { note: note.trim() } : {}),
-      ...(activeCategory.habitId ? { habitId: activeCategory.habitId } : {}),
-    });
+    if (activeCategory.trackingMode === 'counter') {
+      const safeAmount = Math.max(1, Math.round(counterAmount || 1));
+      onSaveLog({
+        type: activeCategory.type,
+        topic: topic.trim() || activeCategory.defaultTopic,
+        startTimeIso: startDate.toISOString(),
+        endTimeIso: startDate.toISOString(),
+        durationMinutes: 0,
+        assignedDate,
+        trackingMode: 'counter',
+        habitAmount: safeAmount,
+        unit: activeCategory.unitLabel || 'times',
+        ...(note.trim() ? { note: note.trim() } : {}),
+        ...(activeCategory.habitId ? { habitId: activeCategory.habitId } : {}),
+      });
+    } else if (activeCategory.trackingMode === 'tick') {
+      onSaveLog({
+        type: activeCategory.type,
+        topic: topic.trim() || activeCategory.defaultTopic,
+        startTimeIso: startDate.toISOString(),
+        endTimeIso: startDate.toISOString(),
+        durationMinutes: 0,
+        assignedDate,
+        trackingMode: 'tick',
+        ...(note.trim() ? { note: note.trim() } : {}),
+        ...(activeCategory.habitId ? { habitId: activeCategory.habitId } : {}),
+      });
+    } else {
+      const safeMins = Math.max(1, durationMinutes);
+      const endDate = new Date(startDate.getTime() + safeMins * 60000);
+      onSaveLog({
+        type: activeCategory.type,
+        topic: topic.trim() || activeCategory.defaultTopic,
+        startTimeIso: startDate.toISOString(),
+        endTimeIso: endDate.toISOString(),
+        durationMinutes: safeMins,
+        assignedDate,
+        trackingMode: 'timed',
+        ...(note.trim() ? { note: note.trim() } : {}),
+        ...(activeCategory.habitId ? { habitId: activeCategory.habitId } : {}),
+      });
+    }
     onClose();
   };
 
@@ -316,70 +364,114 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
           </div>
         </div>
 
-        {/* 3. Time Window & Quick Duration */}
-        <div className="p-3.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-3">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="text-zinc-300 flex items-center gap-1.5 font-semibold">
-              <Clock className="w-3.5 h-3.5 text-emerald-400" />
-              3. Time Window
-            </span>
-            <span className="text-emerald-400 font-bold">
-              {startTime} → {endTime} ({formatDurationLabel(durationMinutes)})
-            </span>
+        {/* 3. Time Window OR Counter Amount OR Tick Check-off */}
+        {activeCategory.trackingMode === 'counter' ? (
+          <div className="p-3.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-2.5">
+            <div className="flex items-center justify-between text-xs font-mono">
+              <span className="text-zinc-300 font-semibold">3. Counter Amount (0m timed impact)</span>
+              <span className="text-purple-400 font-bold">
+                +{Math.max(1, Math.round(counterAmount || 1))} {activeCategory.unitLabel || 'times'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block label-scandi text-zinc-500 mb-1">
+                  Amount ({activeCategory.unitLabel || 'times'})
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={counterAmount}
+                  onChange={(e) => setCounterAmount(Math.max(1, Math.round(Number(e.target.value) || 1)))}
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+              <div>
+                <label className="block label-scandi text-zinc-500 mb-1">Timestamp</label>
+                <input
+                  type="time"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value || formatHHMM(new Date()))}
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+            </div>
           </div>
+        ) : activeCategory.trackingMode === 'tick' ? (
+          <div className="p-3.5 rounded-xl bg-zinc-950/90 border border-zinc-800 flex items-center justify-between text-xs font-mono">
+            <span className="text-zinc-300">Daily check-off · adds 0 minutes to time analytics</span>
+            <input
+              type="time"
+              value={startTime}
+              onChange={(e) => setStartTime(e.target.value || formatHHMM(new Date()))}
+              className="px-2.5 py-1 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+        ) : (
+          <div className="p-3.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-3">
+            <div className="flex items-center justify-between text-xs font-mono">
+              <span className="text-zinc-300 flex items-center gap-1.5 font-semibold">
+                <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                3. Time Window
+              </span>
+              <span className="text-emerald-400 font-bold">
+                {startTime} → {endTime} ({formatDurationLabel(durationMinutes)})
+              </span>
+            </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="block label-scandi text-zinc-500 mb-1">Start</label>
-              <input
-                type="time"
-                value={startTime}
-                onChange={(e) => handleStartChange(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
-              />
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block label-scandi text-zinc-500 mb-1">Start</label>
+                <input
+                  type="time"
+                  value={startTime}
+                  onChange={(e) => handleStartChange(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+              <div>
+                <label className="block label-scandi text-zinc-500 mb-1">Minutes</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={960}
+                  value={durationMinutes}
+                  onChange={(e) => handleDurationChange(parseInt(e.target.value, 10) || 15)}
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+              <div>
+                <label className="block label-scandi text-zinc-500 mb-1">End</label>
+                <input
+                  type="time"
+                  value={endTime}
+                  onChange={(e) => handleEndChange(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 font-semibold focus:outline-none focus:border-emerald-400"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block label-scandi text-zinc-500 mb-1">Minutes</label>
-              <input
-                type="number"
-                min={1}
-                max={960}
-                value={durationMinutes}
-                onChange={(e) => handleDurationChange(parseInt(e.target.value, 10) || 15)}
-                className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
-              />
-            </div>
-            <div>
-              <label className="block label-scandi text-zinc-500 mb-1">End</label>
-              <input
-                type="time"
-                value={endTime}
-                onChange={(e) => handleEndChange(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 font-semibold focus:outline-none focus:border-emerald-400"
-              />
-            </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {DURATION_PRESETS.map((mins) => (
-              <button
-                key={mins}
-                type="button"
-                onClick={() => {
-                  playDeskClick();
-                  handleDurationChange(mins);
-                }}
-                className={`px-2 py-1 text-[11px] font-mono rounded border transition-colors cursor-pointer ${
-                  durationMinutes === mins
-                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
-                }`}
-              >
-                {formatDurationLabel(mins)}
-              </button>
-            ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {DURATION_PRESETS.map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    handleDurationChange(mins);
+                  }}
+                  className={`px-2 py-1 text-[11px] font-mono rounded border transition-colors cursor-pointer ${
+                    durationMinutes === mins
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {formatDurationLabel(mins)}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 4. Optional Note */}
         <div className="space-y-1.5">
@@ -408,7 +500,11 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
           >
             <Plus className="w-3.5 h-3.5" />
             <span>
-              Save {formatDurationLabel(durationMinutes)} to {assignedDate}
+              {activeCategory.trackingMode === 'counter'
+                ? `Save +${Math.max(1, Math.round(counterAmount || 1))} ${activeCategory.unitLabel || 'times'} to ${assignedDate}`
+                : activeCategory.trackingMode === 'tick'
+                ? `Check Off on ${assignedDate}`
+                : `Save ${formatDurationLabel(durationMinutes)} to ${assignedDate}`}
             </span>
           </button>
         </div>

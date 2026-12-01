@@ -1,5 +1,6 @@
 import { formatLocalYMD } from '../components/DateNavigator';
-import { TimeEntry } from '../types/tracker';
+import { CustomHabit, TimeEntry } from '../types/tracker';
+import { isNonTimedHabitEntry } from './habitMatching';
 
 export const PROGRESS_PREFS_KEY = 'ptt_progress_prefs_v1';
 
@@ -113,7 +114,8 @@ export function computeGaps(
   ymd: string,
   windowStartMin: number,
   windowEndMin: number,
-  nowMs?: number
+  nowMs?: number,
+  habits: CustomHabit[] = []
 ): ComputeGapsResult {
   const dayStartMs = parseYmdLocalMidnight(ymd);
   if (dayStartMs === null || !Number.isFinite(windowStartMin) || !Number.isFinite(windowEndMin)) {
@@ -154,6 +156,7 @@ export function computeGaps(
   if (Array.isArray(entries)) {
     for (const entry of entries) {
       if (!entry || entry.type === 'desk' || entry.type === 'day_boundary') continue;
+      if (isNonTimedHabitEntry(entry, habits)) continue;
       if (typeof entry.durationMinutes === 'number' && entry.durationMinutes <= 0) continue;
 
       const startMs = entry.startTime ? new Date(entry.startTime).getTime() : NaN;

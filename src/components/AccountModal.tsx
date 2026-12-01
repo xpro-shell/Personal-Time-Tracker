@@ -57,6 +57,7 @@ import {
   writeAccountAvatar,
 } from '../lib/softwareMetrics';
 import { Task } from '../lib/tasks';
+import { getLevelProgressInfo, XP_PER_LEVEL } from '../lib/xpLedger';
 import { CustomHabit, StudioThemeId, TimeEntry } from '../types/tracker';
 import { CURRENT_APP_VERSION } from './WhatsNewModal';
 
@@ -78,8 +79,6 @@ interface AccountModalProps {
   todayYmd?: string;
   visibility?: ActivityVisibility;
 }
-
-const XP_PER_LEVEL = 300;
 
 function getInitials(name: string): string {
   const parts = name
@@ -158,11 +157,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const effectiveTodayYmd = todayYmd || formatLocalYMD(new Date());
   const effectiveStreak =
     typeof currentStreak === 'number' ? currentStreak : profile.currentStreak || 0;
-  const level = Math.max(1, profile.level || 1);
-  const totalXp = Math.max(0, profile.totalXp || 0);
-  const xpIntoLevel = totalXp % XP_PER_LEVEL;
-  const xpRemaining = XP_PER_LEVEL - xpIntoLevel;
-  const xpPct = Math.min(100, Math.round((xpIntoLevel / XP_PER_LEVEL) * 100));
+  const levelInfo = getLevelProgressInfo(profile.totalXp || 0, profile.level || 1);
+  const { level, totalXp, xpIntoLevel, xpRemaining, xpPct } = levelInfo;
   const displayName = profile.displayName?.trim() || 'Focus Pilot';
 
   useEffect(() => {
@@ -249,8 +245,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     [entries, habits, visibility, effectiveTodayYmd]
   );
   const lifetimeStats = useMemo(
-    () => computeLifetimeStats(entries, effectiveTodayYmd),
-    [entries, effectiveTodayYmd]
+    () => computeLifetimeStats(entries, effectiveTodayYmd, habits),
+    [entries, effectiveTodayYmd, habits]
   );
   const badges = useMemo(
     () =>
@@ -260,8 +256,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         currentStreak: effectiveStreak,
         level,
         todayYmd: effectiveTodayYmd,
+        habits,
       }),
-    [entries, tasks, effectiveStreak, level, effectiveTodayYmd]
+    [entries, tasks, effectiveStreak, level, effectiveTodayYmd, habits]
   );
 
   const unlockedBadgeCount = useMemo(
