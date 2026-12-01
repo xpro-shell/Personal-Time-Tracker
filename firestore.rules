@@ -43,6 +43,7 @@ service cloud.firestore {
              (!('topic' in data) || (data.topic is string && data.topic.size() <= 100)) &&
              (!('habitId' in data) || (data.habitId is string && data.habitId.size() <= 128)) &&
              (!('durationMinutes' in data) || data.durationMinutes is number) &&
+             (!('habitAmount' in data) || (data.habitAmount is number && data.habitAmount > 0)) &&
              (!('source' in data) || data.source in ['manual', 'shortcode', 'whatsapp_import']);
     }
 

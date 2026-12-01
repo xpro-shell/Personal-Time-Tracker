@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
-import { isEntryOnLocalDate } from '../lib/sessionRollover';
+import { getEntryAssignedDate, isEntryOnLocalDate } from '../lib/sessionRollover';
 import { CustomHabit, TimeEntry } from '../types/tracker';
 
 interface HabitCardProps {
@@ -40,6 +40,7 @@ interface HabitCardProps {
       startTimeIso?: string;
       endTimeIso?: string;
       durationMinutes?: number;
+      habitAmount?: number;
       replaceExisting?: boolean;
     }
   ) => void;
@@ -98,8 +99,17 @@ export const HabitCard: React.FC<HabitCardProps> = ({
   const trackingMode = habit.trackingMode || 'timed';
 
   // Find logged entries for today matching this specific habit
+  const selectedDay = new Date(`${selectedDate}T12:00:00`);
+  const weekStart = new Date(selectedDay);
+  weekStart.setDate(selectedDay.getDate() - ((selectedDay.getDay() + 6) % 7));
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekStart.getDate() + 6);
+  const weekStartYmd = `${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, '0')}-${String(weekStart.getDate()).padStart(2, '0')}`;
+  const weekEndYmd = `${weekEnd.getFullYear()}-${String(weekEnd.getMonth() + 1).padStart(2, '0')}-${String(weekEnd.getDate()).padStart(2, '0')}`;
+  const targetFrequency = habit.targetFrequency || 'daily';
   const matchingEntries = todayEntries.filter((e) => {
-    if (!isEntryOnLocalDate(e, selectedDate)) return false;
+    const entryDate = getEntryAssignedDate(e);
+    if (targetFrequency === 'weekly' ? entryDate < weekStartYmd || entryDate > weekEndYmd : !isEntryOnLocalDate(e, selectedDate)) return false;
     if (e.habitId) return e.habitId === habit.id;
     if (habit.isDefault) return e.type === habit.entryType;
     return (
@@ -118,12 +128,13 @@ export const HabitCard: React.FC<HabitCardProps> = ({
   const safeDefaultHours = habit.defaultDurationHours || 1;
   const safeDailyTargetMinutes = Math.max(
     15,
-    habit.dailyTargetMinutes || Math.round(safeDefaultHours * 60) || 60
+    (habit.dailyTargetMinutes || Math.round(safeDefaultHours * 60) || 60) * (targetFrequency === 'weekly' ? 7 : 1)
   );
   const targetHoursLabel = Math.round((safeDailyTargetMinutes / 60) * 10) / 10;
   const targetCount = Math.max(1, habit.dailyTargetCount || 3);
   const unitLabel = habit.unitLabel || 'times';
-  const completedCount = matchingEntries.length;
+  const completedCount = matchingEntries.reduce((sum, entry) => sum + (entry.habitAmount ?? 1), 0);
+  const [counterAmount, setCounterAmount] = useState(1);
 
   // Custom Time Window state
   const [showCustomTime, setShowCustomTime] = useState(false);
@@ -336,7 +347,7 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                 'Daily Check-off'
               ) : trackingMode === 'counter' ? (
                 <>
-                  Daily Target ·{' '}
+                  {targetFrequency === 'weekly' ? 'Weekly Target · ' : 'Daily Target · '}
                   <span className={colorStyles.accentText}>
                     {targetCount} {unitLabel}
                   </span>
@@ -412,9 +423,9 @@ export const HabitCard: React.FC<HabitCardProps> = ({
             <div className="flex items-center justify-between text-xs font-mono">
               <span className="label-scandi text-zinc-400">
                 {trackingMode === 'tick'
-                  ? 'Daily Status'
+                  ? `${targetFrequency === 'weekly' ? 'Weekly' : 'Daily'} Status`
                   : trackingMode === 'counter'
-                  ? 'Daily Count'
+                  ? `${targetFrequency === 'weekly' ? 'Weekly' : 'Daily'} Count`
                   : 'Daily Quota'}
               </span>
               <span className="text-zinc-100 tabular-nums font-semibold">
@@ -496,11 +507,12 @@ export const HabitCard: React.FC<HabitCardProps> = ({
         </div>
       ) : trackingMode === 'counter' ? (
         <div className="flex items-center gap-2 relative">
+          <input aria-label={`Amount to log in ${unitLabel}`} type="number" min="0.01" step="any" value={counterAmount} onChange={(e) => setCounterAmount(Math.max(0.01, parseFloat(e.target.value) || 0.01))} className="w-24 px-2 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100" />
           <button
             type="button"
             onClick={() => {
               playEarnedChime();
-              if (completedCount + 1 >= targetCount) {
+              if (completedCount + counterAmount >= targetCount) {
                 confetti({
                   particleCount: 40,
                   spread: 60,
@@ -508,14 +520,14 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                   colors: ['#a855f7', '#34d399', '#fbbf24', '#60a5fa', '#ffffff'],
                 });
               }
-              onLogCustomHabit(habit, { durationMinutes: 15 });
+              onLogCustomHabit(habit, { durationMinutes: 15, habitAmount: counterAmount });
             }}
             className={`interactive-press flex-1 flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
               completedCount >= targetCount ? colorStyles.btnActive : colorStyles.btnDefault
             }`}
           >
             <Plus className={`w-3.5 h-3.5 ${colorStyles.accentText}`} />
-            <span>Log +1 {unitLabel}</span>
+            <span>Log {counterAmount} {unitLabel}</span>
           </button>
         </div>
       ) : (

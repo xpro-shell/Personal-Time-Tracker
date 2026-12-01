@@ -28,6 +28,7 @@ export interface CustomHabit {
   trackingMode?: 'timed' | 'tick' | 'counter';
   dailyTargetCount?: number;
   unitLabel?: string;
+  targetFrequency?: 'daily' | 'weekly';
   isDefault?: boolean;
 }
 
@@ -59,6 +60,7 @@ export interface TimeEntry {
   startTime: string; // ISO string
   endTime?: string;   // ISO string (optional if active)
   durationMinutes?: number;
+  habitAmount?: number;
   assignedDate?: string; // Explicit YYYY-MM-DD owner date (survives post-midnight stop)
   notes?: SessionNote[];
   note?: string;
