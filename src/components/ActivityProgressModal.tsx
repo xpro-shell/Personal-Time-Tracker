@@ -225,6 +225,7 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
             timeframe={timeframe}
             template={template}
             habits={habits}
+            entries={effectiveEntries}
             isCosmicTheme={isCosmicTheme}
             isPearlTheme={isPearlTheme}
             viewDate={selectedDate}

@@ -12,9 +12,9 @@ interface WhatsNewModalProps {
 }
 
 const RELEASE_HIGHLIGHTS = [
-  'Simpler Progress screen with Total, Daily average, and Best day',
-  'One clear Minimal Bars chart with Selected and Today markers',
-  'Your data is untouched — all logs, XP, tasks, and habits remain safe',
+  'Progress Templates restored: Minimal Bars, Growth Cards & Studio Matrix',
+  'Analyzing channels: Effectiveness, Weekly Attendance (Done / Missed) & Custom Mix',
+  'Habit Conversion cues keep past hours intact when switching tracking modes',
   'Counter habits log exact amounts with 0 fake timed minutes',
 ];
 

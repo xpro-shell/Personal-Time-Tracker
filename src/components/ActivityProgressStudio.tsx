@@ -1,9 +1,11 @@
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUpDown,
   BarChart3,
   BookOpen,
   Calendar,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -11,9 +13,11 @@ import {
   Coffee,
   Heart,
   Laptop,
+  LayoutGrid,
   Moon,
   MoreHorizontal,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -26,6 +30,7 @@ import {
   getEntryTrackingMode,
   isNonTimedHabitEntry,
 } from '../lib/habitMatching';
+import { formatHabitModeLabel, getEffectiveHabitMode } from '../lib/habitModes';
 import {
   ActiveDeskTelemetry,
   ActivityFilterId,
@@ -41,11 +46,17 @@ import {
   ProgressTemplateId,
   ProgressTimeframe,
 } from '../lib/progressAnalytics';
-import { computeProgressSummary } from '../lib/progressSummary';
+import {
+  computeDataRepresentation,
+  PROGRESS_DATA_LENSES,
+  PROGRESS_METRIC_CATALOG,
+  ProgressDataLensId,
+  ProgressMetricId,
+} from '../lib/progressSummary';
 import { getEntryAssignedDate, isEntryOnLocalDate } from '../lib/sessionRollover';
 import { TimetablePeriod } from '../lib/timetableAndWorkspace';
 import { CustomHabit, TimeEntry, UserProfile, VaultEntry } from '../types/tracker';
-import { ActivityProgressChart } from './ActivityProgressChart';
+import { ActivityProgressChart, PROGRESS_TEMPLATES } from './ActivityProgressChart';
 import { formatLocalYMD } from './DateNavigator';
 import { RankPulseChatbot } from './RankPulseChatbot';
 import { UniverseBlackHoleCanvas } from './UniverseBlackHoleCanvas';
@@ -208,8 +219,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   selectedDate,
   activeActivityFilter,
   onChangeActivityFilter,
-  template: _template,
-  onChangeTemplate: _onChangeTemplate,
+  template,
+  onChangeTemplate,
   onDeleteEntry,
   onReassignEntryToPrevDay,
   activeDesk,
@@ -224,12 +235,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   isPearlTheme = false,
   visibility,
   rankPulseEnabled = true,
-  timetablePeriods: _timetablePeriods,
+  timetablePeriods,
 }) => {
-  void _template;
-  void _onChangeTemplate;
-  void _timetablePeriods;
-
   const deskEnabled = visibility?.deskTimer !== false;
   const breakBankEnabled = visibility?.breakBank !== false;
   const sleepEnabled = visibility?.sleep !== false;
@@ -250,6 +257,14 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
   const [timeframe, setTimeframe] = useState<ProgressTimeframe>('hours');
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
+  const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
+  const [isDataLensOpen, setIsDataLensOpen] = useState(false);
+  const [dataLensId, setDataLensId] = useState<ProgressDataLensId>('summary');
+  const [customMetrics, setCustomMetrics] = useState<ProgressMetricId[]>([
+    'effectiveness_pct',
+    'days_done_week',
+    'days_not_done_week',
+  ]);
   const [isMoreActivitiesOpen, setIsMoreActivitiesOpen] = useState(false);
   const [activitySearch, setActivitySearch] = useState('');
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -264,6 +279,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   const [liveTickMs, setLiveTickMs] = useState(() => Date.now());
 
   const studioRootRef = useRef<HTMLDivElement>(null);
+  const templateMenuRef = useRef<HTMLDivElement>(null);
+  const dataLensRef = useRef<HTMLDivElement>(null);
   const moreActivitiesRef = useRef<HTMLDivElement>(null);
   const calendarRef = useRef<HTMLDivElement>(null);
 
@@ -275,11 +292,23 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   }, [deskEnabled, activeDesk?.isDeskLoggedIn, activeDesk?.isDeskTimerPaused]);
 
   useEffect(() => {
-    if (!isMoreActivitiesOpen && !isCalendarOpen && !openSessionMenuId) {
+    if (
+      !isTemplateMenuOpen &&
+      !isDataLensOpen &&
+      !isMoreActivitiesOpen &&
+      !isCalendarOpen &&
+      !openSessionMenuId
+    ) {
       return;
     }
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
+      if (isTemplateMenuOpen && templateMenuRef.current && !templateMenuRef.current.contains(target)) {
+        setIsTemplateMenuOpen(false);
+      }
+      if (isDataLensOpen && dataLensRef.current && !dataLensRef.current.contains(target)) {
+        setIsDataLensOpen(false);
+      }
       if (isMoreActivitiesOpen && moreActivitiesRef.current && !moreActivitiesRef.current.contains(target)) {
         setIsMoreActivitiesOpen(false);
       }
@@ -292,7 +321,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [isMoreActivitiesOpen, isCalendarOpen, openSessionMenuId]);
+  }, [isTemplateMenuOpen, isDataLensOpen, isMoreActivitiesOpen, isCalendarOpen, openSessionMenuId]);
 
   const effectiveEntries = useMemo(
     () => buildEffectiveEntriesWithDesk(entries, activeDesk, liveTickMs, deskEnabled),
@@ -350,17 +379,53 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     [effectiveEntries, activityFilter, timeframe, viewDate, habits, visibility, liveTickMs]
   );
 
-  const summary = useMemo(
+  const representation = useMemo(
     () =>
-      computeProgressSummary({
+      computeDataRepresentation({
         series,
         entries: effectiveEntries,
         timeframe,
         viewDate,
         nowMs: liveTickMs,
+        activityFilter,
+        habits,
+        visibility,
+        timetablePeriods,
+        lensId: dataLensId,
+        customMetrics,
       }),
-    [series, effectiveEntries, timeframe, viewDate, liveTickMs]
+    [
+      series,
+      effectiveEntries,
+      timeframe,
+      viewDate,
+      liveTickMs,
+      activityFilter,
+      habits,
+      visibility,
+      timetablePeriods,
+      dataLensId,
+      customMetrics,
+    ]
   );
+
+  const activeTemplateDef =
+    PROGRESS_TEMPLATES.find((t) => t.id === template) || PROGRESS_TEMPLATES[0];
+
+  const handleToggleCustomMetric = (metricId: ProgressMetricId) => {
+    playDeskClick();
+    setDataLensId('custom');
+    setCustomMetrics((prev) => {
+      if (prev.includes(metricId)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((id) => id !== metricId);
+      }
+      if (prev.length >= 4) {
+        return [...prev.slice(1), metricId];
+      }
+      return [...prev, metricId];
+    });
+  };
 
   // Reset pagination when scope changes
   useEffect(() => {
@@ -616,7 +681,21 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       entry.type !== 'day_boundary' &&
       (Boolean(onReassignEntryToPrevDay) || Boolean(onDeleteEntry));
     const isMenuOpen = openSessionMenuId === entry.id;
-    const hasTagRow = entryMode === 'counter' || entryMode === 'tick' || isManualTag;
+    const hasConversionHistory = Boolean(
+      matchedHabit?.modeHistory && matchedHabit.modeHistory.length > 0
+    );
+    const currentHabitMode = matchedHabit ? getEffectiveHabitMode(matchedHabit) : null;
+    const isConvertedPhaseEntry = Boolean(
+      hasConversionHistory &&
+        entryMode === 'timed' &&
+        currentHabitMode &&
+        currentHabitMode !== 'timed'
+    );
+    const hasTagRow =
+      entryMode === 'counter' ||
+      entryMode === 'tick' ||
+      isManualTag ||
+      isConvertedPhaseEntry;
 
     return (
       <div
@@ -665,7 +744,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               </span>
             </div>
 
-            {/* Metadata row: Manual tag / non-timed mode indicator only (no efficiency, goal-share, or earned badges) */}
+            {/* Metadata row: Manual tag / non-timed mode indicator / converted phase indicator */}
             {hasTagRow && (
               <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono tabular-nums">
                 {entryMode === 'counter' ? (
@@ -675,6 +754,14 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                 ) : entryMode === 'tick' ? (
                   <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
                     Check-off · 0m timed
+                  </span>
+                ) : isConvertedPhaseEntry && currentHabitMode ? (
+                  <span
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300"
+                    title={`Logged during Timed phase before converting to ${formatHabitModeLabel(currentHabitMode)}`}
+                  >
+                    <ArrowLeftRight className="w-2.5 h-2.5 text-cyan-400" />
+                    <span>Hours phase · now {formatHabitModeLabel(currentHabitMode)}</span>
                   </span>
                 ) : null}
 
@@ -793,8 +880,12 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
         )}
 
-        {/* Top Header + Personalized Wish */}
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/10">
+        {/* Top Header + Personalized Wish + Chart Template Control */}
+        <div
+          className={`relative flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-white/10 ${
+            isTemplateMenuOpen ? 'z-30' : 'z-10'
+          }`}
+        >
           <div className="flex items-start gap-3.5">
             <div
               className={`p-3 rounded-xl border mt-0.5 shrink-0 transition-all duration-300 ${
@@ -815,6 +906,74 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               <p className="text-xs font-mono font-semibold text-cyan-200/95 tracking-wide pt-0.5 tabular-nums">
                 {viewDate}
               </p>
+            </div>
+          </div>
+
+          {/* Right Control: Chart Template Dropdown */}
+          <div className="flex flex-col items-stretch sm:items-end shrink-0">
+            <div className="relative" ref={templateMenuRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  setIsDataLensOpen(false);
+                  setIsTemplateMenuOpen((o) => !o);
+                }}
+                aria-expanded={isTemplateMenuOpen}
+                className={`w-full sm:w-auto flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                  isPearlTheme
+                    ? 'bg-[#fbf7f9] border-[#e6d3dc] text-[#2b1624] hover:border-[#be123c]/60'
+                    : 'bg-zinc-950/85 border-zinc-700/80 text-zinc-200 hover:border-cyan-400/60 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <LayoutGrid className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="text-zinc-400">Template:</span>
+                  <span className="font-semibold text-white truncate">{activeTemplateDef.name}</span>
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform ${
+                    isTemplateMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {isTemplateMenuOpen && (
+                <div className="absolute right-0 mt-2 w-72 p-2 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl z-40 space-y-1">
+                  <div className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    Chart Templates
+                  </div>
+                  {PROGRESS_TEMPLATES.map((tpl) => {
+                    const isActive = tpl.id === template;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          playDeskClick();
+                          onChangeTemplate(tpl.id);
+                          setIsTemplateMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-xl border transition-colors flex items-start justify-between gap-2 cursor-pointer ${
+                          isActive
+                            ? isPearlTheme
+                              ? 'bg-[#fff5f8] border-[#be123c]/60 text-[#2b1624]'
+                              : 'bg-cyan-500/15 border-cyan-400/50 text-white'
+                            : 'border-transparent hover:bg-zinc-900/75 text-zinc-200'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold">{tpl.name}</div>
+                          <div className="text-[11px] text-zinc-400 leading-snug mt-0.5">
+                            {tpl.tagline}
+                          </div>
+                        </div>
+                        {isActive && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -950,118 +1109,277 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           );
         })()}
 
-        {/* Control Row 1: Capped 6 Activity Chips + Searchable "More (N)" Popover */}
+        {/* Control Row 1: Activity Chips (Left) + Analyzing Channels Selector (Right, directly above Date Today) */}
         <div
-          className={`relative flex flex-wrap items-center gap-2 ${
-            isMoreActivitiesOpen ? 'z-30' : 'z-10'
+          className={`relative flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 ${
+            isMoreActivitiesOpen || isDataLensOpen ? 'z-40' : 'z-10'
           }`}
         >
-          <div
-            role="tablist"
-            aria-label="Filter progress by activity"
-            className="flex flex-wrap items-center gap-2 min-w-0"
-          >
-            {visibleActivities.map((act) => {
-              const isSelected = activityFilter === act.id;
-              return (
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div
+              role="tablist"
+              aria-label="Filter progress by activity"
+              className="flex flex-wrap items-center gap-2 min-w-0"
+            >
+              {visibleActivities.map((act) => {
+                const isSelected = activityFilter === act.id;
+                return (
+                  <button
+                    key={act.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    title={act.label}
+                    onClick={() => {
+                      playDeskClick();
+                      setActivityFilter(act.id);
+                      setSelectedBucketKey(null);
+                    }}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-all duration-150 active:scale-[0.97] max-w-[145px] sm:max-w-[175px] cursor-pointer ${
+                      isSelected
+                        ? isPearlTheme
+                          ? 'bg-[#be123c] text-[#ffffff] border-[#be123c] font-semibold shadow-xs'
+                          : 'bg-white text-zinc-950 border-white font-semibold shadow-[0_2px_14px_rgba(255,255,255,0.22)]'
+                        : 'bg-zinc-950/60 text-zinc-200 border-zinc-700/80 hover:bg-zinc-900/90 hover:text-white hover:border-zinc-500'
+                    }`}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: isSelected && isPearlTheme ? '#ffffff' : act.colorHex }}
+                    />
+                    <span className="truncate">{act.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {overflowActivities.length > 0 && (
+              <div className="relative" ref={moreActivitiesRef}>
                 <button
-                  key={act.id}
                   type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  title={act.label}
                   onClick={() => {
                     playDeskClick();
-                    setActivityFilter(act.id);
-                    setSelectedBucketKey(null);
+                    setIsCalendarOpen(false);
+                    setIsDataLensOpen(false);
+                    setIsMoreActivitiesOpen((o) => !o);
                   }}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-all duration-150 active:scale-[0.97] max-w-[145px] sm:max-w-[175px] cursor-pointer ${
-                    isSelected
-                      ? isPearlTheme
-                        ? 'bg-[#be123c] text-[#ffffff] border-[#be123c] font-semibold shadow-xs'
-                        : 'bg-white text-zinc-950 border-white font-semibold shadow-[0_2px_14px_rgba(255,255,255,0.22)]'
-                      : 'bg-zinc-950/60 text-zinc-200 border-zinc-700/80 hover:bg-zinc-900/90 hover:text-white hover:border-zinc-500'
-                  }`}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border bg-zinc-950/75 text-zinc-200 border-zinc-700/80 hover:border-cyan-400/70 hover:text-white transition-colors cursor-pointer"
                 >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: isSelected && isPearlTheme ? '#ffffff' : act.colorHex }}
-                  />
-                  <span className="truncate">{act.label}</span>
+                  <span>More ({overflowActivities.length})</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isMoreActivitiesOpen ? 'rotate-180' : ''}`} />
                 </button>
-              );
-            })}
+
+                {isMoreActivitiesOpen && (
+                  <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 p-2.5 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl z-30 space-y-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={activitySearch}
+                        onChange={(e) => setActivitySearch(e.target.value)}
+                        placeholder="Search activities..."
+                        className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[var(--surface-well)] border border-zinc-700/80 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                    <div className="max-h-56 overflow-y-auto space-y-1 pr-0.5">
+                      {filteredSearchActivities.length > 0 ? (
+                        filteredSearchActivities.map((act) => {
+                          const isSel = act.id === activityFilter;
+                          return (
+                            <button
+                              key={act.id}
+                              type="button"
+                              onClick={() => {
+                                playDeskClick();
+                                setActivityFilter(act.id);
+                                setSelectedBucketKey(null);
+                                setIsMoreActivitiesOpen(false);
+                                setActivitySearch('');
+                              }}
+                              className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                                isSel
+                                  ? 'bg-cyan-500/18 text-white font-semibold'
+                                  : 'text-zinc-200 hover:bg-zinc-900/70'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: act.colorHex }}
+                                />
+                                <span className="truncate">{act.label}</span>
+                              </div>
+                              <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                                {formatMinutesHm(act.dailyTargetMinutes)}
+                              </span>
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div className="py-3 text-center text-[11px] text-zinc-400">No matching activities</div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {overflowActivities.length > 0 && (
-            <div className="relative" ref={moreActivitiesRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  playDeskClick();
-                  setIsCalendarOpen(false);
-                  setIsMoreActivitiesOpen((o) => !o);
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border bg-zinc-950/75 text-zinc-200 border-zinc-700/80 hover:border-cyan-400/70 hover:text-white transition-colors cursor-pointer"
-              >
-                <span>More ({overflowActivities.length})</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isMoreActivitiesOpen ? 'rotate-180' : ''}`} />
-              </button>
+          {/* Analyzing Channels (Data Representation Selector) positioned right above the Date Today bar */}
+          <div className="relative self-start lg:self-auto shrink-0" ref={dataLensRef}>
+            <button
+              type="button"
+              onClick={() => {
+                playDeskClick();
+                setIsTemplateMenuOpen(false);
+                setIsMoreActivitiesOpen(false);
+                setIsCalendarOpen(false);
+                setIsDataLensOpen((o) => !o);
+              }}
+              aria-expanded={isDataLensOpen}
+              className={`group flex items-center justify-between gap-2.5 px-3.5 py-1.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
+                dataLensId !== 'summary'
+                  ? isPearlTheme
+                    ? 'bg-[#fff5f8] border-[#be123c]/65 text-[#2b1624] shadow-xs'
+                    : 'bg-gradient-to-r from-emerald-500/14 via-cyan-500/12 to-zinc-950/90 border-emerald-400/50 text-white shadow-[0_0_20px_-10px_rgba(52,211,153,0.55)]'
+                  : isPearlTheme
+                  ? 'bg-[#fbf7f9] border-[#e6d3dc] text-[#2b1624] hover:border-[#be123c]/60'
+                  : 'bg-zinc-950/90 border-zinc-700/85 text-zinc-200 hover:border-emerald-400/55 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="w-5 h-5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
+                  <SlidersHorizontal className="w-3 h-3 text-emerald-400" />
+                </span>
+                <span className="text-zinc-400 whitespace-nowrap">Analyzing channels:</span>
+                <span className="font-semibold text-white truncate max-w-[165px]">
+                  {representation.lensName}
+                </span>
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-150 ${
+                  isDataLensOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
 
-              {isMoreActivitiesOpen && (
-                <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 p-2.5 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl z-30 space-y-2">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={activitySearch}
-                      onChange={(e) => setActivitySearch(e.target.value)}
-                      placeholder="Search activities..."
-                      className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[var(--surface-well)] border border-zinc-700/80 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-cyan-400"
-                    />
+            {isDataLensOpen && (
+              <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-2 w-[min(calc(100vw-2.5rem),400px)] max-h-[75vh] overflow-y-auto p-3.5 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl z-50 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800/85">
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Analyzing Channels</span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      Choose a preset view or customize your insight cards
+                    </p>
                   </div>
-                  <div className="max-h-56 overflow-y-auto space-y-1 pr-0.5">
-                    {filteredSearchActivities.length > 0 ? (
-                      filteredSearchActivities.map((act) => {
-                        const isSel = act.id === activityFilter;
-                        return (
-                          <button
-                            key={act.id}
-                            type="button"
-                            onClick={() => {
-                              playDeskClick();
-                              setActivityFilter(act.id);
-                              setSelectedBucketKey(null);
-                              setIsMoreActivitiesOpen(false);
-                              setActivitySearch('');
-                            }}
-                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                              isSel
-                                ? 'bg-cyan-500/18 text-white font-semibold'
-                                : 'text-zinc-200 hover:bg-zinc-900/70'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0"
-                                style={{ backgroundColor: act.colorHex }}
-                              />
-                              <span className="truncate">{act.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      setDataLensId('summary');
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-mono border transition-colors cursor-pointer shrink-0 ${
+                      dataLensId === 'summary'
+                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300 font-semibold'
+                        : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    Auto · Summary
+                  </button>
+                </div>
+
+                {/* Presets */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    Preset Channels
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {PROGRESS_DATA_LENSES.map((lens) => {
+                      const isActive = dataLensId === lens.id;
+                      return (
+                        <button
+                          key={lens.id}
+                          type="button"
+                          onClick={() => {
+                            playDeskClick();
+                            setDataLensId(lens.id);
+                            setIsDataLensOpen(false);
+                          }}
+                          className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                            isActive
+                              ? isPearlTheme
+                                ? 'bg-[#fff5f8] border-[#be123c]/70 text-[#2b1624]'
+                                : 'bg-zinc-900 border-cyan-400/65 text-white'
+                              : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold">{lens.name}</div>
+                            <div className="text-[11px] text-zinc-400 leading-snug mt-0.5">
+                              {lens.tagline}
                             </div>
-                            <span className="text-[10px] font-mono text-zinc-400 shrink-0">
-                              {formatMinutesHm(act.dailyTargetMinutes)}
-                            </span>
-                          </button>
-                        );
-                      })
-                    ) : (
-                      <div className="py-3 text-center text-[11px] text-zinc-400">No matching activities</div>
-                    )}
+                          </div>
+                          {isActive && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              )}
-            </div>
-          )}
+
+                {/* Custom Mix */}
+                <div className="pt-2 border-t border-zinc-800/85 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                      Custom Mix (Pick 1–4 Metrics)
+                    </span>
+                    <span className="text-[10px] font-mono text-cyan-300">
+                      {dataLensId === 'custom' ? `${customMetrics.length} selected` : 'Click to customize'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {PROGRESS_METRIC_CATALOG.map((m) => {
+                      const isIncluded =
+                        dataLensId === 'custom'
+                          ? customMetrics.includes(m.id)
+                          : representation.cards.some((c) => c.id === m.id);
+                      const preview = representation.metricValues[m.id];
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => handleToggleCustomMetric(m.id)}
+                          className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                            dataLensId === 'custom' && isIncluded
+                              ? isPearlTheme
+                                ? 'bg-[#fff5f8] border-[#be123c]/70 text-[#2b1624]'
+                                : 'bg-zinc-800/90 border-cyan-400/65 text-white'
+                              : isIncluded
+                              ? 'bg-zinc-900/90 border-emerald-500/35 text-zinc-100'
+                              : 'bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-semibold truncate">{m.label}</span>
+                            {dataLensId === 'custom' && isIncluded && (
+                              <Check className="w-3 h-3 text-cyan-400 shrink-0" />
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono font-bold text-emerald-400 truncate mt-0.5 tabular-nums">
+                            {preview?.value || '-'}
+                          </div>
+                          <div className="text-[9px] text-zinc-500 truncate mt-0.5">{m.hint}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Control Row 2 (Dedicated Row): Timeframe Tabs + Independent Date Mover */}
@@ -1236,27 +1554,150 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
         </div>
 
-        {/* Calm Summary Row of 3 plain numbers (no percentages, no arrows, no bars) */}
-        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
-          {summary.items.map((item) => (
-            <div
-              key={item.label}
-              className={`px-4 py-3 rounded-xl border flex items-center justify-between sm:block gap-3 transition-colors ${cardSurfaceCls}`}
-            >
-              <span className="label-scandi text-zinc-400 block shrink-0">{item.label}</span>
-              <span className="font-mono text-base sm:text-lg font-semibold text-white tabular-nums sm:mt-1 block truncate">
-                {item.value}
-              </span>
+        {/* Analyzing Channels Quick Switcher + Representation Insight Cards */}
+        <div className="relative z-10 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3 h-3 text-emerald-400" />
+              <span>Analyzing channels · {representation.lensName}</span>
+            </span>
+
+            <div className="flex flex-wrap items-center gap-1">
+              {PROGRESS_DATA_LENSES.map((lens) => {
+                const isSelectedLens = dataLensId === lens.id;
+                const shortLabel =
+                  lens.id === 'summary'
+                    ? 'Summary'
+                    : lens.id === 'effectiveness'
+                    ? 'Effectiveness'
+                    : lens.id === 'attendance'
+                    ? 'Done / Not Done'
+                    : 'Focus';
+                return (
+                  <button
+                    key={lens.id}
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      setDataLensId(lens.id);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                      isSelectedLens
+                        ? isPearlTheme
+                          ? 'bg-[#be123c] text-[#ffffff] border-[#be123c] font-semibold'
+                          : 'bg-cyan-400/18 text-cyan-200 border-cyan-400/55 font-semibold'
+                        : 'bg-zinc-950/60 text-zinc-400 border-zinc-800/80 hover:text-zinc-200 hover:border-zinc-700'
+                    }`}
+                  >
+                    {shortLabel}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  setIsTemplateMenuOpen(false);
+                  setIsDataLensOpen(true);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                  dataLensId === 'custom'
+                    ? isPearlTheme
+                      ? 'bg-[#be123c] text-[#ffffff] border-[#be123c] font-semibold'
+                      : 'bg-emerald-400/18 text-emerald-200 border-emerald-400/55 font-semibold'
+                    : 'bg-zinc-950/60 text-zinc-400 border-zinc-800/80 hover:text-zinc-200 hover:border-zinc-700'
+                }`}
+              >
+                {dataLensId === 'custom' ? `Custom (${customMetrics.length})` : 'Customize'}
+              </button>
             </div>
-          ))}
+          </div>
+
+          <div
+            className={`grid grid-cols-1 ${
+              representation.cards.length >= 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
+            } gap-2.5 sm:gap-3 text-xs`}
+          >
+            {representation.cards.map((item) => {
+              const valueToneCls =
+                item.tone === 'positive'
+                  ? 'text-emerald-400'
+                  : item.tone === 'warning'
+                  ? 'text-amber-300'
+                  : item.tone === 'accent'
+                  ? 'text-cyan-300'
+                  : 'text-white';
+
+              return (
+                <div
+                  key={item.id || item.label}
+                  className={`px-4 py-3 rounded-xl border space-y-1.5 transition-colors ${cardSurfaceCls}`}
+                >
+                  <div className="flex items-center justify-between gap-2 sm:block">
+                    <span className="label-scandi text-zinc-400 block shrink-0">{item.label}</span>
+                    <span
+                      className={`font-mono text-base sm:text-lg font-semibold tabular-nums sm:mt-1 block truncate ${valueToneCls}`}
+                    >
+                      {item.value}
+                    </span>
+                  </div>
+
+                  {item.sublabel && (
+                    <div className="text-[11px] font-sans text-zinc-400 truncate">
+                      {item.sublabel}
+                    </div>
+                  )}
+
+                  {typeof item.progressPct === 'number' && (
+                    <div className="h-1 w-full rounded-full bg-zinc-900 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, item.progressPct))}%`,
+                          backgroundColor: series.activity.colorHex,
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {item.weekDots && item.weekDots.length === 7 && (
+                    <div className="flex items-center gap-1 pt-0.5">
+                      {item.weekDots.map((dot) => (
+                        <div
+                          key={dot.ymd}
+                          title={`${dot.dayShort} (${dot.ymd}): ${dot.status === 'done' ? 'Done' : dot.status === 'missed' ? 'Not done' : 'Upcoming'}`}
+                          className="flex-1 flex flex-col items-center gap-0.5"
+                        >
+                          <span
+                            className={`h-1.5 w-full rounded-full ${
+                              dot.status === 'done'
+                                ? 'bg-emerald-400'
+                                : dot.status === 'missed'
+                                ? 'bg-rose-400/55'
+                                : 'bg-zinc-800'
+                            }`}
+                          />
+                          <span className="text-[8px] font-mono text-zinc-500 leading-none">
+                            {dot.dayShort.slice(0, 1)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Interactive Graph Canvas (Minimal Bars only) */}
+        {/* Interactive Graph Canvas */}
         <div className="relative z-10">
           <ActivityProgressChart
             series={series}
             timeframe={timeframe}
-            template="clean-bars"
+            template={template}
+            habits={habits}
+            entries={effectiveEntries}
             isCosmicTheme={isCosmosTemplate}
             isPearlTheme={isPearlTheme}
             viewDate={viewDate}

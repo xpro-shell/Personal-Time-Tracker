@@ -934,4 +934,169 @@ test('Habit modeHistory helpers, habit normalization, and ProgressPrefs detailsO
   );
 });
 
+test('Data Lens representations (Effectiveness, Weekly Done/Not Done, Custom Mix) work for timed, counter, and converted habits', async () => {
+  const { computeDataRepresentation, computeProgressSummary } = await import('../src/lib/progressSummary');
+
+  const riyazConverted: CustomHabit = {
+    id: 'habit_riyaz_conv',
+    name: 'Riyaz',
+    shortcode: 'riya',
+    entryType: 'habit',
+    trackingMode: 'tick',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    colorTheme: 'purple',
+    iconType: 'music',
+    modeHistory: [{ date: '2026-12-01', from: 'timed', to: 'tick' }],
+  };
+  const waterCounter: CustomHabit = {
+    id: 'habit_water_lens',
+    name: 'Water',
+    shortcode: 'water',
+    entryType: 'habit',
+    trackingMode: 'counter',
+    targetFrequency: 'daily',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    dailyTargetCount: 5000,
+    unitLabel: 'ml',
+    colorTheme: 'blue',
+    iconType: 'sparkles',
+  };
+  const habits = [riyazConverted, waterCounter];
+
+  // Week of Mon 2026-11-30 .. Sun 2026-12-06, with "now" = Wed 2026-12-02 18:00
+  const nowWed = new Date('2026-12-02T18:00:00').getTime();
+  const entries: TimeEntry[] = [
+    {
+      id: 'riyaz_mon_timed',
+      userId: 'u',
+      type: 'habit',
+      action: 'stop',
+      topic: 'Riyaz',
+      habitId: riyazConverted.id,
+      trackingMode: 'timed',
+      startTime: '2026-11-30T08:00:00',
+      endTime: '2026-11-30T10:00:00',
+      durationMinutes: 120,
+      assignedDate: '2026-11-30',
+      source: 'manual',
+      createdAt: '2026-11-30T10:00:00.000Z',
+    },
+    {
+      id: 'riyaz_tue_tick',
+      userId: 'u',
+      type: 'habit',
+      action: 'tick',
+      topic: 'Riyaz',
+      habitId: riyazConverted.id,
+      trackingMode: 'tick',
+      startTime: '2026-12-01T09:00:00',
+      endTime: '2026-12-01T09:00:00',
+      durationMinutes: 0,
+      assignedDate: '2026-12-01',
+      source: 'manual',
+      createdAt: '2026-12-01T09:00:00.000Z',
+    },
+    {
+      id: 'water_wed',
+      userId: 'u',
+      type: 'habit',
+      action: 'tick',
+      topic: 'Water',
+      habitId: waterCounter.id,
+      trackingMode: 'counter',
+      habitAmount: 2500,
+      unit: 'ml',
+      startTime: '2026-12-02T10:00:00',
+      endTime: '2026-12-02T10:00:00',
+      durationMinutes: 0,
+      assignedDate: '2026-12-02',
+      source: 'manual',
+      createdAt: '2026-12-02T10:00:00.000Z',
+    },
+  ];
+
+  // 1. Converted habit: Monday timed (2h kept intact) + Tuesday tick, Wednesday missed -> 2/3 done, 1 not done
+  const riyazSeries = buildProgressSeries({
+    entries,
+    activityFilter: `habit:${riyazConverted.id}`,
+    timeframe: 'week',
+    selectedDate: '2026-12-02',
+    habits,
+    nowMs: nowWed,
+  });
+  assert.equal(riyazSeries.totalMinutes, 120);
+
+  const summaryRes = computeProgressSummary({
+    series: riyazSeries,
+    entries,
+    timeframe: 'week',
+    viewDate: '2026-12-02',
+    nowMs: nowWed,
+  });
+  assert.equal(summaryRes.items[0].value, '2h');
+
+  const riyazAttendance = computeDataRepresentation({
+    series: riyazSeries,
+    entries,
+    timeframe: 'week',
+    viewDate: '2026-12-02',
+    nowMs: nowWed,
+    activityFilter: `habit:${riyazConverted.id}`,
+    habits,
+    lensId: 'attendance',
+  });
+  assert.equal(riyazAttendance.weeklyAttendance.doneCount, 2);
+  assert.equal(riyazAttendance.weeklyAttendance.notDoneCount, 1);
+  assert.equal(riyazAttendance.weeklyAttendance.elapsedCount, 3);
+  assert.deepEqual(riyazAttendance.weeklyAttendance.missedDayNames, ['Wed']);
+  assert.equal(riyazAttendance.cards[0].value, '2 / 3 days');
+  assert.equal(riyazAttendance.cards[1].value, '1 day');
+  assert.equal(riyazAttendance.cards[1].sublabel, 'Missed: Wed');
+
+  // 2. Counter habit effectiveness (Water 2500 / 5000 ml on Wed -> 50%)
+  const waterHoursSeries = buildProgressSeries({
+    entries,
+    activityFilter: `habit:${waterCounter.id}`,
+    timeframe: 'hours',
+    selectedDate: '2026-12-02',
+    habits,
+    nowMs: nowWed,
+  });
+  const waterEff = computeDataRepresentation({
+    series: waterHoursSeries,
+    entries,
+    timeframe: 'hours',
+    viewDate: '2026-12-02',
+    nowMs: nowWed,
+    activityFilter: `habit:${waterCounter.id}`,
+    habits,
+    lensId: 'effectiveness',
+  });
+  assert.equal(waterEff.cards[0].label, 'Effectiveness');
+  assert.equal(waterEff.cards[0].value, '50%');
+  assert.equal(waterEff.cards[0].sublabel, '2,500 / 5,000 ml');
+  assert.equal(waterEff.cards[1].value, '2,500 ml left');
+
+  // 3. Custom mix lens supports up to 4 user-chosen metrics
+  const customRes = computeDataRepresentation({
+    series: riyazSeries,
+    entries,
+    timeframe: 'week',
+    viewDate: '2026-12-02',
+    nowMs: nowWed,
+    activityFilter: `habit:${riyazConverted.id}`,
+    habits,
+    lensId: 'custom',
+    customMetrics: ['days_done_week', 'days_not_done_week', 'longest_session', 'sessions_count'],
+  });
+  assert.equal(customRes.lensId, 'custom');
+  assert.equal(customRes.cards.length, 4);
+  assert.equal(customRes.cards[2].value, '2h');
+  assert.equal(customRes.cards[3].value, '2');
+});
+
+
 
