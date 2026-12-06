@@ -8,12 +8,14 @@ export interface ProgressPrefs {
   gapStartHour: number;
   gapEndHour: number;
   showGapsCard: boolean;
+  detailsOpen?: boolean;
 }
 
 export const DEFAULT_PROGRESS_PREFS: ProgressPrefs = {
   gapStartHour: 6,
   gapEndHour: 23,
   showGapsCard: true,
+  detailsOpen: false,
 };
 
 export interface GapInterval {
@@ -46,6 +48,10 @@ export function validateProgressPrefs(raw: unknown): ProgressPrefs {
     typeof rec.showGapsCard === 'boolean'
       ? rec.showGapsCard
       : DEFAULT_PROGRESS_PREFS.showGapsCard;
+  const detailsOpen =
+    typeof rec.detailsOpen === 'boolean'
+      ? rec.detailsOpen
+      : DEFAULT_PROGRESS_PREFS.detailsOpen;
 
   gapStartHour = Math.max(0, Math.min(22, gapStartHour));
   gapEndHour = Math.max(1, Math.min(24, gapEndHour));
@@ -54,9 +60,10 @@ export function validateProgressPrefs(raw: unknown): ProgressPrefs {
       gapStartHour: DEFAULT_PROGRESS_PREFS.gapStartHour,
       gapEndHour: DEFAULT_PROGRESS_PREFS.gapEndHour,
       showGapsCard,
+      detailsOpen,
     };
   }
-  return { gapStartHour, gapEndHour, showGapsCard };
+  return { gapStartHour, gapEndHour, showGapsCard, detailsOpen };
 }
 
 export function readProgressPrefs(): ProgressPrefs {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { computeGaps } from '../src/lib/gaps';
+import { computeGaps, validateProgressPrefs } from '../src/lib/gaps';
 import { buildGrowthAnalyticsSnapshot } from '../src/lib/growthChatbotEngine';
 import { HABIT_LIBRARY_TEMPLATES } from '../src/components/CustomHabitsManager';
 import {
@@ -16,6 +16,12 @@ import {
   getHabitProgressOnDate,
   normalizeAndDeduplicateHabits,
 } from '../src/lib/habitMatching';
+import {
+  getHabitModeChangesInRange,
+  getHabitModeOnDate,
+  recordHabitModeChange,
+  sanitizeHabitModeHistory,
+} from '../src/lib/habitModes';
 import { computeLifetimeStats, computeStrengths } from '../src/lib/identity';
 import {
   buildProgressSeries,
@@ -830,4 +836,102 @@ test('Habits Update: 15 Habit Library templates, uncapped >100 targets, habitAmo
   assert.equal(weeklyProgress.completedCount, 35000);
   assert.equal(weeklyProgress.completed, true);
 });
+
+test('Habit modeHistory helpers, habit normalization, and ProgressPrefs detailsOpen defaults', () => {
+  // 1. sanitizeHabitModeHistory validates calendar dates, drops no-ops, merges same-day, sorts, caps at 20
+  const invalidAndMixed = [
+    { date: '2026-02-31', from: 'timed', to: 'tick' }, // invalid calendar date
+    { date: '2026-11-28', from: 'tick', to: 'tick' }, // no-op
+    { date: '2026-11-29', from: 'timed', to: 'counter' },
+    { date: '2026-11-29', from: 'counter', to: 'tick' }, // same-day merge -> timed to tick
+    { date: '2026-11-25', from: 'counter', to: 'timed' }, // out-of-order earlier switch
+    { date: '2026-11-25', from: 'timed', to: 'counter' }, // roundtrip cancellation on 2026-11-25
+  ];
+  assert.deepEqual(sanitizeHabitModeHistory(invalidAndMixed), [
+    { date: '2026-11-29', from: 'timed', to: 'tick' },
+  ]);
+
+  const manyChanges = Array.from({ length: 25 }, (_, i) => ({
+    date: `2026-10-${String(i + 1).padStart(2, '0')}`,
+    from: i % 2 === 0 ? 'timed' : 'tick',
+    to: i % 2 === 0 ? 'tick' : 'timed',
+  }));
+  const capped = sanitizeHabitModeHistory(manyChanges);
+  assert.equal(capped.length, 20);
+  assert.equal(capped[0].date, '2026-10-06');
+  assert.equal(capped[19].date, '2026-10-25');
+
+  // 2. recordHabitModeChange: no-op unchanged, same-day roundtrip cancels, cross-day appends
+  const baseHabit: CustomHabit = {
+    id: 'habit_riyaz',
+    name: 'Riyaz',
+    shortcode: 'riya',
+    entryType: 'habit',
+    trackingMode: 'timed',
+    defaultDurationHours: 1,
+    dailyTargetMinutes: 60,
+    colorTheme: 'emerald',
+    iconType: 'sparkles',
+  };
+  assert.equal(recordHabitModeChange(baseHabit, 'timed', '2026-12-01'), undefined);
+
+  const afterTick = recordHabitModeChange(baseHabit, 'tick', '2026-12-01');
+  assert.deepEqual(afterTick, [{ date: '2026-12-01', from: 'timed', to: 'tick' }]);
+
+  const roundtripSameDay = recordHabitModeChange(
+    { trackingMode: 'tick', modeHistory: afterTick },
+    'timed',
+    '2026-12-01'
+  );
+  assert.equal(roundtripSameDay, undefined);
+
+  const nextDaySwitchBack = recordHabitModeChange(
+    { trackingMode: 'tick', modeHistory: afterTick },
+    'counter',
+    '2026-12-02'
+  );
+  assert.deepEqual(nextDaySwitchBack, [
+    { date: '2026-12-01', from: 'timed', to: 'tick' },
+    { date: '2026-12-02', from: 'tick', to: 'counter' },
+  ]);
+
+  // 3. getHabitModeOnDate & getHabitModeChangesInRange
+  const convertedHabit: CustomHabit = {
+    ...baseHabit,
+    trackingMode: 'counter',
+    modeHistory: nextDaySwitchBack,
+  };
+  assert.equal(getHabitModeOnDate(convertedHabit, '2026-11-30'), 'timed');
+  assert.equal(getHabitModeOnDate(convertedHabit, '2026-12-01'), 'tick');
+  assert.equal(getHabitModeOnDate(convertedHabit, '2026-12-02'), 'counter');
+  assert.equal(getHabitModeOnDate(convertedHabit, '2026-12-05'), 'counter');
+  assert.deepEqual(getHabitModeChangesInRange(convertedHabit, '2026-12-01', '2026-12-01'), [
+    { date: '2026-12-01', from: 'timed', to: 'tick' },
+  ]);
+
+  // 4. normalizeAndDeduplicateHabits keeps sanitized modeHistory and omits empty modeHistory
+  const [cleanUntouched, cleanConverted] = normalizeAndDeduplicateHabits([
+    baseHabit,
+    {
+      ...convertedHabit,
+      id: 'habit_riyaz_2',
+      shortcode: 'riy2',
+      modeHistory: [...(nextDaySwitchBack ?? []), { date: '2026-99-99', from: 'timed', to: 'tick' }],
+    },
+  ]);
+  assert.equal('modeHistory' in cleanUntouched, false);
+  assert.deepEqual(cleanConverted.modeHistory, nextDaySwitchBack);
+
+  // 5. validateProgressPrefs defaults missing detailsOpen to false, invalid range keeps detailsOpen
+  assert.equal(validateProgressPrefs({ gapStartHour: 7, gapEndHour: 22, showGapsCard: true }).detailsOpen, false);
+  assert.equal(
+    validateProgressPrefs({ gapStartHour: 7, gapEndHour: 22, showGapsCard: false, detailsOpen: true }).detailsOpen,
+    true
+  );
+  assert.equal(
+    validateProgressPrefs({ gapStartHour: 23, gapEndHour: 5, showGapsCard: true, detailsOpen: true }).detailsOpen,
+    true
+  );
+});
+
 

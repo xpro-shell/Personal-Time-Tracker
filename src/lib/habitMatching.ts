@@ -1,4 +1,5 @@
 import { ActiveSession, CustomHabit, TimeEntry } from '../types/tracker';
+import { sanitizeHabitModeHistory } from './habitModes';
 import {
   formatLocalYMD,
   getEntryAssignedDate,
@@ -100,11 +101,15 @@ export function normalizeAndDeduplicateHabits(habits: CustomHabit[]): CustomHabi
       raw.targetFrequency === 'weekly' || raw.targetFrequency === 'daily'
         ? { targetFrequency: raw.targetFrequency }
         : {};
+    const cleanedHistory = sanitizeHabitModeHistory(raw.modeHistory);
+    const modeHistoryPatch = cleanedHistory.length > 0 ? { modeHistory: cleanedHistory } : {};
 
     if (trackingMode === 'tick') {
+      const { modeHistory: _drop, ...restRaw } = raw;
       normalized.push({
-        ...raw,
+        ...restRaw,
         ...frequencyPatch,
+        ...modeHistoryPatch,
         id: safeId,
         trackingMode: 'tick',
         defaultDurationHours: 0,
@@ -113,9 +118,11 @@ export function normalizeAndDeduplicateHabits(habits: CustomHabit[]): CustomHabi
     } else if (trackingMode === 'counter') {
       const targetCount = Math.max(1, Math.round(Number(raw.dailyTargetCount) || 1));
       const unitLabel = (raw.unitLabel || '').trim() || 'times';
+      const { modeHistory: _drop, ...restRaw } = raw;
       normalized.push({
-        ...raw,
+        ...restRaw,
         ...frequencyPatch,
+        ...modeHistoryPatch,
         id: safeId,
         trackingMode: 'counter',
         defaultDurationHours: 0,
@@ -131,9 +138,11 @@ export function normalizeAndDeduplicateHabits(habits: CustomHabit[]): CustomHabi
         raw.defaultDurationHours > 0
           ? raw.defaultDurationHours
           : Number((safeTargetMinutes / 60).toFixed(2));
+      const { modeHistory: _drop, ...restRaw } = raw;
       normalized.push({
-        ...raw,
+        ...restRaw,
         ...frequencyPatch,
+        ...modeHistoryPatch,
         id: safeId,
         trackingMode: 'timed',
         dailyTargetMinutes: safeTargetMinutes,

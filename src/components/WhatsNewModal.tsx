@@ -2,8 +2,8 @@ import { CheckCircle2, ShieldCheck, Wrench, X } from 'lucide-react';
 import React from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 
-export const CURRENT_APP_VERSION = '2.13.0';
-export const RELEASE_CODENAME = 'Accurate Habits & Fair XP';
+export const CURRENT_APP_VERSION = '2.13.1';
+export const RELEASE_CODENAME = 'Simple Progress';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -12,10 +12,10 @@ interface WhatsNewModalProps {
 }
 
 const RELEASE_HIGHLIGHTS = [
-  'Counter habits log exact amounts (e.g. Water ml) with 0 fake minutes',
-  'Strict per-habit ID matching prevents wrong goal badges or cross-habit counts',
-  'Idempotent XP ledger settles completed days cleanly without log/undo farming',
-  'Monotonic levels preserve earned level milestones even after XP deductions',
+  'Simpler Progress screen with Total, Daily average, and Best day',
+  'One clear Minimal Bars chart with Selected and Today markers',
+  'Your data is untouched — all logs, XP, tasks, and habits remain safe',
+  'Counter habits log exact amounts with 0 fake timed minutes',
 ];
 
 export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose }) => {

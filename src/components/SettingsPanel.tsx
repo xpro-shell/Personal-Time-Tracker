@@ -43,7 +43,6 @@ import {
   playReminderPreset,
   playTapPreset,
 } from '../lib/audioAlert';
-import { readProgressPrefs, writeProgressPrefs } from '../lib/gaps';
 import { exportAllLocalData, importAllLocalData } from '../lib/localDb';
 import {
   formatJoinedSince,
@@ -292,7 +291,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [notifExplanation, setNotifExplanation] = useState<string | null>(null);
   const [soundImportNotice, setSoundImportNotice] = useState<string | null>(null);
   const [soundImportError, setSoundImportError] = useState<string | null>(null);
-  const [showGapsCard, setShowGapsCard] = useState<boolean>(() => readProgressPrefs().showGapsCard);
   const backupFileInputRef = useRef<HTMLInputElement>(null);
   const reminderFileRef = useRef<HTMLInputElement>(null);
   const tapFileRef = useRef<HTMLInputElement>(null);
@@ -305,20 +303,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     if (isOpen && initialTab) {
       setActiveTab(initialTab);
     }
-    if (isOpen) {
-      setShowGapsCard(readProgressPrefs().showGapsCard);
-    }
   }, [isOpen, initialTab]);
-
-  useEffect(() => {
-    const syncGapsPref = () => setShowGapsCard(readProgressPrefs().showGapsCard);
-    window.addEventListener('ptt-progress-prefs-changed', syncGapsPref);
-    window.addEventListener('ptt-data-imported', syncGapsPref);
-    return () => {
-      window.removeEventListener('ptt-progress-prefs-changed', syncGapsPref);
-      window.removeEventListener('ptt-data-imported', syncGapsPref);
-    };
-  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -991,59 +976,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       </div>
                     );
                   })}
-
-                  {/* Waking-Window Gaps / Non-Disturb Toggle */}
-                  <div className="px-3.5 py-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-zinc-100">
-                        Unlogged Waking-Window Gaps
-                      </div>
-                      <p className="text-[11px] font-sans text-zinc-400 leading-snug mt-0.5">
-                        Show unlogged gap totals, Mon–Sun bars, and hatched day strip in Progress. Turn off for Non-Disturb mode.
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={showGapsCard}
-                      aria-label="Unlogged Waking-Window Gaps"
-                      onClick={() => {
-                        playDeskClick();
-                        const current = readProgressPrefs();
-                        const next = writeProgressPrefs({
-                          ...current,
-                          showGapsCard: !showGapsCard,
-                        });
-                        setShowGapsCard(next.showGapsCard);
-                      }}
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                        showGapsCard
-                          ? isPearl
-                            ? 'bg-[#be123c] border-[#be123c]'
-                            : isAmoled
-                            ? 'bg-white border-white'
-                            : 'bg-emerald-500 border-emerald-400'
-                          : isPearl
-                          ? 'bg-[#e6d3dc] border-[#d6bcc8]'
-                          : 'bg-zinc-800 border-zinc-700'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
-                          showGapsCard
-                            ? isPearl
-                              ? 'translate-x-5 bg-[#ffffff] shadow-xs'
-                              : isAmoled
-                              ? 'translate-x-5 bg-black'
-                              : 'translate-x-5 bg-zinc-950'
-                            : isPearl
-                            ? 'translate-x-1 bg-[#ffffff] shadow-xs'
-                            : 'translate-x-1 bg-zinc-400'
-                        }`}
-                      />
-                    </button>
-                  </div>
                 </div>
               </section>
 

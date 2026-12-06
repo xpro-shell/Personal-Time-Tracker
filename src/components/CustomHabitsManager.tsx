@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Book,
   CalendarDays,
   CheckSquare,
@@ -26,7 +27,15 @@ import {
   HabitFrequency,
   HabitTrackingMode,
 } from '../lib/habitMatching';
+import {
+  formatHabitModeLabel,
+  formatHabitSwitchDisplayDate,
+  getEffectiveHabitMode,
+  recordHabitModeChange,
+  sanitizeHabitModeHistory,
+} from '../lib/habitModes';
 import { CustomHabit } from '../types/tracker';
+import { formatLocalYMD } from './DateNavigator';
 
 export const DEFAULT_HABITS: CustomHabit[] = [
   {
@@ -284,17 +293,23 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
   const [formUnitLabel, setFormUnitLabel] = useState('times');
   const [formColorTheme, setFormColorTheme] = useState<CustomHabit['colorTheme']>('purple');
   const [formIconType, setFormIconType] = useState<CustomHabit['iconType']>('music');
+  const [showBackfillSwitch, setShowBackfillSwitch] = useState(false);
+  const [backfillSwitchDate, setBackfillSwitchDate] = useState('');
+  const [backfillFromMode, setBackfillFromMode] = useState<HabitTrackingMode>('timed');
 
   if (!isOpen) return null;
 
+  const todayYmd = formatLocalYMD(new Date());
+
   const handleStartEdit = (habit: CustomHabit) => {
     playDeskClick();
+    const currentMode = getEffectiveHabitMode(habit);
     setEditingHabit(habit);
     setIsAddingNew(false);
     setSelectedLibraryTitle(null);
     setFormName(habit.name);
     setFormShortcode(habit.shortcode);
-    setFormTrackingMode(habit.trackingMode || 'timed');
+    setFormTrackingMode(currentMode);
     setFormTargetFrequency(habit.targetFrequency === 'weekly' ? 'weekly' : 'daily');
     setFormDurationHours(habit.defaultDurationHours || 1);
     setFormTargetHours(Math.round(((habit.dailyTargetMinutes || 60) / 60) * 100) / 100);
@@ -302,6 +317,9 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setFormUnitLabel(habit.unitLabel || 'times');
     setFormColorTheme(habit.colorTheme);
     setFormIconType(habit.iconType);
+    setShowBackfillSwitch(false);
+    setBackfillSwitchDate(todayYmd);
+    setBackfillFromMode(currentMode === 'timed' ? 'tick' : 'timed');
   };
 
   const handleStartAddCustom = () => {
@@ -319,6 +337,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setFormUnitLabel('times');
     setFormColorTheme('emerald');
     setFormIconType('sparkles');
+    setShowBackfillSwitch(false);
   };
 
   const handleSelectLibraryTemplate = (tpl: HabitLibraryTemplate) => {
@@ -340,6 +359,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setFormUnitLabel(tpl.unitLabel || 'times');
     setFormColorTheme(tpl.colorTheme);
     setFormIconType(tpl.iconType);
+    setShowBackfillSwitch(false);
   };
 
   const handleSaveForm = (e: React.FormEvent) => {
@@ -389,10 +409,31 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
               editingHabit.id
             );
 
+      const existingMode = getEffectiveHabitMode(editingHabit);
+      let nextModeHistory = sanitizeHabitModeHistory(editingHabit.modeHistory);
+      if (existingMode !== formTrackingMode) {
+        nextModeHistory =
+          recordHabitModeChange(editingHabit, formTrackingMode, todayYmd) || [];
+      } else if (
+        showBackfillSwitch &&
+        nextModeHistory.length === 0 &&
+        backfillSwitchDate &&
+        backfillFromMode !== existingMode
+      ) {
+        nextModeHistory = sanitizeHabitModeHistory([
+          {
+            date: backfillSwitchDate,
+            from: backfillFromMode,
+            to: existingMode,
+          },
+        ]);
+      }
+
       const updated = habits.map((h) => {
         if (h.id === editingHabit.id) {
+          const { modeHistory: _prevHistory, ...restHabit } = h;
           return {
-            ...h,
+            ...restHabit,
             name: trimmedName,
             shortcode: desiredShortcode,
             defaultDurationHours: resolvedDurationHours,
@@ -401,6 +442,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
             iconType: formIconType,
             trackingMode: formTrackingMode,
             targetFrequency: formTargetFrequency,
+            ...(nextModeHistory.length > 0 ? { modeHistory: nextModeHistory } : {}),
             ...(formTrackingMode === 'counter'
               ? {
                   dailyTargetCount: resolvedTargetCount,
@@ -420,6 +462,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setEditingHabit(null);
     setIsAddingNew(false);
     setSelectedLibraryTitle(null);
+    setShowBackfillSwitch(false);
     setActiveView('list');
   };
 
@@ -535,6 +578,11 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                         ? `Counter · ${habit.dailyTargetCount || 1} ${habit.unitLabel || 'times'}/${freqUnit}`
                         : `Hours · ${Math.round(((habit.dailyTargetMinutes || 60) / 60) * 100) / 100}h/${freqUnit}`;
 
+                    const latestSwitch =
+                      habit.modeHistory && habit.modeHistory.length > 0
+                        ? habit.modeHistory[habit.modeHistory.length - 1]
+                        : null;
+
                     return (
                       <div
                         key={habit.id}
@@ -553,8 +601,19 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
-                              {modeSummary}
+                            <div className="text-[11px] font-mono text-zinc-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span>{modeSummary}</span>
+                              {latestSwitch && (
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] text-zinc-400/90"
+                                  title={`Converted ${formatHabitModeLabel(latestSwitch.from)} → ${formatHabitModeLabel(latestSwitch.to)} on ${latestSwitch.date}`}
+                                >
+                                  <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                  <span>
+                                    {formatHabitModeLabel(latestSwitch.from)} → {formatHabitModeLabel(latestSwitch.to)} · {formatHabitSwitchDisplayDate(latestSwitch.date)}
+                                  </span>
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -662,41 +721,138 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
               </p>
             </div>
 
-            {/* Compact Habit Type Options */}
-            <div>
-              <label className="label-scandi block text-zinc-400 mb-1.5">
-                Tracking Type
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {HABIT_MODE_OPTIONS.map((opt) => {
-                  const Icon = opt.icon;
-                  const active = formTrackingMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        playDeskClick();
-                        setFormTrackingMode(opt.id);
-                      }}
-                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                        active
-                          ? 'border-emerald-400 bg-emerald-500/12 text-white shadow-sm'
-                          : 'border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-semibold">
-                        <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-emerald-400' : 'text-zinc-500'}`} />
-                        <span>{opt.label}</span>
-                      </div>
-                      <div className="text-[10px] text-zinc-400 mt-0.5 leading-tight">
-                        {opt.hint}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {/* Compact Habit Type / Convert Options */}
+            {(() => {
+              const originalMode = editingHabit ? getEffectiveHabitMode(editingHabit) : null;
+              const isConverting = Boolean(editingHabit && originalMode && originalMode !== formTrackingMode);
+              const canOfferBackfill = Boolean(
+                editingHabit &&
+                  !isConverting &&
+                  (originalMode === 'tick' || originalMode === 'counter') &&
+                  (!editingHabit.modeHistory || editingHabit.modeHistory.length === 0)
+              );
+
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="label-scandi block text-zinc-400">
+                      {editingHabit ? 'Convert this habit to' : 'Tracking Type'}
+                    </label>
+                    {editingHabit && originalMode && (
+                      <span className="text-[11px] font-mono text-zinc-400">
+                        Current: {formatHabitModeLabel(originalMode)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {HABIT_MODE_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      const active = formTrackingMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            playDeskClick();
+                            setFormTrackingMode(opt.id);
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                            active
+                              ? 'border-emerald-400 bg-emerald-500/12 text-white shadow-sm'
+                              : 'border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 text-xs font-semibold">
+                            <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-emerald-400' : 'text-zinc-500'}`} />
+                            <span>{opt.label}</span>
+                          </div>
+                          <div className="text-[10px] text-zinc-400 mt-0.5 leading-tight">
+                            {opt.hint}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {isConverting && originalMode && (
+                    <div className="px-3 py-2 rounded-xl border border-emerald-400/35 bg-emerald-500/8 text-[11px] text-zinc-200 flex items-start gap-2">
+                      <ArrowLeftRight className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>
+                        Past logs stay intact. From today, {formName.trim() || editingHabit?.name} tracks as{' '}
+                        <span className="font-semibold text-white">
+                          {formatHabitModeLabel(formTrackingMode)}
+                        </span>
+                        .
+                      </span>
+                    </div>
+                  )}
+
+                  {canOfferBackfill && originalMode && (
+                    <div className="pt-0.5">
+                      {!showBackfillSwitch ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playDeskClick();
+                            setShowBackfillSwitch(true);
+                            setBackfillSwitchDate(todayYmd);
+                            setBackfillFromMode('timed');
+                          }}
+                          className="text-[11px] text-zinc-400 hover:text-emerald-300 underline-offset-2 hover:underline transition-colors cursor-pointer"
+                        >
+                          Previously tracked differently? Mark when you converted
+                        </button>
+                      ) : (
+                        <div className="p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/75 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-medium text-zinc-200">Conversion history note</span>
+                            <button
+                              type="button"
+                              onClick={() => setShowBackfillSwitch(false)}
+                              className="text-zinc-400 hover:text-white cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-1">
+                                Converted from
+                              </label>
+                              <select
+                                value={backfillFromMode}
+                                onChange={(e) => setBackfillFromMode(e.target.value as HabitTrackingMode)}
+                                className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
+                              >
+                                {(['timed', 'tick', 'counter'] as const)
+                                  .filter((m) => m !== originalMode)
+                                  .map((m) => (
+                                    <option key={m} value={m}>
+                                      {formatHabitModeLabel(m)}
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-1">
+                                Date converted
+                              </label>
+                              <input
+                                type="date"
+                                max={todayYmd}
+                                value={backfillSwitchDate}
+                                onChange={(e) => setBackfillSwitchDate(e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Frequency Selector (Daily / Weekly) */}
             <div>
@@ -865,6 +1021,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                   setEditingHabit(null);
                   setIsAddingNew(false);
                   setSelectedLibraryTitle(null);
+                  setShowBackfillSwitch(false);
                 }}
                 className="px-3.5 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
               >
@@ -874,7 +1031,11 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                 type="submit"
                 className="px-4 py-2 text-xs font-semibold text-zinc-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer"
               >
-                {isAddingNew ? 'Add Habit' : 'Save Changes'}
+                {isAddingNew
+                  ? 'Add Habit'
+                  : editingHabit && getEffectiveHabitMode(editingHabit) !== formTrackingMode
+                  ? `Convert to ${formatHabitModeLabel(formTrackingMode)}`
+                  : 'Save Changes'}
               </button>
             </div>
           </form>

@@ -1,39 +1,24 @@
 import {
-  Activity,
   ArrowLeft,
   ArrowUpDown,
-  Award,
   BarChart3,
-  Bell,
-  BellOff,
   BookOpen,
   Calendar,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Coffee,
   Heart,
-  Info,
   Laptop,
-  LayoutTemplate,
   Moon,
   MoreHorizontal,
   Search,
   Sparkles,
   Trash2,
-  Zap,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { playDeskClick } from '../lib/audioAlert';
-import {
-  computeGaps,
-  formatMinuteOfDay,
-  ProgressPrefs,
-  readProgressPrefs,
-  writeProgressPrefs,
-} from '../lib/gaps';
 import {
   findHabitForEntry,
   getEffectiveEntryDurationMinutes,
@@ -48,12 +33,6 @@ import {
   ActivityVisibility,
   buildEffectiveEntriesWithDesk,
   buildProgressSeries,
-  computeEfficiencyStats,
-  computeEntryEfficiencyPct,
-  computeFocusHoursCount,
-  computeLongestSession,
-  computePlanAdherence,
-  computeVsUsual,
   entryMatchesActivity,
   formatMinutesHm,
   getActivityOptions,
@@ -62,10 +41,11 @@ import {
   ProgressTemplateId,
   ProgressTimeframe,
 } from '../lib/progressAnalytics';
+import { computeProgressSummary } from '../lib/progressSummary';
 import { getEntryAssignedDate, isEntryOnLocalDate } from '../lib/sessionRollover';
 import { TimetablePeriod } from '../lib/timetableAndWorkspace';
 import { CustomHabit, TimeEntry, UserProfile, VaultEntry } from '../types/tracker';
-import { ActivityProgressChart, PROGRESS_TEMPLATES } from './ActivityProgressChart';
+import { ActivityProgressChart } from './ActivityProgressChart';
 import { formatLocalYMD } from './DateNavigator';
 import { RankPulseChatbot } from './RankPulseChatbot';
 import { UniverseBlackHoleCanvas } from './UniverseBlackHoleCanvas';
@@ -117,6 +97,14 @@ function parseYmdLocal(ymd: string): Date {
   return new Date(y, (m || 1) - 1, d || 1, 0, 0, 0, 0);
 }
 
+function formatMinuteOfDay(minOfDay: number): string {
+  const clamped = Math.max(0, Math.min(1440, Math.round(minOfDay)));
+  if (clamped === 1440) return '24:00';
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
 function stepViewDate(ymd: string, timeframe: ProgressTimeframe, delta: -1 | 1): string {
   const base = parseYmdLocal(ymd);
   if (timeframe === 'hours') {
@@ -140,7 +128,12 @@ function stepViewDate(ymd: string, timeframe: ProgressTimeframe, delta: -1 | 1):
 function formatDateMoverLabel(viewDate: string, todayYmd: string, timeframe: ProgressTimeframe): string {
   const d = parseYmdLocal(viewDate);
   if (timeframe === 'hours') {
-    const short = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    const short = d.toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
     return viewDate === todayYmd ? `Today · ${short}` : short;
   }
   if (timeframe === 'week') {
@@ -215,8 +208,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   selectedDate,
   activeActivityFilter,
   onChangeActivityFilter,
-  template,
-  onChangeTemplate,
+  template: _template,
+  onChangeTemplate: _onChangeTemplate,
   onDeleteEntry,
   onReassignEntryToPrevDay,
   activeDesk,
@@ -231,8 +224,12 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   isPearlTheme = false,
   visibility,
   rankPulseEnabled = true,
-  timetablePeriods,
+  timetablePeriods: _timetablePeriods,
 }) => {
+  void _template;
+  void _onChangeTemplate;
+  void _timetablePeriods;
+
   const deskEnabled = visibility?.deskTimer !== false;
   const breakBankEnabled = visibility?.breakBank !== false;
   const sleepEnabled = visibility?.sleep !== false;
@@ -253,7 +250,6 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
   const [timeframe, setTimeframe] = useState<ProgressTimeframe>('hours');
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
-  const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [isMoreActivitiesOpen, setIsMoreActivitiesOpen] = useState(false);
   const [activitySearch, setActivitySearch] = useState('');
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -261,8 +257,6 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     const d = parseYmdLocal(selectedDate);
     return { year: d.getFullYear(), month: d.getMonth() };
   });
-  const [progressPrefs, setProgressPrefs] = useState<ProgressPrefs>(() => readProgressPrefs());
-  const [openKpiInfoId, setOpenKpiInfoId] = useState<string | null>(null);
   const [sortNewestFirst, setSortNewestFirst] = useState(false);
   const [showAllSessions, setShowAllSessions] = useState(false);
   const [highlightedSessionId, setHighlightedSessionId] = useState<string | null>(null);
@@ -270,37 +264,22 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   const [liveTickMs, setLiveTickMs] = useState(() => Date.now());
 
   const studioRootRef = useRef<HTMLDivElement>(null);
-  const templateMenuRef = useRef<HTMLDivElement>(null);
   const moreActivitiesRef = useRef<HTMLDivElement>(null);
   const calendarRef = useRef<HTMLDivElement>(null);
 
-  // Keep live clock updated for Active Desk & current hour/gaps clipping
+  // Keep live clock updated for Active Desk & current hour marker
   useEffect(() => {
     const intervalMs = deskEnabled && activeDesk?.isDeskLoggedIn && !activeDesk.isDeskTimerPaused ? 30000 : 60000;
     const t = window.setInterval(() => setLiveTickMs(Date.now()), intervalMs);
     return () => window.clearInterval(t);
   }, [deskEnabled, activeDesk?.isDeskLoggedIn, activeDesk?.isDeskTimerPaused]);
 
-  // Sync waking-window & Non-Disturb prefs across SettingsPanel and ActivityProgressStudio
   useEffect(() => {
-    const syncPrefs = () => setProgressPrefs(readProgressPrefs());
-    window.addEventListener('ptt-progress-prefs-changed', syncPrefs);
-    window.addEventListener('ptt-data-imported', syncPrefs);
-    return () => {
-      window.removeEventListener('ptt-progress-prefs-changed', syncPrefs);
-      window.removeEventListener('ptt-data-imported', syncPrefs);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isTemplateMenuOpen && !isMoreActivitiesOpen && !isCalendarOpen && !openSessionMenuId && !openKpiInfoId) {
+    if (!isMoreActivitiesOpen && !isCalendarOpen && !openSessionMenuId) {
       return;
     }
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (isTemplateMenuOpen && templateMenuRef.current && !templateMenuRef.current.contains(target)) {
-        setIsTemplateMenuOpen(false);
-      }
       if (isMoreActivitiesOpen && moreActivitiesRef.current && !moreActivitiesRef.current.contains(target)) {
         setIsMoreActivitiesOpen(false);
       }
@@ -310,13 +289,10 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       if (openSessionMenuId && !(target as HTMLElement)?.closest?.('[data-session-menu-root]')) {
         setOpenSessionMenuId(null);
       }
-      if (openKpiInfoId && !(target as HTMLElement)?.closest?.('[data-kpi-info-root]')) {
-        setOpenKpiInfoId(null);
-      }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [isTemplateMenuOpen, isMoreActivitiesOpen, isCalendarOpen, openSessionMenuId, openKpiInfoId]);
+  }, [isMoreActivitiesOpen, isCalendarOpen, openSessionMenuId]);
 
   const effectiveEntries = useMemo(
     () => buildEffectiveEntriesWithDesk(entries, activeDesk, liveTickMs, deskEnabled),
@@ -372,6 +348,18 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
         nowMs: liveTickMs,
       }),
     [effectiveEntries, activityFilter, timeframe, viewDate, habits, visibility, liveTickMs]
+  );
+
+  const summary = useMemo(
+    () =>
+      computeProgressSummary({
+        series,
+        entries: effectiveEntries,
+        timeframe,
+        viewDate,
+        nowMs: liveTickMs,
+      }),
+    [series, effectiveEntries, timeframe, viewDate, liveTickMs]
   );
 
   // Reset pagination when scope changes
@@ -443,132 +431,20 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     return new Set(activeBucket.entries.map((e) => e.id));
   }, [activeBucket]);
 
-  // Session awards across periodSessions
-  const sessionBadges = useMemo(() => {
-    let bestId: string | null = null;
-    let bestDur = 0;
-    let mostEffId: string | null = null;
-    let bestEff = -1;
-    const deepIds = new Set<string>();
-
-    for (const entry of periodSessions) {
-      const dur = getEntryDurationSafe(entry, habits);
-      if (dur >= 15 && dur > bestDur) {
-        bestDur = dur;
-        bestId = entry.id;
-      }
-      const eff = computeEntryEfficiencyPct(entry, habits);
-      if (eff !== null) {
-        if (eff >= 80 && eff > bestEff) {
-          bestEff = eff;
-          mostEffId = entry.id;
-        }
-        if (dur >= 45 && eff >= 85) {
-          deepIds.add(entry.id);
-        }
-      }
-    }
-    return { bestId, mostEffId, deepIds };
-  }, [periodSessions, habits]);
-
-  // KPI computations
-  const efficiencyStats = useMemo(() => computeEfficiencyStats(periodSessions, habits), [periodSessions, habits]);
-  const longestSession = useMemo(() => computeLongestSession(periodSessions, habits), [periodSessions, habits]);
-  const focusHoursCount = useMemo(
-    () => (timeframe === 'hours' ? computeFocusHoursCount(series.buckets) : 0),
-    [timeframe, series.buckets]
-  );
-
-  const vsUsual = useMemo(
-    () =>
-      computeVsUsual({
-        entries: effectiveEntries,
-        activityFilter,
-        habits,
-        selectedDate: viewDate,
-        visibility,
-        nowMs: liveTickMs,
-      }),
-    [effectiveEntries, activityFilter, habits, viewDate, visibility, liveTickMs]
-  );
-
-  const planAdherence = useMemo(
-    () => computePlanAdherence(effectiveEntries, viewDate, timetablePeriods, habits),
-    [effectiveEntries, viewDate, timetablePeriods, habits]
-  );
-
-  const effectiveGoalTarget = useMemo(() => {
-    if (timeframe === 'hours') return series.activity.dailyTargetMinutes;
-    return series.buckets.reduce((sum, b) => sum + b.targetMinutes, 0) || series.activity.dailyTargetMinutes;
-  }, [timeframe, series.activity.dailyTargetMinutes, series.buckets]);
-
-  const effectivenessPct =
-    effectiveGoalTarget > 0
-      ? Math.min(100, Math.round((series.totalMinutes / effectiveGoalTarget) * 100))
-      : 0;
-
-  // Gaps computations (single day + Mon..Sun week up to min(viewDate, today))
-  const windowStartMin = progressPrefs.gapStartHour * 60;
-  const windowEndMin = progressPrefs.gapEndHour * 60;
-
-  const dayGaps = useMemo(
-    () => computeGaps(effectiveEntries, viewDate, windowStartMin, windowEndMin, liveTickMs, habits),
-    [effectiveEntries, viewDate, windowStartMin, windowEndMin, liveTickMs, habits]
-  );
-
-  const weekGapsData = useMemo(() => {
-    const anchor = parseYmdLocal(viewDate);
-    const dow = anchor.getDay();
-    const diffToMon = dow === 0 ? -6 : 1 - dow;
-    const mon = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + diffToMon);
-    const capYmd = viewDate < todayYmd ? viewDate : todayYmd;
-
-    let totalGapMinutes = 0;
-    const days = Array.from({ length: 7 }).map((_, idx) => {
-      const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + idx);
-      const ymd = formatLocalYMD(d);
-      const label = d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 2);
-      const res = computeGaps(effectiveEntries, ymd, windowStartMin, windowEndMin, liveTickMs, habits);
-      const isIncludedInTotal = ymd <= capYmd;
-      if (isIncludedInTotal) {
-        totalGapMinutes += res.gapMinutes;
-      }
-      return {
-        ymd,
-        label,
-        gapMinutes: res.gapMinutes,
-        windowMinutes: res.windowMinutes,
-        trackedMinutes: res.trackedMinutes,
-        isSelected: ymd === viewDate,
-        isFuture: ymd > todayYmd,
-      };
-    });
-
-    return { totalGapMinutes, days };
-  }, [effectiveEntries, viewDate, todayYmd, windowStartMin, windowEndMin, liveTickMs, habits]);
-
-  const topThreeGaps = useMemo(() => {
-    return dayGaps.gaps
-      .slice()
-      .sort((a, b) => (b.endMin - b.startMin) - (a.endMin - a.startMin))
-      .slice(0, 3);
-  }, [dayGaps.gaps]);
-
-  // 24h Waking-Window Timeline Strip segments (sessions + gaps)
-  const dayStripSegments = useMemo(() => {
-    if (timeframe !== 'hours' || windowEndMin <= windowStartMin) {
-      return { sessionSegs: [] as Array<{ entry: TimeEntry; leftPct: number; widthPct: number; colorHex: string; startHour: number; label: string }>, gapSegs: [] as Array<{ startMin: number; endMin: number; leftPct: number; widthPct: number }> };
+  // 24h Day Strip segments (sessions only, spanning full 00:00–24:00)
+  const dayStripSessionSegments = useMemo(() => {
+    if (timeframe !== 'hours') {
+      return [] as Array<{
+        entry: TimeEntry;
+        leftPct: number;
+        widthPct: number;
+        colorHex: string;
+        startHour: number;
+        label: string;
+      }>;
     }
     const dayStartMs = parseYmdLocal(viewDate).getTime();
-    const winSpan = windowEndMin - windowStartMin;
-
-    const gapSegs = dayGaps.gaps.map((g) => ({
-      startMin: g.startMin,
-      endMin: g.endMin,
-      leftPct: ((g.startMin - windowStartMin) / winSpan) * 100,
-      widthPct: Math.max(0.6, ((g.endMin - g.startMin) / winSpan) * 100),
-    }));
-
+    const fullDaySpan = 1440;
     const sessionSegs: Array<{
       entry: TimeEntry;
       leftPct: number;
@@ -590,26 +466,23 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
       const sMinRaw = (startMs - dayStartMs) / 60000;
       const eMinRaw = (endMs - dayStartMs) / 60000;
-      const sMin = Math.max(windowStartMin, sMinRaw);
-      const eMin = Math.min(windowEndMin, eMinRaw);
+      const sMin = Math.max(0, sMinRaw);
+      const eMin = Math.min(fullDaySpan, eMinRaw);
       if (eMin <= sMin) continue;
 
       const meta = getActivityMetaForEntry(entry, activityOptions, habits);
       sessionSegs.push({
         entry,
-        leftPct: ((sMin - windowStartMin) / winSpan) * 100,
-        widthPct: Math.max(1.1, ((eMin - sMin) / winSpan) * 100),
+        leftPct: (sMin / fullDaySpan) * 100,
+        widthPct: Math.max(1.1, ((eMin - sMin) / fullDaySpan) * 100),
         colorHex: meta.colorHex,
         startHour: Math.max(0, Math.min(23, Math.floor(sMin / 60))),
         label: `${entry.topic || meta.label} (${formatMinuteOfDay(sMin)}–${formatMinuteOfDay(eMin)})`,
       });
     }
 
-    return { sessionSegs, gapSegs };
-  }, [timeframe, windowStartMin, windowEndMin, viewDate, dayGaps.gaps, periodSessions, activityOptions, habits]);
-
-  const activeTemplateObj =
-    PROGRESS_TEMPLATES.find((t) => t.id === template) || PROGRESS_TEMPLATES[0];
+    return sessionSegs;
+  }, [timeframe, viewDate, periodSessions, activityOptions, habits]);
 
   const fallbackProfile: UserProfile = profile || {
     email: 'local@desktop.app',
@@ -634,7 +507,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
   const motivationalLine = (() => {
     if (todaySnapshot.study >= 360) {
-      return "Daily quota complete — keep sharpening your lead.";
+      return 'Daily quota complete — keep sharpening your lead.';
     }
     const lines = [
       "Keep going. You're doing great.",
@@ -671,33 +544,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     ? 'bg-[#fbf7f9] border-[#f0e2e9]'
     : isCosmosTemplate
     ? 'bg-[#060916]/65 border-cyan-400/25'
-    : 'bg-[#090b12]/80 border-zinc-700/75';
-
-  // Helper to render KPI card with 1-sentence (i) tooltip
-  const renderKpiTooltip = (id: string, sentence: string) => {
-    const isOpen = openKpiInfoId === id;
-    return (
-      <div className="relative shrink-0" data-kpi-info-root>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpenKpiInfoId((prev) => (prev === id ? null : id));
-          }}
-          title={sentence}
-          aria-label={sentence}
-          className="p-0.5 rounded text-zinc-400 hover:text-cyan-300 transition-colors cursor-pointer"
-        >
-          <Info className="w-3.5 h-3.5" />
-        </button>
-        {isOpen && (
-          <div className="absolute right-0 bottom-full mb-1.5 w-52 p-2 rounded-lg bg-[var(--surface-panel)] border border-zinc-700/90 shadow-xl z-30 text-[11px] font-sans text-zinc-200 leading-snug">
-            {sentence}
-          </div>
-        )}
-      </div>
-    );
-  };
+    : 'bg-[#090b12]/80 border-zinc-800/85';
 
   // Group sessions by day when in multi-day timeframes
   const groupedDisplayedSessions = useMemo(() => {
@@ -749,21 +596,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       : '--:--';
     const isVirtualDesk = isVirtualDeskEntry(entry);
     const meta = getActivityMetaForEntry(entry, activityOptions, habits);
-    const effPct = isNonTimed ? null : computeEntryEfficiencyPct(entry, habits);
     const counterAmount = entryMode === 'counter' ? getEntryCounterAmount(entry) : 0;
     const counterUnit = entry.unit || matchedHabit?.unitLabel || 'units';
-    const counterPct =
-      entryMode === 'counter' && matchedHabit?.dailyTargetCount
-        ? Math.min(999, Math.round((counterAmount / Math.max(1, matchedHabit.dailyTargetCount)) * 100))
-        : null;
-    const goalSharePct =
-      !isNonTimed && meta.dailyTargetMinutes > 0
-        ? Math.min(999, Math.round((durMins / meta.dailyTargetMinutes) * 100))
-        : null;
-
-    const isBest = !isNonTimed && sessionBadges.bestId === entry.id;
-    const isMostEfficient = !isNonTimed && sessionBadges.mostEffId === entry.id;
-    const isDeepFocus = !isNonTimed && sessionBadges.deepIds.has(entry.id);
+    const isManualTag = entry.source === 'manual' && !isVirtualDesk;
 
     const isBucketHighlighted =
       (selectedBucketKey !== null && intersectingSessionIds.has(entry.id)) ||
@@ -781,6 +616,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       entry.type !== 'day_boundary' &&
       (Boolean(onReassignEntryToPrevDay) || Boolean(onDeleteEntry));
     const isMenuOpen = openSessionMenuId === entry.id;
+    const hasTagRow = entryMode === 'counter' || entryMode === 'tick' || isManualTag;
 
     return (
       <div
@@ -829,73 +665,26 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               </span>
             </div>
 
-            {/* Metadata row: Efficiency / Manual + Goal Share / Counter / Tick + Earned Badges */}
-            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono tabular-nums">
-              {entryMode === 'counter' ? (
-                <>
+            {/* Metadata row: Manual tag / non-timed mode indicator only (no efficiency, goal-share, or earned badges) */}
+            {hasTagRow && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono tabular-nums">
+                {entryMode === 'counter' ? (
                   <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
                     Counter · 0m timed
                   </span>
-                  {counterPct !== null && matchedHabit ? (
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-900/75 border border-zinc-800 text-zinc-300">
-                      {counterPct}% of {matchedHabit.name}{' '}
-                      {matchedHabit.targetFrequency === 'weekly' ? 'weekly goal' : 'goal'} (
-                      {matchedHabit.dailyTargetCount} {counterUnit})
-                    </span>
-                  ) : (
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-900/75 border border-zinc-800 text-zinc-300">
-                      {meta.label}
-                    </span>
-                  )}
-                </>
-              ) : entryMode === 'tick' ? (
-                <>
+                ) : entryMode === 'tick' ? (
                   <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
                     Check-off · 0m timed
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-zinc-900/75 border border-zinc-800 text-zinc-300">
-                    {matchedHabit ? `${matchedHabit.name} goal` : meta.label}
+                ) : null}
+
+                {isManualTag && (
+                  <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
+                    Manual
                   </span>
-                </>
-              ) : (
-                <>
-                  {effPct !== null ? (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-300">
-                      {effPct}% eff
-                    </span>
-                  ) : entry.source === 'manual' && !isVirtualDesk ? (
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
-                      Manual
-                    </span>
-                  ) : null}
-
-                  {goalSharePct !== null && (
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-900/75 border border-zinc-800 text-zinc-300">
-                      {goalSharePct}% of {meta.shortLabel} goal
-                    </span>
-                  )}
-                </>
-              )}
-
-              {isDeepFocus && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/35 text-violet-300">
-                  <Zap className="w-2.5 h-2.5" />
-                  <span>Deep focus</span>
-                </span>
-              )}
-              {isBest && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-amber-300">
-                  <Award className="w-2.5 h-2.5" />
-                  <span>Best session</span>
-                </span>
-              )}
-              {isMostEfficient && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/35 text-cyan-300">
-                  <Activity className="w-2.5 h-2.5" />
-                  <span>Most efficient</span>
-                </span>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {/* Quote-style Notes */}
             {sessionNotesList.length > 0 && (
@@ -1004,12 +793,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
         )}
 
-        {/* Top Header + Personalized Wish, Non-Disturb Toggle & Template Bar */}
-        <div
-          className={`relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/10 ${
-            isTemplateMenuOpen ? 'z-30' : 'z-10'
-          }`}
-        >
+        {/* Top Header + Personalized Wish */}
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/10">
           <div className="flex items-start gap-3.5">
             <div
               className={`p-3 rounded-xl border mt-0.5 shrink-0 transition-all duration-300 ${
@@ -1030,113 +815,6 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               <p className="text-xs font-mono font-semibold text-cyan-200/95 tracking-wide pt-0.5 tabular-nums">
                 {viewDate}
               </p>
-            </div>
-          </div>
-
-          {/* Non-Disturb Toggle + Template Bar Dropdown */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                playDeskClick();
-                setProgressPrefs((prev) =>
-                  writeProgressPrefs({ ...prev, showGapsCard: !prev.showGapsCard })
-                );
-              }}
-              aria-pressed={!progressPrefs.showGapsCard}
-              title={
-                progressPrefs.showGapsCard
-                  ? 'Waking-window gap alerts are visible. Click to switch to Non-Disturb mode.'
-                  : 'Non-Disturb mode is active (unlogged gap alerts hidden). Click to show Gaps.'
-              }
-              className={`interactive-press flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-sm ${
-                !progressPrefs.showGapsCard
-                  ? isPearlTheme
-                    ? 'bg-[#fff1f2] border-[#fda4af] text-[#9f1239] hover:bg-[#ffe4e6]'
-                    : isAmoledTheme
-                    ? 'bg-black border-white/40 text-white hover:border-white'
-                    : 'bg-emerald-500/12 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/20'
-                  : isPearlTheme
-                  ? 'bg-[#fbf7f9] border-[#e6d3dc] text-[#5b3f50] hover:border-[#be123c]/50'
-                  : 'bg-zinc-900/90 border-zinc-700/80 text-zinc-200 hover:border-amber-400/60 hover:text-white'
-              }`}
-            >
-              {!progressPrefs.showGapsCard ? (
-                <>
-                  <BellOff className="w-3.5 h-3.5 shrink-0" />
-                  <span>Non-Disturb</span>
-                </>
-              ) : (
-                <>
-                  <Bell className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>Gaps: On</span>
-                </>
-              )}
-            </button>
-
-            <div className="relative shrink-0" ref={templateMenuRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  playDeskClick();
-                  setIsMoreActivitiesOpen(false);
-                  setIsCalendarOpen(false);
-                  setIsTemplateMenuOpen((o) => !o);
-                }}
-                className="interactive-press flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800/90 border border-zinc-600/80 hover:border-cyan-400/70 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap shadow-sm"
-                title="Choose progress graph template"
-              >
-                <LayoutTemplate className="w-3.5 h-3.5 text-cyan-300" />
-                <span>Template: {activeTemplateObj.name}</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-zinc-300 transition-transform ${
-                    isTemplateMenuOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {isTemplateMenuOpen && (
-                <div className="absolute right-0 mt-2 w-80 p-2.5 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl shadow-black/95 z-30 space-y-1.5">
-                  <div className="px-2 py-1 flex items-center justify-between">
-                    <span className="label-scandi text-zinc-300">Progress View Templates</span>
-                    <span className="text-[10px] font-mono text-cyan-300">Instant switch</span>
-                  </div>
-                  {PROGRESS_TEMPLATES.map((tpl) => {
-                    const isActive = tpl.id === template;
-                    return (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => {
-                          playDeskClick();
-                          onChangeTemplate(tpl.id);
-                          setIsTemplateMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-3 py-2.5 rounded-xl border transition-all flex items-start justify-between gap-2 cursor-pointer ${
-                          isActive
-                            ? 'bg-cyan-500/18 border-cyan-400/70 text-white'
-                            : 'bg-zinc-950/75 border-zinc-800/90 text-zinc-200 hover:border-zinc-600 hover:text-white'
-                        }`}
-                      >
-                        <div>
-                          <div className="text-xs font-semibold flex items-center gap-1.5">
-                            <span>{tpl.name}</span>
-                            {tpl.id === 'clean-bars' && (
-                              <span className="text-[10px] font-mono text-cyan-300 font-normal">
-                                · Default
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] font-sans text-zinc-300 mt-0.5">
-                            {tpl.tagline}
-                          </div>
-                        </div>
-                        {isActive && <Check className="w-4 h-4 text-cyan-300 shrink-0 mt-0.5" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -1321,7 +999,6 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                 type="button"
                 onClick={() => {
                   playDeskClick();
-                  setIsTemplateMenuOpen(false);
                   setIsCalendarOpen(false);
                   setIsMoreActivitiesOpen((o) => !o);
                 }}
@@ -1441,7 +1118,6 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                   playDeskClick();
                   const d = parseYmdLocal(viewDate);
                   setCalendarMonth({ year: d.getFullYear(), month: d.getMonth() });
-                  setIsTemplateMenuOpen(false);
                   setIsMoreActivitiesOpen(false);
                   setIsCalendarOpen((o) => !o);
                 }}
@@ -1560,197 +1236,27 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
         </div>
 
-        {/* 6 Crisp KPI Cards (with 1-sentence (i) tooltip) */}
-        <div
-          className={`relative grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 text-xs ${
-            openKpiInfoId ? 'z-30' : 'z-10'
-          }`}
-        >
-          {/* 1. Focus vs goal (includes Focus hours in 24h mode, replacing Goal Hit Periods) */}
-          <div className={`p-3.5 rounded-xl border transition-colors ${cardSurfaceCls}`}>
-            <div className="flex items-center justify-between gap-1">
-              <span className="label-scandi text-zinc-200 truncate">Focus vs goal</span>
-              {renderKpiTooltip(
-                'focus_goal',
-                'Total tracked time in the selected view compared against your target.'
-              )}
-            </div>
-            <span className="font-mono text-lg font-bold text-white tabular-nums mt-1 block">
-              {formatMinutesHm(series.totalMinutes)}
-            </span>
-            <div className="mt-1 flex items-center justify-between gap-1 text-[11px] font-mono text-zinc-400 tabular-nums">
-              <span className="truncate">
-                {timeframe === 'hours'
-                  ? `Focus hours: ${focusHoursCount}/24`
-                  : `${series.targetHitCount}/${series.buckets.length} hit`}
-              </span>
-              <span
-                className={
-                  series.yesterdayComparison.currentMinutes === 0
-                    ? 'text-zinc-400'
-                    : series.yesterdayComparison.direction === 'up'
-                    ? 'text-emerald-300'
-                    : series.yesterdayComparison.direction === 'down'
-                    ? 'text-rose-400'
-                    : 'text-zinc-300'
-                }
-                title={series.yesterdayComparison.comparisonLabel}
-              >
-                {series.yesterdayComparison.currentMinutes === 0
-                  ? '-'
-                  : series.yesterdayComparison.direction === 'up'
-                  ? series.yesterdayComparison.pctChange === null
-                    ? '↗ New'
-                    : `↗ +${series.yesterdayComparison.pctChange}%`
-                  : series.yesterdayComparison.direction === 'down'
-                  ? `↘ ${series.yesterdayComparison.pctChange ?? 0}%`
-                  : '0%'}
-              </span>
-            </div>
-          </div>
-
-          {/* 2. Efficiency */}
-          <div className={`p-3.5 rounded-xl border transition-colors ${cardSurfaceCls}`}>
-            <div className="flex items-center justify-between gap-1">
-              <span className="label-scandi text-zinc-200 truncate">Efficiency</span>
-              {renderKpiTooltip(
-                'efficiency',
-                'Active focus time divided by elapsed clock time across completed non-manual sessions.'
-              )}
-            </div>
-            <span className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-1 block">
-              {efficiencyStats.pct !== null ? `${efficiencyStats.pct}%` : 'n/a'}
-            </span>
-            <span className="mt-1 block text-[11px] font-mono text-zinc-400 truncate">
-              {efficiencyStats.pct !== null
-                ? `${efficiencyStats.qualifyingCount} timed session(s)`
-                : 'No non-manual runs'}
-            </span>
-          </div>
-
-          {/* 3. Effectiveness (+ Plan adherence when timetable has periods on viewDate) */}
-          <div className={`p-3.5 rounded-xl border transition-colors ${cardSurfaceCls}`}>
-            <div className="flex items-center justify-between gap-1">
-              <span className="label-scandi text-zinc-200 truncate">Effectiveness</span>
-              {renderKpiTooltip(
-                'effectiveness',
-                'Goal completion rate for the viewed range, plus timetable plan adherence when planned.'
-              )}
-            </div>
-            <span className="font-mono text-lg font-bold text-cyan-300 tabular-nums mt-1 block">
-              {effectivenessPct}%
-            </span>
-            <span className="mt-1 block text-[11px] font-mono text-zinc-400 truncate tabular-nums">
-              {planAdherence
-                ? `Plan adherence: ${planAdherence.pct}%`
-                : `Goal: ${formatMinutesHm(effectiveGoalTarget)}`}
-            </span>
-          </div>
-
-          {/* 4. Gaps (respects Non-Disturb toggle) */}
-          <div className={`p-3.5 rounded-xl border transition-colors ${cardSurfaceCls}`}>
-            <div className="flex items-center justify-between gap-1">
-              <span className="label-scandi text-zinc-200 truncate">Gaps</span>
-              {renderKpiTooltip(
-                'gaps',
-                'Unlogged minutes inside your waking window on the selected date. Can be hidden in Non-Disturb mode.'
-              )}
-            </div>
-            {progressPrefs.showGapsCard ? (
-              <>
-                <span className="font-mono text-lg font-bold text-amber-300 tabular-nums mt-1 block">
-                  {formatMinutesHm(dayGaps.gapMinutes)}
-                </span>
-                <span className="mt-1 block text-[11px] font-mono text-zinc-400 truncate tabular-nums">
-                  {dayGaps.windowMinutes > 0
-                    ? `${formatMinuteOfDay(windowStartMin)}–${formatMinuteOfDay(windowEndMin)}`
-                    : 'No elapsed window'}
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="font-mono text-base sm:text-lg font-bold text-emerald-300 mt-1 block truncate">
-                  Non-Disturb
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playDeskClick();
-                    setProgressPrefs((prev) =>
-                      writeProgressPrefs({ ...prev, showGapsCard: true })
-                    );
-                  }}
-                  className="mt-1 block text-[11px] font-mono text-zinc-400 hover:text-cyan-300 truncate cursor-pointer text-left"
-                >
-                  Gaps hidden · Tap to show
-                </button>
-              </>
-            )}
-          </div>
-
-          {/* 5. Longest focus */}
-          <div className={`p-3.5 rounded-xl border transition-colors ${cardSurfaceCls}`}>
-            <div className="flex items-center justify-between gap-1">
-              <span className="label-scandi text-zinc-200 truncate">Longest focus</span>
-              {renderKpiTooltip(
-                'longest',
-                'Duration of your single longest session in the viewed period and filter.'
-              )}
-            </div>
-            <span className="font-mono text-lg font-bold text-violet-300 tabular-nums mt-1 block">
-              {longestSession ? formatMinutesHm(longestSession.minutes) : 'None'}
-            </span>
-            <span className="mt-1 block text-[11px] font-mono text-zinc-400 truncate">
-              {longestSession
-                ? longestSession.entry.topic || longestSession.entry.type
-                : 'No logs yet'}
-            </span>
-          </div>
-
-          {/* 6. vs usual */}
-          <div className={`p-3.5 rounded-xl border transition-colors ${cardSurfaceCls}`}>
-            <div className="flex items-center justify-between gap-1">
-              <span className="label-scandi text-zinc-200 truncate">vs usual</span>
-              {renderKpiTooltip(
-                'vs_usual',
-                'Compares the selected day against the average of the previous 4 matching weekdays.'
-              )}
-            </div>
-            <span
-              className={`font-mono text-lg font-bold tabular-nums mt-1 block ${
-                !vsUsual.hasHistory || vsUsual.currentMinutes === 0
-                  ? 'text-zinc-400'
-                  : vsUsual.direction === 'up'
-                  ? 'text-emerald-300'
-                  : vsUsual.direction === 'down'
-                  ? 'text-rose-400'
-                  : 'text-zinc-200'
-              }`}
+        {/* Calm Summary Row of 3 plain numbers (no percentages, no arrows, no bars) */}
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
+          {summary.items.map((item) => (
+            <div
+              key={item.label}
+              className={`px-4 py-3 rounded-xl border flex items-center justify-between sm:block gap-3 transition-colors ${cardSurfaceCls}`}
             >
-              {!vsUsual.hasHistory || vsUsual.currentMinutes === 0
-                ? '-'
-                : vsUsual.direction === 'up'
-                ? vsUsual.pctChange === null
-                  ? '↗ New'
-                  : `↗ +${vsUsual.pctChange}%`
-                : vsUsual.direction === 'down'
-                ? `↘ ${vsUsual.pctChange ?? 0}%`
-                : '0%'}
-            </span>
-            <span className="mt-1 block text-[11px] font-mono text-zinc-400 truncate tabular-nums">
-              {vsUsual.hasHistory
-                ? `4-wk avg ${formatMinutesHm(vsUsual.baselineMinutes)}`
-                : 'No prior history'}
-            </span>
-          </div>
+              <span className="label-scandi text-zinc-400 block shrink-0">{item.label}</span>
+              <span className="font-mono text-base sm:text-lg font-semibold text-white tabular-nums sm:mt-1 block truncate">
+                {item.value}
+              </span>
+            </div>
+          ))}
         </div>
 
-        {/* Interactive Graph Canvas */}
+        {/* Interactive Graph Canvas (Minimal Bars only) */}
         <div className="relative z-10">
           <ActivityProgressChart
             series={series}
             timeframe={timeframe}
-            template={template}
+            template="clean-bars"
             isCosmicTheme={isCosmosTemplate}
             isPearlTheme={isPearlTheme}
             viewDate={viewDate}
@@ -1770,189 +1276,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           />
         </div>
 
-        {/* Waking-Window Gaps Card + 7-Day Mini Bars + Window Settings (Hidden in Non-Disturb mode) */}
-        {progressPrefs.showGapsCard && (
-          <div className="relative z-10 p-4 rounded-xl bg-[var(--surface-well)] border border-zinc-800/90 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h4 className="text-sm font-semibold text-white">Unlogged Waking-Window Gaps</h4>
-                <p className="text-[11px] font-sans text-zinc-400">
-                  Tracks open unlogged windows for {viewDate} and week-to-date
-                </p>
-              </div>
-
-              {/* Waking-window settings persisted in ptt_progress_prefs_v1 */}
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-[11px] font-mono text-zinc-400">Waking window:</span>
-                <select
-                  aria-label="Waking window start hour"
-                  value={progressPrefs.gapStartHour}
-                  onChange={(e) => {
-                    const nextStart = Number(e.target.value);
-                    const nextEnd =
-                      progressPrefs.gapEndHour <= nextStart
-                        ? Math.min(24, nextStart + 1)
-                        : progressPrefs.gapEndHour;
-                    setProgressPrefs(
-                      writeProgressPrefs({ ...progressPrefs, gapStartHour: nextStart, gapEndHour: nextEnd })
-                    );
-                  }}
-                  className="px-2 py-1 rounded-lg bg-[var(--surface-sub)] border border-zinc-700/80 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-400 cursor-pointer"
-                >
-                  {Array.from({ length: 23 }).map((_, h) => (
-                    <option key={h} value={h}>
-                      {String(h).padStart(2, '0')}:00
-                    </option>
-                  ))}
-                </select>
-                <span className="text-zinc-500">→</span>
-                <select
-                  aria-label="Waking window end hour"
-                  value={progressPrefs.gapEndHour}
-                  onChange={(e) => {
-                    const nextEnd = Number(e.target.value);
-                    const nextStart =
-                      progressPrefs.gapStartHour >= nextEnd
-                        ? Math.max(0, nextEnd - 1)
-                        : progressPrefs.gapStartHour;
-                    setProgressPrefs(
-                      writeProgressPrefs({ ...progressPrefs, gapStartHour: nextStart, gapEndHour: nextEnd })
-                    );
-                  }}
-                  className="px-2 py-1 rounded-lg bg-[var(--surface-sub)] border border-zinc-700/80 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-400 cursor-pointer"
-                >
-                  {Array.from({ length: 24 }).map((_, i) => {
-                    const h = i + 1;
-                    return (
-                      <option key={h} value={h} disabled={h <= progressPrefs.gapStartHour}>
-                        {String(h).padStart(2, '0')}:00
-                      </option>
-                    );
-                  })}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playDeskClick();
-                    setProgressPrefs((prev) =>
-                      writeProgressPrefs({ ...prev, showGapsCard: false })
-                    );
-                  }}
-                  title="Switch to Non-Disturb mode to hide gap alerts"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-zinc-700/80 bg-[var(--surface-sub)] text-[11px] font-medium text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors cursor-pointer"
-                >
-                  <BellOff className="w-3 h-3" />
-                  <span>Hide</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-              {/* Totals & Largest Gap */}
-              <div className="md:col-span-5 grid grid-cols-3 gap-2.5 text-xs">
-                <div className="p-2.5 rounded-lg bg-[var(--surface-sub)] border border-zinc-800/80">
-                  <span className="label-scandi text-zinc-400 block">Day Gaps</span>
-                  <span className="font-mono text-sm font-bold text-amber-300 tabular-nums mt-0.5 block">
-                    {formatMinutesHm(dayGaps.gapMinutes)}
-                  </span>
-                  <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
-                    Tracked {formatMinutesHm(dayGaps.trackedMinutes)}
-                  </span>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-[var(--surface-sub)] border border-zinc-800/80">
-                  <span className="label-scandi text-zinc-400 block">Week Gaps</span>
-                  <span className="font-mono text-sm font-bold text-zinc-100 tabular-nums mt-0.5 block">
-                    {formatMinutesHm(weekGapsData.totalGapMinutes)}
-                  </span>
-                  <span className="text-[10px] font-mono text-zinc-400">Mon → Selected</span>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-[var(--surface-sub)] border border-zinc-800/80">
-                  <span className="label-scandi text-zinc-400 block">Largest</span>
-                  <span className="font-mono text-sm font-bold text-rose-300 tabular-nums mt-0.5 block truncate">
-                    {dayGaps.largestGap
-                      ? formatMinutesHm(dayGaps.largestGap.endMin - dayGaps.largestGap.startMin)
-                      : '0m'}
-                  </span>
-                  <span className="text-[10px] font-mono text-zinc-400 tabular-nums truncate block">
-                    {dayGaps.largestGap
-                      ? `${formatMinuteOfDay(dayGaps.largestGap.startMin)}–${formatMinuteOfDay(dayGaps.largestGap.endMin)}`
-                      : 'No gaps'}
-                  </span>
-                </div>
-              </div>
-
-              {/* 7 Tiny Mon-Sun Bars */}
-              <div className="md:col-span-4 flex items-end gap-1.5 h-16 px-2 py-1.5 rounded-lg bg-[var(--surface-sub)] border border-zinc-800/80">
-                {weekGapsData.days.map((d) => {
-                  const ratio =
-                    d.windowMinutes > 0
-                      ? Math.round((d.gapMinutes / d.windowMinutes) * 100)
-                      : 0;
-                  const barPct = d.isFuture ? 4 : d.gapMinutes > 0 ? Math.max(12, ratio) : 6;
-                  return (
-                    <button
-                      key={d.ymd}
-                      type="button"
-                      onClick={() => {
-                        playDeskClick();
-                        setViewDate(d.ymd);
-                        setSelectedBucketKey(null);
-                      }}
-                      title={`${d.ymd}: ${d.isFuture ? 'Upcoming' : `${formatMinutesHm(d.gapMinutes)} gap`}`}
-                      className="flex-1 h-full flex flex-col justify-end items-center gap-1 cursor-pointer"
-                    >
-                      <div
-                        className={`w-full max-w-[20px] rounded-t transition-all ${
-                          d.isFuture
-                            ? 'bg-zinc-800/50'
-                            : d.isSelected
-                            ? 'bg-amber-400 ring-1 ring-amber-300'
-                            : d.gapMinutes > 0
-                            ? 'bg-amber-400/55 hover:bg-amber-400/80'
-                            : 'bg-emerald-500/45'
-                        }`}
-                        style={{ height: `${barPct}%` }}
-                      />
-                      <span
-                        className={`text-[9px] font-mono leading-none ${
-                          d.isSelected ? 'text-white font-bold' : 'text-zinc-400'
-                        }`}
-                      >
-                        {d.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Top 3 Gap Ranges for Selected Day */}
-              <div className="md:col-span-3 space-y-1 text-[11px] font-mono">
-                <span className="label-scandi text-zinc-400 block">Top Day Ranges</span>
-                {topThreeGaps.length > 0 ? (
-                  topThreeGaps.map((g, idx) => (
-                    <div
-                      key={`${g.startMin}-${g.endMin}-${idx}`}
-                      className="flex items-center justify-between gap-2 text-zinc-200 tabular-nums"
-                    >
-                      <span>
-                        {formatMinuteOfDay(g.startMin)}–{formatMinuteOfDay(g.endMin)}
-                      </span>
-                      <span className="text-amber-300 font-semibold">
-                        {formatMinutesHm(g.endMin - g.startMin)}
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-zinc-400 font-sans">No open gaps in this window</div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Phase 4: Premium Session List + 24h Waking-Window Day Strip */}
+        {/* Session List + Full 00:00–24:00 Day Strip (sessions only) */}
         <div className="relative z-10 pt-3 border-t border-white/10 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 text-zinc-100 font-medium">
@@ -1986,39 +1310,17 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             </button>
           </div>
 
-          {/* Single-day clickable waking-window timeline strip (sessions + hatched gaps) */}
+          {/* Single-day clickable 24h timeline strip (sessions only, 00:00–24:00) */}
           {timeframe === 'hours' && (
             <div className="p-3 rounded-xl bg-[var(--surface-well)] border border-zinc-800/85 space-y-1.5">
               <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 tabular-nums">
-                <span>{formatMinuteOfDay(windowStartMin)}</span>
-                <span>Waking Day Strip · click any block to highlight</span>
-                <span>{formatMinuteOfDay(windowEndMin)}</span>
+                <span>00:00</span>
+                <span>24h Day Strip · click any block to highlight</span>
+                <span>24:00</span>
               </div>
 
               <div className="relative h-7 rounded-lg bg-zinc-950/65 border border-zinc-800 overflow-hidden">
-                {/* Hatched gap blocks (only shown when Non-Disturb is off) */}
-                {progressPrefs.showGapsCard &&
-                  dayStripSegments.gapSegs.map((g, idx) => (
-                    <div
-                      key={`gap-${idx}`}
-                      onClick={() => {
-                        setSelectedBucketKey(`h_${Math.floor(g.startMin / 60)}`);
-                        setHighlightedSessionId(null);
-                      }}
-                      title={`Unlogged gap: ${formatMinuteOfDay(g.startMin)}–${formatMinuteOfDay(g.endMin)} (${formatMinutesHm(g.endMin - g.startMin)})`}
-                      className="absolute inset-y-0.5 rounded-sm cursor-pointer opacity-60 hover:opacity-90 transition-opacity"
-                      style={{
-                        left: `${g.leftPct}%`,
-                        width: `${g.widthPct}%`,
-                        backgroundImage: isPearlTheme
-                          ? 'repeating-linear-gradient(45deg, rgba(190,18,60,0.08), rgba(190,18,60,0.08) 4px, transparent 4px, transparent 8px)'
-                          : 'repeating-linear-gradient(45deg, rgba(251,191,36,0.16), rgba(251,191,36,0.16) 4px, transparent 4px, transparent 8px)',
-                      }}
-                    />
-                  ))}
-
-                {/* Session blocks colored by activity */}
-                {dayStripSegments.sessionSegs.map((seg) => {
+                {dayStripSessionSegments.map((seg) => {
                   const isSel = highlightedSessionId === seg.entry.id;
                   return (
                     <button
@@ -2048,7 +1350,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             </div>
           )}
 
-          {/* Session Cards (no fixed height scroll trap!) */}
+          {/* Session Cards */}
           {periodSessions.length > 0 ? (
             <div className="space-y-4">
               {groupedDisplayedSessions.map((group) => (

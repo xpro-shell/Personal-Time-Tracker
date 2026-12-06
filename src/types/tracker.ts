@@ -16,6 +16,12 @@ export type StudioTextStyleId =
   | 'orbit'
   | 'crazy';
 
+export interface HabitModeChange {
+  date: string; // 'YYYY-MM-DD'
+  from: 'timed' | 'tick' | 'counter';
+  to: 'timed' | 'tick' | 'counter';
+}
+
 export interface CustomHabit {
   id: string;
   name: string;
@@ -29,6 +35,7 @@ export interface CustomHabit {
   dailyTargetCount?: number;
   unitLabel?: string;
   targetFrequency?: 'daily' | 'weekly';
+  modeHistory?: HabitModeChange[];
   isDefault?: boolean;
 }
 
