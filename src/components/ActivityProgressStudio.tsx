@@ -213,6 +213,101 @@ function renderEntryIcon(type: TimeEntry['type'], colorHex: string) {
   return <Sparkles className={cls} style={{ color: colorHex }} />;
 }
 
+const PROGRESS_PREFS_STORAGE_KEY = 'ptt_progress_prefs_v1';
+const DEFAULT_CUSTOM_METRICS: ProgressMetricId[] = [
+  'effectiveness_pct',
+  'days_done_week',
+  'days_not_done_week',
+];
+const VALID_LENS_IDS = new Set<ProgressDataLensId>([
+  ...PROGRESS_DATA_LENSES.map((l) => l.id),
+  'custom',
+]);
+const VALID_METRIC_IDS = new Set<ProgressMetricId>(
+  PROGRESS_METRIC_CATALOG.map((m) => m.id)
+);
+
+function validateCustomMetrics(raw: unknown): ProgressMetricId[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_CUSTOM_METRICS];
+  const deduped: ProgressMetricId[] = [];
+  for (const item of raw) {
+    if (
+      typeof item === 'string' &&
+      VALID_METRIC_IDS.has(item as ProgressMetricId) &&
+      !deduped.includes(item as ProgressMetricId)
+    ) {
+      deduped.push(item as ProgressMetricId);
+      if (deduped.length >= 4) break;
+    }
+  }
+  return deduped.length > 0 ? deduped : [...DEFAULT_CUSTOM_METRICS];
+}
+
+function loadProgressLensPrefs(): {
+  lens: ProgressDataLensId;
+  customMetrics: ProgressMetricId[];
+} {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { lens: 'summary', customMetrics: [...DEFAULT_CUSTOM_METRICS] };
+    }
+    const raw = window.localStorage.getItem(PROGRESS_PREFS_STORAGE_KEY);
+    if (!raw) {
+      return { lens: 'summary', customMetrics: [...DEFAULT_CUSTOM_METRICS] };
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { lens: 'summary', customMetrics: [...DEFAULT_CUSTOM_METRICS] };
+    }
+    const rec = parsed as Record<string, unknown>;
+    const hasValidCustomMetrics =
+      Array.isArray(rec.customMetrics) &&
+      rec.customMetrics.some(
+        (m) => typeof m === 'string' && VALID_METRIC_IDS.has(m as ProgressMetricId)
+      );
+    const customMetrics = validateCustomMetrics(rec.customMetrics);
+    let lens: ProgressDataLensId =
+      typeof rec.lens === 'string' && VALID_LENS_IDS.has(rec.lens as ProgressDataLensId)
+        ? (rec.lens as ProgressDataLensId)
+        : 'summary';
+    if (lens === 'custom' && !hasValidCustomMetrics) {
+      lens = 'summary';
+    }
+    return { lens, customMetrics };
+  } catch {
+    return { lens: 'summary', customMetrics: [...DEFAULT_CUSTOM_METRICS] };
+  }
+}
+
+function saveProgressLensPrefs(
+  lens: ProgressDataLensId,
+  customMetrics: ProgressMetricId[]
+): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    let existing: Record<string, unknown> = {};
+    const raw = window.localStorage.getItem(PROGRESS_PREFS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        existing = parsed as Record<string, unknown>;
+      }
+    }
+    const validLens: ProgressDataLensId = VALID_LENS_IDS.has(lens) ? lens : 'summary';
+    const validCustom = validateCustomMetrics(customMetrics);
+    window.localStorage.setItem(
+      PROGRESS_PREFS_STORAGE_KEY,
+      JSON.stringify({
+        ...existing,
+        lens: validLens,
+        customMetrics: validCustom,
+      })
+    );
+  } catch {
+    // ignore storage write failures
+  }
+}
+
 export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   entries,
   habits,
@@ -259,12 +354,20 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
   const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [isDataLensOpen, setIsDataLensOpen] = useState(false);
-  const [dataLensId, setDataLensId] = useState<ProgressDataLensId>('summary');
-  const [customMetrics, setCustomMetrics] = useState<ProgressMetricId[]>([
-    'effectiveness_pct',
-    'days_done_week',
-    'days_not_done_week',
-  ]);
+  const initialLensPrefs = useMemo(() => loadProgressLensPrefs(), []);
+  const [dataLensId, setDataLensId] = useState<ProgressDataLensId>(initialLensPrefs.lens);
+  const [customMetrics, setCustomMetrics] = useState<ProgressMetricId[]>(
+    initialLensPrefs.customMetrics
+  );
+  const lastPersistedLensRef = useRef<string>(
+    JSON.stringify({ lens: initialLensPrefs.lens, customMetrics: initialLensPrefs.customMetrics })
+  );
+  useEffect(() => {
+    const serialized = JSON.stringify({ lens: dataLensId, customMetrics });
+    if (serialized === lastPersistedLensRef.current) return;
+    lastPersistedLensRef.current = serialized;
+    saveProgressLensPrefs(dataLensId, customMetrics);
+  }, [dataLensId, customMetrics]);
   const [isMoreActivitiesOpen, setIsMoreActivitiesOpen] = useState(false);
   const [activitySearch, setActivitySearch] = useState('');
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -393,6 +496,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
         timetablePeriods,
         lensId: dataLensId,
         customMetrics,
+        dayOffDates,
       }),
     [
       series,
@@ -406,6 +510,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       timetablePeriods,
       dataLensId,
       customMetrics,
+      dayOffDates,
     ]
   );
 
@@ -1661,11 +1766,21 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                   )}
 
                   {item.weekDots && item.weekDots.length === 7 && (
-                    <div className="flex items-center gap-1 pt-0.5">
+                    <div className="flex items-start gap-1 pt-0.5">
                       {item.weekDots.map((dot) => (
                         <div
                           key={dot.ymd}
-                          title={`${dot.dayShort} (${dot.ymd}): ${dot.status === 'done' ? 'Done' : dot.status === 'missed' ? 'Not done' : 'Upcoming'}`}
+                          title={`${dot.dayShort} (${dot.ymd}): ${
+                            dot.status === 'done'
+                              ? 'Done'
+                              : dot.status === 'missed'
+                              ? 'Not done'
+                              : dot.status === 'open'
+                              ? 'Today (Open)'
+                              : dot.status === 'rest'
+                              ? 'Rest day'
+                              : 'Upcoming'
+                          }`}
                           className="flex-1 flex flex-col items-center gap-0.5"
                         >
                           <span
@@ -1674,12 +1789,21 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                                 ? 'bg-emerald-400'
                                 : dot.status === 'missed'
                                 ? 'bg-rose-400/55'
+                                : dot.status === 'open'
+                                ? 'border border-cyan-400/90 bg-transparent'
+                                : dot.status === 'rest'
+                                ? 'border border-dashed border-zinc-500/85 bg-transparent'
                                 : 'bg-zinc-800'
                             }`}
                           />
                           <span className="text-[8px] font-mono text-zinc-500 leading-none">
                             {dot.dayShort.slice(0, 1)}
                           </span>
+                          {dot.status === 'open' && (
+                            <span className="text-[7px] font-mono font-semibold text-cyan-300 leading-none">
+                              Today
+                            </span>
+                          )}
                         </div>
                       ))}
                     </div>

@@ -13,7 +13,7 @@ interface WhatsNewModalProps {
 
 const RELEASE_HIGHLIGHTS = [
   'Progress Templates restored: Minimal Bars, Growth Cards & Studio Matrix',
-  'Analyzing channels: Effectiveness, Weekly Attendance (Done / Missed) & Custom Mix',
+  'Analyzing channels: Weekly Attendance (open Today, Study rest days), Effectiveness & saved Custom Mix',
   'Habit Conversion cues keep past hours intact when switching tracking modes',
   'Counter habits log exact amounts with 0 fake timed minutes',
 ];

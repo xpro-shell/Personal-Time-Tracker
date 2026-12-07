@@ -32,7 +32,7 @@ export interface ProgressSummaryCard {
   weekDots?: Array<{
     dayShort: string;
     ymd: string;
-    status: 'done' | 'missed' | 'upcoming';
+    status: 'done' | 'missed' | 'upcoming' | 'open' | 'rest';
   }>;
 }
 
@@ -138,6 +138,7 @@ export interface ComputeDataRepresentationOptions extends ComputeProgressSummary
   timetablePeriods?: TimetablePeriod[];
   lensId: ProgressDataLensId;
   customMetrics?: ProgressMetricId[];
+  dayOffDates?: string[];
 }
 
 export interface ProgressRepresentationResult {
@@ -150,7 +151,11 @@ export interface ProgressRepresentationResult {
     notDoneCount: number;
     elapsedCount: number;
     missedDayNames: string[];
-    dots: Array<{ dayShort: string; ymd: string; status: 'done' | 'missed' | 'upcoming' }>;
+    dots: Array<{
+      dayShort: string;
+      ymd: string;
+      status: 'done' | 'missed' | 'upcoming' | 'open' | 'rest';
+    }>;
   };
 }
 
@@ -330,6 +335,7 @@ export function computeDataRepresentation(
     timetablePeriods,
     lensId,
     customMetrics,
+    dayOffDates,
   } = options;
 
   const base = computeProgressSummary({ series, entries, timeframe, viewDate, nowMs });
@@ -373,7 +379,12 @@ export function computeDataRepresentation(
   const weekEndYmd = formatLocalYMD(
     new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6)
   );
-  const dots: Array<{ dayShort: string; ymd: string; status: 'done' | 'missed' | 'upcoming' }> = [];
+  const dayOffSet = new Set(Array.isArray(dayOffDates) ? dayOffDates : []);
+  const dots: Array<{
+    dayShort: string;
+    ymd: string;
+    status: 'done' | 'missed' | 'upcoming' | 'open' | 'rest';
+  }> = [];
   let doneCount = 0;
   let notDoneCount = 0;
   let elapsedCount = 0;
@@ -383,11 +394,16 @@ export function computeDataRepresentation(
     const dayObj = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
     const ymd = formatLocalYMD(dayObj);
     const dayShort = dayObj.toLocaleDateString('en-US', { weekday: 'short' });
+    const dow = dayObj.getDay();
+    const isRestDay =
+      activityFilter === 'study' &&
+      (dow === 0 || dow === 6 || dayOffSet.has(ymd));
+
     if (ymd > todayYmd) {
-      dots.push({ dayShort, ymd, status: 'upcoming' });
+      dots.push({ dayShort, ymd, status: isRestDay ? 'rest' : 'upcoming' });
       continue;
     }
-    elapsedCount += 1;
+
     const isDone = entries.some(
       (e) =>
         entryMatchesActivity(e, activityFilter, habits, visibility) &&
@@ -396,8 +412,14 @@ export function computeDataRepresentation(
     );
     if (isDone) {
       doneCount += 1;
+      elapsedCount += 1;
       dots.push({ dayShort, ymd, status: 'done' });
+    } else if (isRestDay) {
+      dots.push({ dayShort, ymd, status: 'rest' });
+    } else if (ymd === todayYmd) {
+      dots.push({ dayShort, ymd, status: 'open' });
     } else {
+      elapsedCount += 1;
       notDoneCount += 1;
       missedDayNames.push(dayShort);
       dots.push({ dayShort, ymd, status: 'missed' });
@@ -606,10 +628,17 @@ export function computeDataRepresentation(
     days_done_week: {
       id: 'days_done_week',
       label: 'Done this week',
-      value: elapsedCount > 0 ? `${doneCount} / ${elapsedCount} days` : 'Upcoming',
+      value:
+        elapsedCount > 0
+          ? `${doneCount} / ${elapsedCount} days`
+          : dots.some((d) => d.status === 'open')
+          ? 'Today open'
+          : 'Upcoming',
       sublabel:
         elapsedCount > 0
           ? `${Math.round((doneCount / elapsedCount) * 100)}% of elapsed days`
+          : dots.some((d) => d.status === 'open')
+          ? 'Today not logged yet'
           : 'Week has not started',
       tone: doneCount > 0 && notDoneCount === 0 ? 'positive' : 'accent',
       weekDots: dots,
@@ -618,16 +647,21 @@ export function computeDataRepresentation(
       id: 'days_not_done_week',
       label: 'Not done (this week)',
       value:
-        elapsedCount === 0
+        elapsedCount === 0 && !dots.some((d) => d.status === 'open')
           ? '-'
           : `${notDoneCount} ${notDoneCount === 1 ? 'day' : 'days'}`,
       sublabel:
-        elapsedCount === 0
+        elapsedCount === 0 && !dots.some((d) => d.status === 'open')
           ? 'Week has not started'
           : notDoneCount === 0
           ? 'All days done so far'
           : `Missed: ${missedDayNames.join(', ')}`,
-      tone: elapsedCount === 0 ? 'neutral' : notDoneCount === 0 ? 'positive' : 'warning',
+      tone:
+        elapsedCount === 0 && !dots.some((d) => d.status === 'open')
+          ? 'neutral'
+          : notDoneCount === 0
+          ? 'positive'
+          : 'warning',
     },
     longest_session: {
       id: 'longest_session',
