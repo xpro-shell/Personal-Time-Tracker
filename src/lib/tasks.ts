@@ -3,10 +3,21 @@ import { formatLocalYMD, shiftYmd } from './sessionRollover';
 export const TASKS_STORAGE_KEY = 'ptt_tasks_v1';
 export const MAX_TASKS = 1000;
 export const MAX_TASK_TITLE_LENGTH = 200;
+export const MAX_TASK_DESCRIPTION_LENGTH = 1000;
+export const MAX_SUBTASK_TITLE_LENGTH = 140;
+export const MAX_SUBTASKS_PER_TASK = 30;
+
+export interface SubTask {
+  id: string;
+  title: string;
+  done: boolean;
+}
 
 export interface Task {
   id: string;
   title: string;
+  description?: string;
+  subtasks?: SubTask[];
   dueDate: string | null; // 'YYYY-MM-DD' | null
   done: boolean;
   createdAt: string;
@@ -67,6 +78,26 @@ export function isValidIsoTimestamp(value: unknown): value is string {
   return Number.isFinite(ms);
 }
 
+export function sanitizeSubtasks(raw: unknown): SubTask[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const clean: SubTask[] = [];
+  for (const item of raw) {
+    if (clean.length >= MAX_SUBTASKS_PER_TASK) break;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.id !== 'string' || rec.id.trim().length === 0) continue;
+    if (typeof rec.title !== 'string') continue;
+    const title = rec.title.trim().slice(0, MAX_SUBTASK_TITLE_LENGTH);
+    if (title.length < 1) continue;
+    if (typeof rec.done !== 'boolean') continue;
+    if (seen.has(rec.id)) continue;
+    seen.add(rec.id);
+    clean.push({ id: rec.id, title, done: rec.done });
+  }
+  return clean.length > 0 ? clean : undefined;
+}
+
 export function sanitizeTask(raw: unknown): Task | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
@@ -100,9 +131,17 @@ export function sanitizeTask(raw: unknown): Task | null {
     return null;
   }
 
+  const description =
+    typeof obj.description === 'string'
+      ? obj.description.trim().slice(0, MAX_TASK_DESCRIPTION_LENGTH)
+      : '';
+  const subtasks = sanitizeSubtasks(obj.subtasks);
+
   return {
     id: obj.id,
     title: trimmedTitle,
+    ...(description.length > 0 ? { description } : {}),
+    ...(subtasks ? { subtasks } : {}),
     dueDate,
     done: obj.done,
     createdAt: obj.createdAt,
@@ -163,7 +202,21 @@ export function getNextWeekYmd(todayYmd = getTodayYmd()): string {
   return shiftYmd(todayYmd, 7);
 }
 
-export function createTask(title: string, dueDate: string | null): Task | null {
+export function createSubtask(title: string): SubTask | null {
+  const cleanTitle = title.trim().slice(0, MAX_SUBTASK_TITLE_LENGTH);
+  if (cleanTitle.length < 1) return null;
+  return {
+    id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    title: cleanTitle,
+    done: false,
+  };
+}
+
+export function createTask(
+  title: string,
+  dueDate: string | null,
+  options?: { description?: string; subtasks?: SubTask[] }
+): Task | null {
   const cleanTitle = title.trim();
   if (cleanTitle.length < 1 || cleanTitle.length > MAX_TASK_TITLE_LENGTH) {
     return null;
@@ -173,9 +226,17 @@ export function createTask(title: string, dueDate: string | null): Task | null {
     return null;
   }
 
+  const cleanDesc =
+    typeof options?.description === 'string'
+      ? options.description.trim().slice(0, MAX_TASK_DESCRIPTION_LENGTH)
+      : '';
+  const cleanSubtasks = sanitizeSubtasks(options?.subtasks);
+
   return {
     id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     title: cleanTitle,
+    ...(cleanDesc.length > 0 ? { description: cleanDesc } : {}),
+    ...(cleanSubtasks ? { subtasks: cleanSubtasks } : {}),
     dueDate: safeDue,
     done: false,
     createdAt: new Date().toISOString(),

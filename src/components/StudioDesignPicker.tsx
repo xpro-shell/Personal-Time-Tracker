@@ -1,4 +1,4 @@
-import { BatteryCharging, Check, Crown, Palette, Sparkles, Type } from 'lucide-react';
+import { BatteryCharging, Check, ChevronDown, Crown, Palette, Sparkles, Type } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { StudioTextStyleId, StudioThemeId } from '../types/tracker';
 
@@ -258,7 +258,20 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
   inline = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [openInlineGroups, setOpenInlineGroups] = useState<{
+    featured: boolean;
+    themes: boolean;
+    typography: boolean;
+  }>({
+    featured: false,
+    themes: false,
+    typography: false,
+  });
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const toggleInlineGroup = (key: 'featured' | 'themes' | 'typography') => {
+    setOpenInlineGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const activeDef = STUDIO_THEMES.find((t) => t.id === currentTheme) || STUDIO_THEMES[0];
   const resolvedStyleId =
@@ -277,22 +290,10 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [isOpen]);
 
-  const pickerContent = (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
-        <div>
-          <div className="flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-            <h4 className="font-display text-sm font-semibold text-white">
-              Studio Light, Designs & Royal Fonts
-            </h4>
-          </div>
-          <p className="text-[11px] text-zinc-400 mt-0.5">
-            Smooth ambient colour shifting with minimalist, royal, and bold crazy typography styles.
-          </p>
-        </div>
-      </div>
+  const isFeaturedActive = currentTheme === 'cosmic' || currentTheme === 'amoled';
 
+  const featuredSection = (
+    <div className="space-y-3">
           {/* Featured COSMIC — Beyond Time Observatory Preview + Use Template */}
           <div
             data-preserve-dark="true"
@@ -444,8 +445,10 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
               </button>
             </div>
           </div>
+    </div>
+  );
 
-          {/* 1. Studio Color + Background + Paired Typography Designs */}
+  const themesSection = (
           <div className="grid grid-cols-1 gap-2">
             {STUDIO_THEMES.filter((t) => t.id !== 'cosmic' && t.id !== 'amoled').map((theme) => {
               const isSelected = currentTheme === theme.id;
@@ -516,9 +519,10 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
               );
             })}
           </div>
+  );
 
-          {/* 2. Bundled Text Style Selector (Classic + Royal + Crazy Fonts) */}
-          <div className="pt-3 border-t border-zinc-800 space-y-2.5">
+  const typographySection = (
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <Type className="w-3.5 h-3.5 text-zinc-300" />
@@ -585,11 +589,169 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
               })}
             </div>
           </div>
+  );
+
+  const inlineCollapsibleContent = (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2 pb-1">
+        <div>
+          <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-300 font-semibold">
+            Appearance &amp; Typography
+          </h3>
+          <p className="text-[11px] text-zinc-400 mt-0.5">
+            Open any category below to customize theme atmosphere or fonts.
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-zinc-800 bg-zinc-900/70 text-[10px] font-mono text-zinc-300 shrink-0">
+          <span className={`w-2 h-2 rounded-full ${activeDef.dotClass}`} />
+          <span>{activeDef.name}</span>
+        </div>
+      </div>
+
+      {/* 1. Featured Signature Experiences */}
+      <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => toggleInlineGroup('featured')}
+          aria-expanded={openInlineGroups.featured}
+          className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-7 h-7 rounded-lg border border-zinc-800 bg-zinc-950/60 flex items-center justify-center shrink-0 text-violet-300">
+              <Sparkles className="w-3.5 h-3.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-100 truncate">
+                Featured Signature Themes
+              </div>
+              <div className="text-[11px] text-zinc-400 truncate mt-0.5">
+                COSMIC 3D Observatory &amp; Pure AMOLED Void
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-2 py-0.5 rounded-md border border-zinc-800 bg-zinc-950/70 text-[10px] font-mono text-zinc-300">
+              {isFeaturedActive ? activeDef.name : '2 templates'}
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-zinc-400 transition-transform duration-200 ${
+                openInlineGroups.featured ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
+        {openInlineGroups.featured && (
+          <div className="px-3.5 pb-3.5 pt-2 border-t border-zinc-800/70">
+            {featuredSection}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Studio Color & Atmosphere Themes */}
+      <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => toggleInlineGroup('themes')}
+          aria-expanded={openInlineGroups.themes}
+          className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-7 h-7 rounded-lg border border-zinc-800 bg-zinc-950/60 flex items-center justify-center shrink-0 text-emerald-300">
+              <Palette className="w-3.5 h-3.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-100 truncate">
+                Studio Color &amp; Atmosphere
+              </div>
+              <div className="text-[11px] text-zinc-400 truncate mt-0.5">
+                Dark, velvet, neon grid, and bright Pearl palettes
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-2 py-0.5 rounded-md border border-zinc-800 bg-zinc-950/70 text-[10px] font-mono text-zinc-300">
+              {activeDef.name}
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-zinc-400 transition-transform duration-200 ${
+                openInlineGroups.themes ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
+        {openInlineGroups.themes && (
+          <div className="px-3.5 pb-3.5 pt-2 border-t border-zinc-800/70">
+            {themesSection}
+          </div>
+        )}
+      </div>
+
+      {/* 3. Typography & Font Styles */}
+      <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => toggleInlineGroup('typography')}
+          aria-expanded={openInlineGroups.typography}
+          className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-7 h-7 rounded-lg border border-zinc-800 bg-zinc-950/60 flex items-center justify-center shrink-0 text-amber-300">
+              <Type className="w-3.5 h-3.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-100 truncate">
+                Typography &amp; Font Pairing
+              </div>
+              <div className="text-[11px] text-zinc-400 truncate mt-0.5">
+                Classic, royal serif, technical mono &amp; display fonts
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-2 py-0.5 rounded-md border border-zinc-800 bg-zinc-950/70 text-[10px] font-mono text-zinc-300">
+              {currentTextStyle === 'auto' ? `Auto · ${activeTextDef.name}` : activeTextDef.name}
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-zinc-400 transition-transform duration-200 ${
+                openInlineGroups.typography ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
+        {openInlineGroups.typography && (
+          <div className="px-3.5 pb-3.5 pt-2 border-t border-zinc-800/70">
+            {typographySection}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const pickerContent = (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
+        <div>
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+            <h4 className="font-display text-sm font-semibold text-white">
+              Studio Light, Designs & Royal Fonts
+            </h4>
+          </div>
+          <p className="text-[11px] text-zinc-400 mt-0.5">
+            Smooth ambient colour shifting with minimalist, royal, and bold crazy typography styles.
+          </p>
+        </div>
+      </div>
+      {featuredSection}
+      {themesSection}
+      <div className="pt-3 border-t border-zinc-800">
+        {typographySection}
+      </div>
     </div>
   );
 
   if (inline) {
-    return pickerContent;
+    return inlineCollapsibleContent;
   }
 
   return (

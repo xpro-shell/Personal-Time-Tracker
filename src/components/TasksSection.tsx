@@ -1,9 +1,11 @@
 import {
+  AlignLeft,
   ArrowRight,
   Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
+  ListChecks,
   ListTodo,
   Plus,
   RotateCcw,
@@ -16,16 +18,21 @@ import { createPortal } from 'react-dom';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { formatLocalYMD } from '../lib/sessionRollover';
 import {
+  createSubtask,
   createTask,
   formatTaskDueChip,
   getNextWeekYmd,
   getTodayYmd,
   getTomorrowYmd,
   isRealCalendarYmd,
+  MAX_SUBTASK_TITLE_LENGTH,
+  MAX_SUBTASKS_PER_TASK,
+  MAX_TASK_DESCRIPTION_LENGTH,
   MAX_TASK_TITLE_LENGTH,
   parseQuickTaskInput,
   sortOpenTasks,
   sortTasksStarredFirst,
+  SubTask,
   Task,
 } from '../lib/tasks';
 
@@ -57,6 +64,10 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
   const [todayYmd, setTodayYmd] = useState<string>(() => getTodayYmd());
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDueDate, setDraftDueDate] = useState<string | null>(() => getTodayYmd());
+  const [isDraftDetailsOpen, setIsDraftDetailsOpen] = useState(false);
+  const [draftDescription, setDraftDescription] = useState('');
+  const [draftSubtasks, setDraftSubtasks] = useState<SubTask[]>([]);
+  const [draftSubtaskInput, setDraftSubtaskInput] = useState('');
   const [isDatePopoverOpen, setIsDatePopoverOpen] = useState(false);
   const [datePopoverCoords, setDatePopoverCoords] = useState<{ top: number; left: number }>({
     top: 0,
@@ -65,6 +76,9 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
 
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [descDraftByTask, setDescDraftByTask] = useState<Record<string, string>>({});
+  const [subtaskInputByTask, setSubtaskInputByTask] = useState<Record<string, string>>({});
   const [completingIds, setCompletingIds] = useState<Set<string>>(() => new Set());
   const [isDoneExpanded, setIsDoneExpanded] = useState(false);
 
@@ -182,15 +196,31 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
     }, 5000);
   };
 
+  const handleAddDraftSubtask = () => {
+    if (draftSubtasks.length >= MAX_SUBTASKS_PER_TASK) return;
+    const sub = createSubtask(draftSubtaskInput);
+    if (!sub) return;
+    playDeskClick();
+    setDraftSubtasks((prev) => [...prev, sub]);
+    setDraftSubtaskInput('');
+  };
+
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
     const { title, dueDate } = parseQuickTaskInput(draftTitle, draftDueDate, todayYmd);
-    const created = createTask(title, dueDate);
+    const created = createTask(title, dueDate, {
+      description: draftDescription,
+      subtasks: draftSubtasks,
+    });
     if (!created) return;
 
     playEarnedChime();
     onCommitTasks((prev) => [created, ...prev]);
     setDraftTitle('');
+    setDraftDescription('');
+    setDraftSubtasks([]);
+    setDraftSubtaskInput('');
+    setIsDraftDetailsOpen(false);
     setIsDatePopoverOpen(false);
   };
 
@@ -295,6 +325,81 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
     setEditingValue('');
   };
 
+  const handleToggleExpandTask = (task: Task) => {
+    playDeskClick();
+    setExpandedTaskId((prev) => {
+      if (prev === task.id) return null;
+      setDescDraftByTask((d) => ({ ...d, [task.id]: task.description || '' }));
+      return task.id;
+    });
+  };
+
+  const handleCommitDescription = (task: Task) => {
+    const raw = descDraftByTask[task.id] ?? task.description ?? '';
+    const clean = raw.trim().slice(0, MAX_TASK_DESCRIPTION_LENGTH);
+    const prevClean = (task.description || '').trim();
+    if (clean === prevClean) return;
+    playDeskClick();
+    onCommitTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== task.id) return t;
+        if (!clean) {
+          const rest = { ...t };
+          delete rest.description;
+          return rest;
+        }
+        return { ...t, description: clean };
+      })
+    );
+  };
+
+  const handleAddTaskSubtask = (taskId: string) => {
+    const raw = subtaskInputByTask[taskId] || '';
+    const sub = createSubtask(raw);
+    if (!sub) return;
+    playDeskClick();
+    onCommitTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== taskId) return t;
+        const current = t.subtasks || [];
+        if (current.length >= MAX_SUBTASKS_PER_TASK) return t;
+        return { ...t, subtasks: [...current, sub] };
+      })
+    );
+    setSubtaskInputByTask((prev) => ({ ...prev, [taskId]: '' }));
+  };
+
+  const handleToggleSubtask = (taskId: string, subtaskId: string) => {
+    playDeskClick();
+    onCommitTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== taskId || !t.subtasks) return t;
+        return {
+          ...t,
+          subtasks: t.subtasks.map((s) =>
+            s.id === subtaskId ? { ...s, done: !s.done } : s
+          ),
+        };
+      })
+    );
+  };
+
+  const handleDeleteSubtask = (taskId: string, subtaskId: string) => {
+    playDeskClick();
+    onCommitTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== taskId || !t.subtasks) return t;
+        const nextSubs = t.subtasks.filter((s) => s.id !== subtaskId);
+        if (nextSubs.length === 0) {
+          const rest = { ...t };
+          delete rest.subtasks;
+          return rest;
+        }
+        return { ...t, subtasks: nextSubs };
+      })
+    );
+  };
+
   // Tasks planned for today (open due <= todayYmd + tasks completed today) & Hero Up Next
   const {
     heroTask,
@@ -378,6 +483,115 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
     : isAmoledTheme
     ? 'border-white/40 bg-black'
     : 'border-amber-400/35 bg-zinc-950/85';
+
+  const renderTaskDetailsDrawer = (task: Task) => {
+    const subtasks = task.subtasks || [];
+    const doneSubs = subtasks.filter((s) => s.done).length;
+    const descVal = descDraftByTask[task.id] ?? task.description ?? '';
+    const newSubVal = subtaskInputByTask[task.id] || '';
+
+    return (
+      <div className="mt-3 pt-3 border-t border-zinc-800/75 space-y-3">
+        <div className="space-y-1">
+          <label className="block text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+            Description
+          </label>
+          <textarea
+            rows={2}
+            value={descVal}
+            maxLength={MAX_TASK_DESCRIPTION_LENGTH}
+            onChange={(e) =>
+              setDescDraftByTask((prev) => ({ ...prev, [task.id]: e.target.value }))
+            }
+            onBlur={() => handleCommitDescription(task)}
+            placeholder="Add notes, links, or context..."
+            aria-label={`Description for ${task.title}`}
+            className={`w-full px-2.5 py-1.5 rounded-lg border text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 resize-y ${wellCls}`}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              Subtasks {subtasks.length > 0 ? `(${doneSubs}/${subtasks.length})` : ''}
+            </span>
+          </div>
+
+          {subtasks.length > 0 && (
+            <ul className="space-y-1">
+              {subtasks.map((sub) => (
+                <li
+                  key={sub.id}
+                  className="flex items-center gap-2 px-2 py-1 rounded-lg bg-zinc-900/50 border border-zinc-800/70"
+                >
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={sub.done}
+                    aria-label={`Mark subtask "${sub.title}" as ${sub.done ? 'not done' : 'done'}`}
+                    onClick={() => handleToggleSubtask(task.id, sub.id)}
+                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                      sub.done
+                        ? 'bg-emerald-400 border-emerald-400 text-zinc-950'
+                        : 'border-zinc-500 hover:border-emerald-400 text-transparent'
+                    }`}
+                  >
+                    <Check className="w-2.5 h-2.5 stroke-[3]" />
+                  </button>
+                  <span
+                    className={`flex-1 min-w-0 text-xs break-words ${
+                      sub.done ? 'line-through text-zinc-500' : 'text-zinc-200'
+                    }`}
+                  >
+                    {sub.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSubtask(task.id, sub.id)}
+                    aria-label={`Remove subtask "${sub.title}"`}
+                    className="p-0.5 rounded text-zinc-500 hover:text-red-400 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {subtasks.length < MAX_SUBTASKS_PER_TASK && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={newSubVal}
+                maxLength={MAX_SUBTASK_TITLE_LENGTH}
+                onChange={(e) =>
+                  setSubtaskInputByTask((prev) => ({ ...prev, [task.id]: e.target.value }))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddTaskSubtask(task.id);
+                  }
+                }}
+                placeholder="Add a subtask..."
+                aria-label={`Add subtask to ${task.title}`}
+                className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 ${wellCls}`}
+              />
+              <button
+                type="button"
+                disabled={newSubVal.trim().length === 0}
+                onClick={() => handleAddTaskSubtask(task.id)}
+                className="px-2.5 py-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-emerald-400/60 disabled:opacity-40 text-xs font-semibold text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0 flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Step</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
@@ -505,7 +719,10 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
           const isCompleting = completingIds.has(heroTask.id);
           const isChecked = heroTask.done || isCompleting;
           const isEditing = editingTaskId === heroTask.id;
+          const isExpanded = expandedTaskId === heroTask.id;
           const dueChip = formatTaskDueChip(heroTask.dueDate, todayYmd);
+          const heroSubs = heroTask.subtasks || [];
+          const heroDoneSubs = heroSubs.filter((s) => s.done).length;
 
           return (
             <div
@@ -530,7 +747,7 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
                 </button>
 
                 <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-emerald-400">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-emerald-400">
                     <span>Up next</span>
                     {dueChip && (
                       <>
@@ -545,6 +762,17 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
                           }
                         >
                           {dueChip.label}
+                        </span>
+                      </>
+                    )}
+                    {heroSubs.length > 0 && (
+                      <>
+                        <span aria-hidden="true" className="text-zinc-700">·</span>
+                        <span className="inline-flex items-center gap-1 text-zinc-300 normal-case">
+                          <ListChecks className="w-3 h-3 text-emerald-400" />
+                          <span>
+                            {heroDoneSubs}/{heroSubs.length} steps
+                          </span>
                         </span>
                       </>
                     )}
@@ -581,25 +809,54 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
                       {heroTask.title}
                     </button>
                   )}
+
+                  {!isExpanded && heroTask.description && (
+                    <p className="text-xs font-sans text-zinc-400 line-clamp-2 leading-relaxed">
+                      {heroTask.description}
+                    </p>
+                  )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleToggleStar(heroTask)}
-                  aria-pressed={!!heroTask.starred}
-                  aria-label={heroTask.starred ? 'Unstar task' : 'Star task'}
-                  title={heroTask.starred ? 'Unstar priority task' : 'Star as Up next priority'}
-                  className={`p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
-                    heroTask.starred
-                      ? isPearlTheme
-                        ? 'text-[#be123c]'
-                        : 'text-amber-300'
-                      : 'text-zinc-500 hover:text-zinc-200'
-                  }`}
-                >
-                  <Star className={`w-4 h-4 ${heroTask.starred ? 'fill-current' : ''}`} />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleExpandTask(heroTask)}
+                    aria-expanded={isExpanded}
+                    aria-label={isExpanded ? 'Hide task details' : 'Show subtasks & description'}
+                    title="Subtasks & description"
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      isExpanded || heroTask.description || heroSubs.length > 0
+                        ? 'text-emerald-300 hover:bg-zinc-900'
+                        : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900'
+                    }`}
+                  >
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform duration-150 ${
+                        isExpanded ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleStar(heroTask)}
+                    aria-pressed={!!heroTask.starred}
+                    aria-label={heroTask.starred ? 'Unstar task' : 'Star task'}
+                    title={heroTask.starred ? 'Unstar priority task' : 'Star as Up next priority'}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                      heroTask.starred
+                        ? isPearlTheme
+                          ? 'text-[#be123c]'
+                          : 'text-amber-300'
+                        : 'text-zinc-500 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Star className={`w-4 h-4 ${heroTask.starred ? 'fill-current' : ''}`} />
+                  </button>
+                </div>
               </div>
+
+              {isExpanded && renderTaskDetailsDrawer(heroTask)}
             </div>
           );
         })()
@@ -617,138 +874,228 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
         </div>
       )}
 
-      {/* Quick-Add Bar */}
+      {/* Quick-Add Bar + Optional Description & Subtasks */}
       <form
         onSubmit={handleAddTask}
-        className={`relative flex flex-wrap sm:flex-nowrap items-center gap-2 ${
+        className={`relative space-y-2.5 ${
           isDatePopoverOpen ? 'z-30' : 'z-10'
         }`}
       >
-        <input
-          type="text"
-          value={draftTitle}
-          maxLength={MAX_TASK_TITLE_LENGTH}
-          onChange={(e) => setDraftTitle(e.target.value)}
-          placeholder='Add a task... (tip: end with "today" or "tomorrow")'
-          aria-label="New task title"
-          className={`min-w-0 flex-1 w-full sm:w-auto px-3.5 py-2.5 rounded-xl border text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/50 ${wellCls}`}
-        />
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <input
+            type="text"
+            value={draftTitle}
+            maxLength={MAX_TASK_TITLE_LENGTH}
+            onChange={(e) => setDraftTitle(e.target.value)}
+            placeholder='Add a task... (tip: end with "today" or "tomorrow")'
+            aria-label="New task title"
+            className={`min-w-0 flex-1 w-full sm:w-auto px-3.5 py-2.5 rounded-xl border text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/50 ${wellCls}`}
+          />
 
-        <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
-          <div className="relative">
+          <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
             <button
-              ref={dateButtonRef}
               type="button"
               onClick={() => {
                 playDeskClick();
-                setIsDatePopoverOpen((v) => !v);
+                setIsDraftDetailsOpen((v) => !v);
               }}
-              aria-label="Pick due date"
-              aria-expanded={isDatePopoverOpen}
-              className={`h-10 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                draftDueChip
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/70'
+              aria-expanded={isDraftDetailsOpen}
+              aria-label="Add description and subtasks"
+              title="Add description or subtasks"
+              className={`h-10 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                isDraftDetailsOpen || draftDescription.trim().length > 0 || draftSubtasks.length > 0
+                  ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-300'
                   : `${wellCls} text-zinc-400 hover:text-white`
               }`}
             >
-              <Calendar className="w-3.5 h-3.5 shrink-0" />
-              <span className="max-w-[84px] truncate">
-                {draftDueChip ? draftDueChip.label : 'No date'}
+              <ListChecks className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">
+                {draftSubtasks.length > 0 ? `Steps (${draftSubtasks.length})` : 'Details'}
               </span>
             </button>
 
-            {isDatePopoverOpen &&
-              typeof document !== 'undefined' &&
-              createPortal(
-                <div
-                  ref={datePopoverRef}
-                  role="dialog"
-                  aria-label="Choose due date"
-                  style={{
-                    position: 'fixed',
-                    top: `${datePopoverCoords.top}px`,
-                    left: `${datePopoverCoords.left}px`,
-                  }}
-                  className={`z-[85] w-56 rounded-xl border p-2.5 shadow-2xl space-y-1.5 ${
-                    isPearlTheme
-                      ? 'bg-[#ffffff] border-[#e6d3dc]'
-                      : isAmoledTheme
-                      ? 'bg-black border-white/30'
-                      : 'bg-[#121216] border-zinc-700/90'
-                  }`}
-                >
-                  <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 px-1 pb-1">
-                    Due Date
-                  </div>
-                  {(
-                    [
-                      { label: 'Today', value: todayYmd },
-                      { label: 'Tomorrow', value: getTomorrowYmd(todayYmd) },
-                      { label: 'Next week', value: getNextWeekYmd(todayYmd) },
-                      { label: 'No date', value: null },
-                    ] as Array<{ label: string; value: string | null }>
-                  ).map((opt) => {
-                    const active = draftDueDate === opt.value;
-                    return (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => {
-                          playDeskClick();
-                          setDraftDueDate(opt.value);
-                          setIsDatePopoverOpen(false);
-                        }}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-emerald-400 text-zinc-950 font-bold'
-                            : 'text-zinc-200 hover:bg-zinc-900'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {opt.value && (
-                          <span
-                            className={`text-[10px] font-mono ${
-                              active ? 'text-zinc-950/80' : 'text-zinc-500'
-                            }`}
-                          >
-                            {opt.value.slice(5)}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                  <div className="pt-1.5 mt-1 border-t border-zinc-800 space-y-1">
-                    <label className="block text-[11px] text-zinc-400 px-1">Pick a date</label>
-                    <input
-                      type="date"
-                      value={draftDueDate || ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (!val) {
-                          setDraftDueDate(null);
-                        } else if (isRealCalendarYmd(val)) {
-                          setDraftDueDate(val);
-                          setIsDatePopoverOpen(false);
-                        }
-                      }}
-                      aria-label="Pick a custom due date"
-                      className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono text-white focus:outline-none focus:border-emerald-400 ${wellCls}`}
-                    />
-                  </div>
-                </div>,
-                document.body
-              )}
-          </div>
+            <div className="relative">
+              <button
+                ref={dateButtonRef}
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  setIsDatePopoverOpen((v) => !v);
+                }}
+                aria-label="Pick due date"
+                aria-expanded={isDatePopoverOpen}
+                className={`h-10 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  draftDueChip
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/70'
+                    : `${wellCls} text-zinc-400 hover:text-white`
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span className="max-w-[84px] truncate">
+                  {draftDueChip ? draftDueChip.label : 'No date'}
+                </span>
+              </button>
 
-          <button
-            type="submit"
-            disabled={draftTitle.trim().length === 0}
-            className="interactive-press h-10 px-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-45 disabled:cursor-not-allowed text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add</span>
-          </button>
+              {isDatePopoverOpen &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                  <div
+                    ref={datePopoverRef}
+                    role="dialog"
+                    aria-label="Choose due date"
+                    style={{
+                      position: 'fixed',
+                      top: `${datePopoverCoords.top}px`,
+                      left: `${datePopoverCoords.left}px`,
+                    }}
+                    className={`z-[85] w-56 rounded-xl border p-2.5 shadow-2xl space-y-1.5 ${
+                      isPearlTheme
+                        ? 'bg-[#ffffff] border-[#e6d3dc]'
+                        : isAmoledTheme
+                        ? 'bg-black border-white/30'
+                        : 'bg-[#121216] border-zinc-700/90'
+                    }`}
+                  >
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 px-1 pb-1">
+                      Due Date
+                    </div>
+                    {(
+                      [
+                        { label: 'Today', value: todayYmd },
+                        { label: 'Tomorrow', value: getTomorrowYmd(todayYmd) },
+                        { label: 'Next week', value: getNextWeekYmd(todayYmd) },
+                        { label: 'No date', value: null },
+                      ] as Array<{ label: string; value: string | null }>
+                    ).map((opt) => {
+                      const active = draftDueDate === opt.value;
+                      return (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => {
+                            playDeskClick();
+                            setDraftDueDate(opt.value);
+                            setIsDatePopoverOpen(false);
+                          }}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-emerald-400 text-zinc-950 font-bold'
+                              : 'text-zinc-200 hover:bg-zinc-900'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {opt.value && (
+                            <span
+                              className={`text-[10px] font-mono ${
+                                active ? 'text-zinc-950/80' : 'text-zinc-500'
+                              }`}
+                            >
+                              {opt.value.slice(5)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                    <div className="pt-1.5 mt-1 border-t border-zinc-800 space-y-1">
+                      <label className="block text-[11px] text-zinc-400 px-1">Pick a date</label>
+                      <input
+                        type="date"
+                        value={draftDueDate || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (!val) {
+                            setDraftDueDate(null);
+                          } else if (isRealCalendarYmd(val)) {
+                            setDraftDueDate(val);
+                            setIsDatePopoverOpen(false);
+                          }
+                        }}
+                        aria-label="Pick a custom due date"
+                        className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono text-white focus:outline-none focus:border-emerald-400 ${wellCls}`}
+                      />
+                    </div>
+                  </div>,
+                  document.body
+                )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={draftTitle.trim().length === 0}
+              className="interactive-press h-10 px-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-45 disabled:cursor-not-allowed text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          </div>
         </div>
+
+        {isDraftDetailsOpen && (
+          <div className={`rounded-xl border p-3 space-y-2.5 ${wellCls}`}>
+            <textarea
+              rows={2}
+              value={draftDescription}
+              maxLength={MAX_TASK_DESCRIPTION_LENGTH}
+              onChange={(e) => setDraftDescription(e.target.value)}
+              placeholder="Description or notes (optional)..."
+              aria-label="New task description"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-950/60 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 resize-y"
+            />
+
+            <div className="space-y-1.5">
+              {draftSubtasks.length > 0 && (
+                <ul className="space-y-1">
+                  {draftSubtasks.map((sub) => (
+                    <li
+                      key={sub.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-zinc-900/60 border border-zinc-800 text-xs text-zinc-200"
+                    >
+                      <span className="truncate">{sub.title}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftSubtasks((prev) => prev.filter((s) => s.id !== sub.id))
+                        }
+                        aria-label={`Remove draft subtask "${sub.title}"`}
+                        className="p-0.5 text-zinc-500 hover:text-red-400 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {draftSubtasks.length < MAX_SUBTASKS_PER_TASK && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={draftSubtaskInput}
+                    maxLength={MAX_SUBTASK_TITLE_LENGTH}
+                    onChange={(e) => setDraftSubtaskInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddDraftSubtask();
+                      }
+                    }}
+                    placeholder="Add a subtask step (press Enter)..."
+                    aria-label="New task subtask"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-950/60 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={draftSubtaskInput.trim().length === 0}
+                    onClick={handleAddDraftSubtask}
+                    className="px-2.5 py-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-emerald-400/60 disabled:opacity-40 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer shrink-0"
+                  >
+                    + Step
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </form>
 
       {/* Undo Banner (5s) */}
@@ -782,104 +1129,149 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
               const isCompleting = completingIds.has(task.id);
               const isChecked = task.done || isCompleting;
               const isEditing = editingTaskId === task.id;
+              const isExpanded = expandedTaskId === task.id;
               const dueChip = formatTaskDueChip(task.dueDate, todayYmd);
+              const subs = task.subtasks || [];
+              const doneSubs = subs.filter((s) => s.done).length;
+              const hasDetails = Boolean(task.description) || subs.length > 0;
 
               return (
                 <li
                   key={task.id}
-                  className={`group rounded-xl border px-3 py-2.5 flex items-center gap-3 transition-all duration-200 motion-reduce:transition-none ${rowCls} ${
+                  className={`group rounded-xl border px-3 py-2.5 transition-all duration-200 motion-reduce:transition-none ${rowCls} ${
                     task.starred ? starredEdgeCls : ''
                   } ${isCompleting ? 'opacity-50' : ''}`}
                 >
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={isChecked}
-                    aria-label={`Mark "${task.title}" as done`}
-                    onClick={() => handleToggleDone(task)}
-                    className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all duration-200 motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                      isChecked
-                        ? 'bg-emerald-400 border-emerald-400 text-zinc-950 scale-105'
-                        : 'border-zinc-500 hover:border-emerald-400 text-transparent'
-                    }`}
-                  >
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={isChecked}
+                      aria-label={`Mark "${task.title}" as done`}
+                      onClick={() => handleToggleDone(task)}
+                      className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all duration-200 motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                        isChecked
+                          ? 'bg-emerald-400 border-emerald-400 text-zinc-950 scale-105'
+                          : 'border-zinc-500 hover:border-emerald-400 text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </button>
 
-                  <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
-                    {isEditing ? (
-                      <input
-                        ref={editInputRef}
-                        type="text"
-                        value={editingValue}
-                        maxLength={MAX_TASK_TITLE_LENGTH}
-                        onChange={(e) => setEditingValue(e.target.value)}
-                        onBlur={() => commitInlineEdit(task)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            commitInlineEdit(task);
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault();
-                            cancelInlineEdit();
-                          }
-                        }}
-                        aria-label="Edit task title"
-                        className={`min-w-0 flex-1 px-2 py-1 rounded-lg border text-sm text-white focus:outline-none focus:border-emerald-400 ${wellCls}`}
+                    <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
+                      {isEditing ? (
+                        <input
+                          ref={editInputRef}
+                          type="text"
+                          value={editingValue}
+                          maxLength={MAX_TASK_TITLE_LENGTH}
+                          onChange={(e) => setEditingValue(e.target.value)}
+                          onBlur={() => commitInlineEdit(task)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitInlineEdit(task);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              cancelInlineEdit();
+                            }
+                          }}
+                          aria-label="Edit task title"
+                          className={`min-w-0 flex-1 px-2 py-1 rounded-lg border text-sm text-white focus:outline-none focus:border-emerald-400 ${wellCls}`}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => startInlineEdit(task)}
+                          className={`min-w-0 text-left text-sm font-medium break-words transition-colors cursor-text rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                            isChecked
+                              ? 'line-through text-zinc-400'
+                              : 'text-white hover:text-emerald-200'
+                          }`}
+                        >
+                          {task.title}
+                        </button>
+                      )}
+
+                      {dueChip && !isEditing && (
+                        <span
+                          className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                            dueChip.isOverdue
+                              ? 'text-red-400 font-semibold'
+                              : dueChip.isToday
+                              ? 'text-emerald-400'
+                              : 'text-zinc-400'
+                          }`}
+                        >
+                          {dueChip.label}
+                        </span>
+                      )}
+
+                      {!isEditing && subs.length > 0 && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300 tabular-nums shrink-0">
+                          <ListChecks className="w-2.5 h-2.5 text-emerald-400" />
+                          <span>
+                            {doneSubs}/{subs.length}
+                          </span>
+                        </span>
+                      )}
+
+                      {!isEditing && task.description && (
+                        <span
+                          title={task.description}
+                          className="inline-flex items-center text-zinc-400 shrink-0"
+                        >
+                          <AlignLeft className="w-3 h-3" />
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleExpandTask(task)}
+                      aria-expanded={isExpanded}
+                      aria-label={isExpanded ? `Hide details for "${task.title}"` : `Edit details for "${task.title}"`}
+                      title="Subtasks & description"
+                      className={`p-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                        isExpanded || hasDetails
+                          ? 'text-emerald-300 hover:bg-zinc-900'
+                          : 'text-zinc-500 hover:text-zinc-200 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus:opacity-100'
+                      }`}
+                    >
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                          isExpanded ? 'rotate-180' : ''
+                        }`}
                       />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => startInlineEdit(task)}
-                        className={`min-w-0 text-left text-sm font-medium break-words transition-colors cursor-text rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                          isChecked
-                            ? 'line-through text-zinc-400'
-                            : 'text-white hover:text-emerald-200'
-                        }`}
-                      >
-                        {task.title}
-                      </button>
-                    )}
+                    </button>
 
-                    {dueChip && !isEditing && (
-                      <span
-                        className={`text-[11px] font-mono tabular-nums shrink-0 ${
-                          dueChip.isOverdue
-                            ? 'text-red-400 font-semibold'
-                            : dueChip.isToday
-                            ? 'text-emerald-400'
-                            : 'text-zinc-400'
-                        }`}
-                      >
-                        {dueChip.label}
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStar(task)}
+                      aria-pressed={!!task.starred}
+                      aria-label={task.starred ? `Unstar "${task.title}"` : `Star "${task.title}"`}
+                      className={`p-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                        task.starred
+                          ? isPearlTheme
+                            ? 'text-[#be123c]'
+                            : 'text-amber-300'
+                          : 'text-zinc-500 hover:text-zinc-200 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus:opacity-100'
+                      }`}
+                    >
+                      <Star className={`w-3.5 h-3.5 ${task.starred ? 'fill-current' : ''}`} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTask(task)}
+                      aria-label={`Delete "${task.title}"`}
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus:opacity-100 transition-opacity shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleToggleStar(task)}
-                    aria-pressed={!!task.starred}
-                    aria-label={task.starred ? `Unstar "${task.title}"` : `Star "${task.title}"`}
-                    className={`p-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
-                      task.starred
-                        ? isPearlTheme
-                          ? 'text-[#be123c]'
-                          : 'text-amber-300'
-                        : 'text-zinc-500 hover:text-zinc-200 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus:opacity-100'
-                    }`}
-                  >
-                    <Star className={`w-3.5 h-3.5 ${task.starred ? 'fill-current' : ''}`} />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteTask(task)}
-                    aria-label={`Delete "${task.title}"`}
-                    className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus:opacity-100 transition-opacity shrink-0 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {isExpanded && renderTaskDetailsDrawer(task)}
                 </li>
               );
             })}
