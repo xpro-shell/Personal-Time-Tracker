@@ -45,6 +45,7 @@ import {
   getTimePartsInZone,
   isWithinQuietHours,
   PopOutReminderPayload,
+  subscribeOpenClockPopOut,
   subscribePopOutReminder,
 } from '../lib/desktopNotifications';
 import { isValidHHMM, SmartReminderSettings } from '../lib/timetableAndWorkspace';
@@ -170,6 +171,181 @@ const MiniAnalogClockIcon: React.FC<MiniAnalogClockProps> = ({
   );
 };
 
+interface GoldenAnalogClockMedallionProps {
+  hours: number;
+  minutes: number;
+  seconds: number;
+  isPearl: boolean;
+  isOpen: boolean;
+  hasRunningCountdown: boolean;
+  hasRunningStopwatch: boolean;
+  countdownRatio: number;
+}
+
+const GoldenAnalogClockMedallion: React.FC<GoldenAnalogClockMedallionProps> = ({
+  hours,
+  minutes,
+  seconds,
+  isPearl,
+  isOpen,
+  hasRunningCountdown,
+  hasRunningStopwatch,
+  countdownRatio,
+}) => {
+  const hourDeg = ((hours % 12) + minutes / 60) * 30;
+  const minuteDeg = (minutes + seconds / 60) * 6;
+  const secondDeg = seconds * 6;
+  const smoothSecond = seconds > 0;
+  const bezelRadius = 21;
+  const bezelCirc = 2 * Math.PI * bezelRadius;
+  const bezelOffset = bezelCirc * (1 - countdownRatio);
+
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      aria-hidden="true"
+      className="w-11 h-11 shrink-0 drop-shadow-[0_4px_14px_rgba(245,158,11,0.32)]"
+    >
+      <defs>
+        <linearGradient id="goldBezelGrad" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#fef08a" />
+          <stop offset="48%" stopColor="#f59e0b" />
+          <stop offset="100%" stopColor="#92400e" />
+        </linearGradient>
+        <radialGradient id="goldFaceGrad" cx="50%" cy="38%" r="65%">
+          <stop offset="0%" stopColor={isPearl ? '#fffbeb' : '#261e0d'} />
+          <stop offset="65%" stopColor={isPearl ? '#fef3c7' : '#141008'} />
+          <stop offset="100%" stopColor={isPearl ? '#fde68a' : '#090704'} />
+        </radialGradient>
+      </defs>
+
+      {/* Subtle outer gold dial plate */}
+      <circle
+        cx="24"
+        cy="24"
+        r="19.2"
+        fill="url(#goldFaceGrad)"
+        stroke="url(#goldBezelGrad)"
+        strokeWidth={isOpen ? '2.6' : '2.2'}
+      />
+
+      {/* Running timer progress ring or animated stopwatch sweep halo */}
+      {hasRunningCountdown && (
+        <circle
+          cx="24"
+          cy="24"
+          r={bezelRadius}
+          fill="none"
+          stroke="#fde047"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeDasharray={bezelCirc}
+          strokeDashoffset={bezelOffset}
+          transform="rotate(-90 24 24)"
+          style={{ transition: 'stroke-dashoffset 220ms linear' }}
+        />
+      )}
+      {!hasRunningCountdown && hasRunningStopwatch && (
+        <g className="animate-stopwatch-sweep">
+          <circle
+            cx="24"
+            cy="24"
+            r={bezelRadius}
+            fill="none"
+            stroke="#fbbf24"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeDasharray={`${bezelCirc * 0.28} ${bezelCirc * 0.72}`}
+          />
+        </g>
+      )}
+
+      {/* 12 gold hour tick markers */}
+      {Array.from({ length: 12 }, (_, idx) => {
+        const isCardinal = idx % 3 === 0;
+        return (
+          <line
+            key={idx}
+            x1="24"
+            y1={isCardinal ? '7.2' : '7.7'}
+            x2="24"
+            y2={isCardinal ? '10.2' : '9.3'}
+            stroke={isPearl ? '#92400e' : '#fcd34d'}
+            strokeOpacity={isCardinal ? '0.92' : '0.45'}
+            strokeWidth={isCardinal ? '1.5' : '1'}
+            strokeLinecap="round"
+            transform={`rotate(${idx * 30} 24 24)`}
+          />
+        );
+      })}
+
+      {/* Hour hand */}
+      <g
+        style={{
+          transform: `rotate(${hourDeg}deg)`,
+          transformOrigin: '24px 24px',
+          transition: 'transform 450ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+      >
+        <line
+          x1="24"
+          y1="25.8"
+          x2="24"
+          y2="15.2"
+          stroke={isPearl ? '#78350f' : '#fef3c7'}
+          strokeWidth="2.3"
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* Minute hand */}
+      <g
+        style={{
+          transform: `rotate(${minuteDeg}deg)`,
+          transformOrigin: '24px 24px',
+          transition: 'transform 450ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+      >
+        <line
+          x1="24"
+          y1="26.2"
+          x2="24"
+          y2="11.4"
+          stroke={isPearl ? '#b45309' : '#fde68a'}
+          strokeWidth="1.75"
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* Smooth sweeping gold second hand */}
+      <g
+        style={{
+          transform: `rotate(${secondDeg}deg)`,
+          transformOrigin: '24px 24px',
+          transition: smoothSecond
+            ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+            : 'none',
+        }}
+      >
+        <line
+          x1="24"
+          y1="27.8"
+          x2="24"
+          y2="9.8"
+          stroke="#f59e0b"
+          strokeWidth="1.15"
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* Jewel center pin */}
+      <circle cx="24" cy="24" r="2.1" fill="#fbbf24" />
+      <circle cx="24" cy="24" r="0.9" fill={isPearl ? '#78350f' : '#18140c'} />
+    </svg>
+  );
+};
+
 export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   studioTheme,
   reminderSettings,
@@ -193,6 +369,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   const dedupRef = useRef<Map<string, number>>(new Map());
   const popOutReminderRef = useRef<PopOutReminderPayload | null>(null);
   const ringingBannerRef = useRef<RingingBanner | null>(null);
+  const openPopOutRef = useRef<() => void>(() => {});
   stateRef.current = state;
   popOutReminderRef.current = popOutReminder;
   ringingBannerRef.current = ringingBanner;
@@ -200,6 +377,12 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   useEffect(() => {
     return subscribePopOutReminder((payload) => {
       setPopOutReminder(payload);
+    });
+  }, []);
+
+  useEffect(() => {
+    return subscribeOpenClockPopOut(() => {
+      openPopOutRef.current();
     });
   }, []);
 
@@ -617,6 +800,10 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
         'Always-on-top pop-out could not open here (browser or iframe restriction). Switched to docked in-app mini-timer.'
       );
     }
+  };
+
+  openPopOutRef.current = () => {
+    void handleOpenPopOut();
   };
 
   const applyPresetMinutes = (mins: number) => {
@@ -1397,69 +1584,39 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Minimal Bottom-Right Corner Clock Chip (Consistent across every tab) */}
+      {/* Pure Animated Golden Analog Clock in Bottom-Right Corner (Consistent across every tab) */}
       <motion.button
         ref={launcherRef}
         type="button"
-        whileHover={{ y: -1 }}
-        whileTap={{ scale: 0.97 }}
-        transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+        whileHover={{ y: -2, scale: 1.05 }}
+        whileTap={{ scale: 0.94 }}
+        transition={{ type: 'spring', stiffness: 480, damping: 28 }}
         onClick={() => {
           playDeskClick();
           setIsOpen((prev) => !prev);
         }}
+        title={`${clockHHMM}${activeSummary ? ` · ${activeSummary}` : ''} — Open clock & timers`}
         aria-expanded={isOpen}
         aria-label={`Clock ${clockHHMM}${activeSummary ? `, active timer ${activeSummary}` : ''}. Open timer panel`}
-        className={`fixed bottom-4 right-4 z-[62] min-h-[40px] px-3 py-1.5 rounded-xl border backdrop-blur-md overflow-hidden flex items-center gap-2 text-xs font-mono tabular-nums transition-colors cursor-pointer whitespace-nowrap shadow-lg ${
+        className={`fixed bottom-4 right-4 z-[62] rounded-full p-0.5 flex items-center justify-center cursor-pointer transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
           isOpen
-            ? isPearl
-              ? 'bg-[#be123c] border-[#be123c] text-white'
-              : isAmoled
-              ? 'bg-white border-white text-black'
-              : 'bg-emerald-400 border-emerald-300 text-zinc-950 font-bold'
-            : panelSurfaceCls
+            ? 'ring-2 ring-amber-400/80 shadow-[0_0_24px_rgba(245,158,11,0.45)]'
+            : 'hover:shadow-[0_0_22px_rgba(245,158,11,0.38)]'
         }`}
       >
-        <MiniAnalogClockIcon
+        <GoldenAnalogClockMedallion
           hours={zoneTime.hours}
           minutes={zoneTime.minutes}
           seconds={zoneTime.seconds}
-          accentColor="currentColor"
-          secondColor={isOpen ? 'currentColor' : accentStrokeHex}
-          className="w-4 h-4 opacity-90"
+          isPearl={isPearl}
+          isOpen={isOpen}
+          hasRunningCountdown={state.countdown.status === 'running'}
+          hasRunningStopwatch={state.stopwatch.status === 'running'}
+          countdownRatio={countdownRatio}
         />
-        <span>
-          {clockHourStr}
-          <span className="animate-clock-colon">:</span>
-          {clockMinuteStr}
-        </span>
-        {activeSummary && (
-          <>
-            <span aria-hidden="true" className="opacity-45">·</span>
-            <span className={isOpen ? '' : isPearl ? 'text-[#be123c] font-semibold' : 'text-emerald-400 font-semibold'}>
-              {activeSummary}
-            </span>
-          </>
-        )}
         {ringingBanner && (
-          <AlarmClock className="w-3.5 h-3.5 text-amber-400 shrink-0 animate-clock-ring-bell" />
-        )}
-        {hasRunningTool && !isOpen && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-emerald-400/20 overflow-hidden"
-          >
-            <span
-              className="block h-full progress-shimmer"
-              style={{
-                width:
-                  state.countdown.status === 'running'
-                    ? `${Math.max(5, Math.round(countdownRatio * 100))}%`
-                    : '100%',
-                backgroundColor: accentStrokeHex,
-                transition: 'width 250ms linear',
-              }}
-            />
+          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-amber-400 text-zinc-950 flex items-center justify-center shadow-md">
+            <AlarmClock className="w-2.5 h-2.5 animate-clock-ring-bell" />
           </span>
         )}
       </motion.button>

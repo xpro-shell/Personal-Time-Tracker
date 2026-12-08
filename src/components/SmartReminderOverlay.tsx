@@ -5,12 +5,14 @@ import {
   playMotivationNudgeChime,
   playTimetableAlertChime,
 } from '../lib/audioAlert';
+import { detectPopOutCapability } from '../lib/clockTools';
 import {
   broadcastReminderToPopOut,
   getDesktopNotificationSupport,
   getTimePartsInZone,
   isWithinQuietHours,
   NotificationRouteTarget,
+  requestOpenClockPopOut,
   shouldDispatchReminderKey,
   subscribePopOutReminderAction,
   tryDispatchDesktopNotification,
@@ -644,32 +646,41 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
 
             {(needsDesktopSetup || desktopNote) && (
               <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/75 px-2.5 py-2 space-y-1.5">
-                <p className="text-[10.5px] font-sans text-zinc-400 leading-snug">
-                  {desktopNote ||
-                    (notifSupport.inIframe && notifSupport.permission !== 'granted'
-                      ? 'Showing in-app: embedded preview frames block OS desktop notifications.'
-                      : !settings.browserNotificationsEnabled
-                      ? 'Desktop OS notifications are currently turned off.'
-                      : notifSupport.setupHelp)}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
+                {desktopNote && (
+                  <p className="text-[10.5px] font-sans text-zinc-400 leading-snug">
+                    {desktopNote}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2.5">
                   {notifSupport.supported && notifSupport.permission !== 'denied' && onUpdateSettings && (
                     <button
                       type="button"
                       onClick={() => void handleQuickEnableDesktop(alert)}
                       className="text-[10.5px] font-semibold text-emerald-300 hover:text-emerald-200 underline cursor-pointer"
                     >
-                      Enable desktop popups
+                      Turn on OS alerts
                     </button>
                   )}
-                  {notifSupport.inIframe && typeof window !== 'undefined' && (
+                  {detectPopOutCapability().supportedAlwaysOnTop && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        requestOpenClockPopOut();
+                      }}
+                      className="text-[10.5px] font-semibold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                    >
+                      Pop out widget
+                    </button>
+                  )}
+                  {desktopNote && notifSupport.inIframe && typeof window !== 'undefined' && (
                     <a
                       href={window.location.href}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-[10.5px] font-semibold text-cyan-300 hover:text-cyan-200 underline"
                     >
-                      Open in browser tab
+                      Open full window
                     </a>
                   )}
                   {onOpenReminderSettings && (
@@ -681,7 +692,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
                       }}
                       className="text-[10.5px] text-zinc-400 hover:text-white underline cursor-pointer ml-auto"
                     >
-                      Reminder settings
+                      Settings
                     </button>
                   )}
                 </div>

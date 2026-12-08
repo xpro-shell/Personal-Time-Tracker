@@ -253,8 +253,8 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
       inSecureContext,
       inIframe,
       setupHelp: inIframe
-        ? 'Notifications are blocked inside this embedded preview frame. Open this app directly in its own browser tab, allow Notifications for the site, then turn Desktop notifications on.'
-        : 'Notifications are blocked for this site. Open your browser lock/site-settings icon next to the address bar, set Notifications to Allow, then toggle this back on. Native appearance is controlled by your operating system.',
+        ? 'Your browser blocked notification prompts inside this preview frame. Click Open Full Window to allow desktop notifications, or use the Floating Pop-Out window.'
+        : 'Notifications are blocked for this site. Click the site icon next to the address bar, set Notifications to Allow, then try again.',
     };
   }
 
@@ -265,8 +265,8 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
       inSecureContext,
       inIframe,
       setupHelp: inIframe
-        ? 'Permission has not been granted yet, and browsers often block notification prompts inside embedded preview frames. Open the app in its own browser tab if the browser prompt does not appear.'
-        : 'Enable Desktop Notifications and accept your browser permission prompt. Your operating system controls native banner layout and colors.',
+        ? 'Click Send test desktop popup to try allowing notifications, or open the app in a full browser tab if your browser blocks prompts inside preview panes.'
+        : 'Enable Desktop Notifications and allow permission when your browser asks.',
     };
   }
 
@@ -276,7 +276,7 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
     inSecureContext,
     inIframe,
     setupHelp:
-      'Active. Reminders use native OS notifications outside quiet hours; your operating system controls native banner appearance.',
+      'Active. Reminders use your operating system’s native notifications outside quiet hours.',
   };
 }
 
@@ -399,6 +399,7 @@ export async function dispatchDesktopNotification(
 
 const POPOUT_REMINDER_EVENT = 'ptt:popout-reminder';
 const POPOUT_REMINDER_ACTION_EVENT = 'ptt:popout-reminder-action';
+const POPOUT_OPEN_CLOCK_EVENT = 'ptt:popout-open-clock';
 
 export function broadcastReminderToPopOut(payload: PopOutReminderPayload | null): void {
   if (typeof window === 'undefined') return;
@@ -435,4 +436,16 @@ export function subscribePopOutReminderAction(
   };
   window.addEventListener(POPOUT_REMINDER_ACTION_EVENT, handler);
   return () => window.removeEventListener(POPOUT_REMINDER_ACTION_EVENT, handler);
+}
+
+export function requestOpenClockPopOut(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(POPOUT_OPEN_CLOCK_EVENT));
+}
+
+export function subscribeOpenClockPopOut(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => listener();
+  window.addEventListener(POPOUT_OPEN_CLOCK_EVENT, handler);
+  return () => window.removeEventListener(POPOUT_OPEN_CLOCK_EVENT, handler);
 }
