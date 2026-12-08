@@ -253,8 +253,8 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
       inSecureContext,
       inIframe,
       setupHelp: inIframe
-        ? 'Your browser blocked notification prompts inside this preview frame. Click Open Full Window to allow desktop notifications, or use the Floating Pop-Out window.'
-        : 'Notifications are blocked for this site. Click the site icon next to the address bar, set Notifications to Allow, then try again.',
+        ? 'Your browser does not allow notification prompts inside a preview pane. Open Full Window to grant OS notifications, or use Floating Pop-Out alerts.'
+        : 'Notifications are off for this site. Click the site icon next to the address bar, set Notifications to Allow, then try again.',
     };
   }
 
@@ -265,7 +265,7 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
       inSecureContext,
       inIframe,
       setupHelp: inIframe
-        ? 'Click Send test desktop popup to try allowing notifications, or open the app in a full browser tab if your browser blocks prompts inside preview panes.'
+        ? 'Click Send test desktop popup to try allowing notifications, or open in Full Window if your browser skips prompts here.'
         : 'Enable Desktop Notifications and allow permission when your browser asks.',
     };
   }
@@ -305,7 +305,7 @@ export async function tryDispatchDesktopNotification(
       reason:
         Notification.permission === 'denied'
           ? inIframe
-            ? 'Blocked inside this embedded preview frame. Open the app in its own tab to allow OS notifications.'
+            ? 'Open the app in a full tab to enable OS notifications, or use the Pop-Out notification.'
             : 'Notification permission is denied in browser site settings.'
           : 'Notification permission is not granted yet.',
     };
@@ -418,20 +418,23 @@ export function subscribePopOutReminder(
   return () => window.removeEventListener(POPOUT_REMINDER_EVENT, handler);
 }
 
-export function dispatchPopOutReminderAction(detail: {
+export interface PopOutReminderActionDetail {
   id: string;
   action: 'open' | 'snooze_5m' | 'dismiss';
-}): void {
+  routeTarget?: NotificationRouteTarget;
+}
+
+export function dispatchPopOutReminderAction(detail: PopOutReminderActionDetail): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(POPOUT_REMINDER_ACTION_EVENT, { detail }));
 }
 
 export function subscribePopOutReminderAction(
-  listener: (detail: { id: string; action: 'open' | 'snooze_5m' | 'dismiss' }) => void
+  listener: (detail: PopOutReminderActionDetail) => void
 ): () => void {
   if (typeof window === 'undefined') return () => {};
   const handler = (e: Event) => {
-    const custom = e as CustomEvent<{ id: string; action: 'open' | 'snooze_5m' | 'dismiss' }>;
+    const custom = e as CustomEvent<PopOutReminderActionDetail>;
     if (custom.detail) listener(custom.detail);
   };
   window.addEventListener(POPOUT_REMINDER_ACTION_EVENT, handler);
@@ -448,4 +451,203 @@ export function subscribeOpenClockPopOut(listener: () => void): () => void {
   const handler = () => listener();
   window.addEventListener(POPOUT_OPEN_CLOCK_EVENT, handler);
   return () => window.removeEventListener(POPOUT_OPEN_CLOCK_EVENT, handler);
+}
+
+interface DocumentPiPApi {
+  window?: Window | null;
+  requestWindow: (opts: { width: number; height: number }) => Promise<Window>;
+}
+
+let activeReminderPipWindow: Window | null = null;
+let clockPipActiveFlag = false;
+
+export function setClockPipActive(active: boolean): void {
+  clockPipActiveFlag = active;
+}
+
+export function isClockPipActive(): boolean {
+  return clockPipActiveFlag;
+}
+
+export function isReminderPopOutOpen(): boolean {
+  return Boolean(activeReminderPipWindow && !activeReminderPipWindow.closed);
+}
+
+export function closeReminderPopOut(): void {
+  if (activeReminderPipWindow && !activeReminderPipWindow.closed) {
+    try {
+      activeReminderPipWindow.close();
+    } catch {
+      // ignore close error
+    }
+  }
+  activeReminderPipWindow = null;
+}
+
+function getAccentColorsForKind(kind: DispatchNotificationInput['kind']): {
+  accent: string;
+  bgTint: string;
+  borderTint: string;
+  tagLabel: string;
+} {
+  if (kind === 'break_return') {
+    return {
+      accent: '#fbbf24',
+      bgTint: 'rgba(245, 158, 11, 0.10)',
+      borderTint: 'rgba(251, 191, 36, 0.45)',
+      tagLabel: 'Break Reminder',
+    };
+  }
+  if (kind === 'clock_timer' || kind === 'clock_alarm') {
+    return {
+      accent: '#fbbf24',
+      bgTint: 'rgba(245, 158, 11, 0.10)',
+      borderTint: 'rgba(251, 191, 36, 0.45)',
+      tagLabel: kind === 'clock_alarm' ? 'Alarm' : 'Timer Done',
+    };
+  }
+  if (kind === 'timetable_period') {
+    return {
+      accent: '#22d3ee',
+      bgTint: 'rgba(6, 182, 212, 0.10)',
+      borderTint: 'rgba(34, 211, 238, 0.45)',
+      tagLabel: 'Timetable Alert',
+    };
+  }
+  return {
+    accent: '#34d399',
+    bgTint: 'rgba(16, 185, 129, 0.10)',
+    borderTint: 'rgba(52, 211, 153, 0.45)',
+    tagLabel: 'Focus Reminder',
+  };
+}
+
+function syncReminderPipContent(win: Window, payload: PopOutReminderPayload): void {
+  const doc = win.document;
+  const palette = getAccentColorsForKind(payload.kind);
+
+  const card = doc.getElementById('ptt-rem-only-card');
+  const badge = doc.getElementById('ptt-rem-only-badge');
+  const titleEl = doc.getElementById('ptt-rem-only-title');
+  const bodyEl = doc.getElementById('ptt-rem-only-body');
+  const openBtn = doc.getElementById('ptt-rem-only-open') as HTMLButtonElement | null;
+  const snoozeBtn = doc.getElementById('ptt-rem-only-snooze') as HTMLButtonElement | null;
+  const dismissBtn = doc.getElementById('ptt-rem-only-dismiss') as HTMLButtonElement | null;
+
+  if (card) {
+    card.style.borderColor = palette.borderTint;
+    card.style.background = palette.bgTint;
+  }
+  if (badge) {
+    badge.textContent = palette.tagLabel;
+    badge.style.color = palette.accent;
+  }
+  if (titleEl) {
+    titleEl.textContent = payload.title;
+  }
+  if (bodyEl) {
+    bodyEl.textContent = payload.message;
+  }
+  if (openBtn) {
+    openBtn.textContent = payload.actionLabel || 'Open';
+    openBtn.style.background = palette.accent;
+    openBtn.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // ignore focus restriction
+      }
+      dispatchPopOutReminderAction({
+        id: payload.id,
+        action: 'open',
+        routeTarget: payload.routeTarget,
+      });
+      closeReminderPopOut();
+    };
+  }
+  if (snoozeBtn) {
+    snoozeBtn.onclick = () => {
+      dispatchPopOutReminderAction({
+        id: payload.id,
+        action: 'snooze_5m',
+        routeTarget: payload.routeTarget,
+      });
+      closeReminderPopOut();
+    };
+  }
+  if (dismissBtn) {
+    dismissBtn.onclick = () => {
+      dispatchPopOutReminderAction({
+        id: payload.id,
+        action: 'dismiss',
+        routeTarget: payload.routeTarget,
+      });
+      closeReminderPopOut();
+    };
+  }
+}
+
+/**
+ * Opens or updates a standalone Notification-Only floating pop-out window via Document PiP.
+ * Never touches or overrides an open Clock Widget PiP window.
+ */
+export async function openOrUpdateReminderPopOut(
+  payload: PopOutReminderPayload
+): Promise<'opened' | 'updated' | 'blocked' | 'unsupported'> {
+  if (typeof window === 'undefined') return 'unsupported';
+  const docPip = (window as unknown as { documentPictureInPicture?: DocumentPiPApi })
+    .documentPictureInPicture;
+  if (!docPip || typeof docPip.requestWindow !== 'function') {
+    return 'unsupported';
+  }
+
+  // If Clock Timer widget already owns the single PiP window slot, do not hijack/close it
+  if (clockPipActiveFlag && (!activeReminderPipWindow || activeReminderPipWindow.closed)) {
+    return 'blocked';
+  }
+
+  if (activeReminderPipWindow && !activeReminderPipWindow.closed) {
+    syncReminderPipContent(activeReminderPipWindow, payload);
+    return 'updated';
+  }
+
+  try {
+    const win = await docPip.requestWindow({ width: 356, height: 158 });
+    const doc = win.document;
+    doc.title = `${APP_NOTIFICATION_TITLE} · Reminder`;
+    doc.body.style.margin = '0';
+    doc.body.style.background = '#090b0f';
+    doc.body.innerHTML = `
+      <div style="margin:0;padding:12px;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;background:#090b0f;color:#f4f4f5;height:100vh;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;">
+        <div id="ptt-rem-only-card" style="flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:11px 12px;border-radius:12px;border:1px solid rgba(52,211,153,0.45);background:rgba(16,185,129,0.1);box-sizing:border-box;">
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+              <span id="ptt-rem-only-badge" style="font-size:10px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#34d399;">Reminder</span>
+              <span style="font-size:10px;color:#71717a;">${APP_NOTIFICATION_TITLE}</span>
+            </div>
+            <div id="ptt-rem-only-title" style="font-size:13px;font-weight:700;color:#ffffff;line-height:1.3;"></div>
+            <div id="ptt-rem-only-body" style="font-size:11.5px;color:#d4d4d8;margin-top:3px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;"></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:10px;">
+            <button id="ptt-rem-only-open" type="button" style="padding:5px 11px;border-radius:7px;border:none;background:#34d399;color:#09090b;font-weight:700;font-size:11px;cursor:pointer;">Open</button>
+            <button id="ptt-rem-only-snooze" type="button" style="padding:5px 10px;border-radius:7px;border:1px solid #3f3f46;background:#18181b;color:#e4e4e7;font-weight:600;font-size:11px;cursor:pointer;">Snooze 5m</button>
+            <button id="ptt-rem-only-dismiss" type="button" style="padding:5px 10px;border-radius:7px;border:1px solid #3f3f46;background:transparent;color:#a1a1aa;font-weight:500;font-size:11px;cursor:pointer;margin-left:auto;">Dismiss</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    activeReminderPipWindow = win;
+    syncReminderPipContent(win, payload);
+
+    win.addEventListener('pagehide', () => {
+      if (activeReminderPipWindow === win) {
+        activeReminderPipWindow = null;
+      }
+    });
+
+    return 'opened';
+  } catch {
+    return 'blocked';
+  }
 }

@@ -7,12 +7,13 @@ import {
 } from '../lib/audioAlert';
 import { detectPopOutCapability } from '../lib/clockTools';
 import {
-  broadcastReminderToPopOut,
+  closeReminderPopOut,
   getDesktopNotificationSupport,
   getTimePartsInZone,
+  isReminderPopOutOpen,
   isWithinQuietHours,
   NotificationRouteTarget,
-  requestOpenClockPopOut,
+  openOrUpdateReminderPopOut,
   shouldDispatchReminderKey,
   subscribePopOutReminderAction,
   tryDispatchDesktopNotification,
@@ -107,28 +108,36 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   const alertsRef = useRef<ActiveReminderAlert[]>(alerts);
   alertsRef.current = alerts;
 
-  // Broadcast active in-app reminder to any open Document Picture-in-Picture pop-out window
+  // Sync an already-open standalone reminder pop-out if the alert queue updates, or close when empty
   useEffect(() => {
     const top = alerts[0];
     if (!top) {
-      broadcastReminderToPopOut(null);
+      closeReminderPopOut();
       return;
     }
-    broadcastReminderToPopOut({
-      id: top.id,
-      kind: top.kind,
-      title: top.title,
-      message: top.message,
-      actionLabel: top.actionLabel,
-      routeTarget: top.routeTarget,
-    });
+    if (isReminderPopOutOpen()) {
+      void openOrUpdateReminderPopOut({
+        id: top.id,
+        kind: top.kind,
+        title: top.title,
+        message: top.message,
+        actionLabel: top.actionLabel,
+        routeTarget: getDefaultRouteTarget(top),
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alerts]);
 
-  // Listen for actions clicked inside the popped-out Document PiP floating window
+  // Listen for actions clicked inside the standalone Notification-Only floating window
   useEffect(() => {
-    return subscribePopOutReminderAction(({ id, action }) => {
+    return subscribePopOutReminderAction(({ id, action, routeTarget }) => {
       const target = alertsRef.current.find((a) => a.id === id);
-      if (!target) return;
+      if (!target) {
+        if (action === 'open' && routeTarget) {
+          onNavigateTarget?.(routeTarget);
+        }
+        return;
+      }
       if (action === 'dismiss') {
         setAlerts((prev) => prev.filter((a) => a.id !== id));
       } else if (action === 'snooze_5m') {
@@ -233,6 +242,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     const routeTarget = getDefaultRouteTarget(alert);
     setDesktopNote(null);
 
+    // Independently attempt OS native desktop notification when enabled
     if (settings.browserNotificationsEnabled) {
       void tryDispatchDesktopNotification({
         id: alert.id,
@@ -250,6 +260,17 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         }
       });
     }
+
+    // Automatically open or update the standalone Notification-Only desktop pop-out window
+    // whenever browser activation permits (completely independent of Clock Widget)
+    void openOrUpdateReminderPopOut({
+      id: alert.id,
+      kind: alert.kind,
+      title: alert.title,
+      message: alert.message,
+      actionLabel: alert.actionLabel,
+      routeTarget,
+    });
 
     // Always keep in-app alert as visible fallback / interactive companion
     setAlerts((prev) => {
@@ -666,11 +687,18 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
                       type="button"
                       onClick={() => {
                         playDeskClick();
-                        requestOpenClockPopOut();
+                        void openOrUpdateReminderPopOut({
+                          id: alert.id,
+                          kind: alert.kind,
+                          title: alert.title,
+                          message: alert.message,
+                          actionLabel: alert.actionLabel,
+                          routeTarget: getDefaultRouteTarget(alert),
+                        });
                       }}
                       className="text-[10.5px] font-semibold text-amber-300 hover:text-amber-200 underline cursor-pointer"
                     >
-                      Pop out widget
+                      Pop out notification
                     </button>
                   )}
                   {desktopNote && notifSupport.inIframe && typeof window !== 'undefined' && (

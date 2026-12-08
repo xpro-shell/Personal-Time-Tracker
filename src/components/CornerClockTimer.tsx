@@ -41,12 +41,11 @@ import {
 } from '../lib/clockTools';
 import {
   dispatchDesktopNotification,
-  dispatchPopOutReminderAction,
   getTimePartsInZone,
   isWithinQuietHours,
-  PopOutReminderPayload,
+  openOrUpdateReminderPopOut,
+  setClockPipActive,
   subscribeOpenClockPopOut,
-  subscribePopOutReminder,
 } from '../lib/desktopNotifications';
 import { isValidHHMM, SmartReminderSettings } from '../lib/timetableAndWorkspace';
 import { StudioThemeId } from '../types/tracker';
@@ -361,30 +360,26 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   const [newAlarmTime, setNewAlarmTime] = useState('08:00');
   const [newAlarmLabel, setNewAlarmLabel] = useState('');
   const [ringingBanner, setRingingBanner] = useState<RingingBanner | null>(null);
-  const [popOutReminder, setPopOutReminder] = useState<PopOutReminderPayload | null>(null);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const stateRef = useRef(state);
   const dedupRef = useRef<Map<string, number>>(new Map());
-  const popOutReminderRef = useRef<PopOutReminderPayload | null>(null);
-  const ringingBannerRef = useRef<RingingBanner | null>(null);
   const openPopOutRef = useRef<() => void>(() => {});
   stateRef.current = state;
-  popOutReminderRef.current = popOutReminder;
-  ringingBannerRef.current = ringingBanner;
-
-  useEffect(() => {
-    return subscribePopOutReminder((payload) => {
-      setPopOutReminder(payload);
-    });
-  }, []);
 
   useEffect(() => {
     return subscribeOpenClockPopOut(() => {
       openPopOutRef.current();
     });
   }, []);
+
+  useEffect(() => {
+    setClockPipActive(Boolean(pipWindow && !pipWindow.closed));
+    return () => {
+      setClockPipActive(false);
+    };
+  }, [pipWindow]);
 
   const isPearl = studioTheme === 'pearl';
   const isAmoled = studioTheme === 'amoled';
@@ -464,6 +459,16 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
       if (reminderSettings.soundEnabled && !quietActive) {
         playEarnedChime();
       }
+      if (!quietActive && (!pipWindow || pipWindow.closed)) {
+        void openOrUpdateReminderPopOut({
+          id: `clock_timer_${nowMs}`,
+          kind: 'clock_timer',
+          title: `${finishedLabel} finished`,
+          message: 'Your countdown timer reached 00:00.',
+          actionLabel: 'Open Timer',
+          routeTarget: { tab: 'clock', toolTab: 'timer' },
+        });
+      }
       if (reminderSettings.browserNotificationsEnabled && !quietActive) {
         void dispatchDesktopNotification(
           {
@@ -508,6 +513,16 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
         });
         if (reminderSettings.soundEnabled) {
           playTimetableAlertChime();
+        }
+        if (!quietActive && (!pipWindow || pipWindow.closed)) {
+          void openOrUpdateReminderPopOut({
+            id: `clock_alarm_${first.id}`,
+            kind: 'clock_alarm',
+            title: `Alarm · ${first.timeHHMM}`,
+            message: first.label || 'Scheduled alarm ringing',
+            actionLabel: 'Open Alarms',
+            routeTarget: { tab: 'clock', toolTab: 'alarms' },
+          });
         }
         if (reminderSettings.browserNotificationsEnabled && !quietActive) {
           void dispatchDesktopNotification(
@@ -603,7 +618,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
     }));
   };
 
-  // Document Picture-in-Picture live sync & controls when popped out
+  // Document Picture-in-Picture live sync & controls when popped out (Timer / Stopwatch only)
   const syncPipDom = (win: Window) => {
     const doc = win.document;
     const timeEl = doc.getElementById('ptt-pip-clock');
@@ -611,11 +626,6 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
     const mainReadoutEl = doc.getElementById('ptt-pip-readout');
     const toggleBtn = doc.getElementById('ptt-pip-toggle') as HTMLButtonElement | null;
     const stopBtn = doc.getElementById('ptt-pip-stop') as HTMLButtonElement | null;
-    const remBox = doc.getElementById('ptt-pip-reminder');
-    const remTitleEl = doc.getElementById('ptt-pip-rem-title');
-    const remBodyEl = doc.getElementById('ptt-pip-rem-body');
-    const remActionBtn = doc.getElementById('ptt-pip-rem-action') as HTMLButtonElement | null;
-    const remSnoozeBtn = doc.getElementById('ptt-pip-rem-snooze') as HTMLButtonElement | null;
 
     const curr = stateRef.current;
     const t = Date.now();
@@ -644,32 +654,6 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
       }
       if (stopBtn) stopBtn.disabled = curr.countdown.status === 'idle';
     }
-
-    // Sync active reminder or ringing alarm notice into floating pop-out window
-    const activeRing = ringingBannerRef.current;
-    const activeRem = popOutReminderRef.current;
-    if (remBox) {
-      if (activeRing) {
-        remBox.style.display = 'block';
-        if (remTitleEl) remTitleEl.textContent = activeRing.title;
-        if (remBodyEl) remBodyEl.textContent = activeRing.subtitle;
-        if (remActionBtn) remActionBtn.style.display = 'none';
-        if (remSnoozeBtn) {
-          remSnoozeBtn.style.display = activeRing.kind === 'alarm' ? 'inline-block' : 'none';
-        }
-      } else if (activeRem) {
-        remBox.style.display = 'block';
-        if (remTitleEl) remTitleEl.textContent = activeRem.title;
-        if (remBodyEl) remBodyEl.textContent = activeRem.message;
-        if (remActionBtn) {
-          remActionBtn.textContent = activeRem.actionLabel || 'Open';
-          remActionBtn.style.display = 'inline-block';
-        }
-        if (remSnoozeBtn) remSnoozeBtn.style.display = 'inline-block';
-      } else {
-        remBox.style.display = 'none';
-      }
-    }
   };
 
   useEffect(() => {
@@ -687,6 +671,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
     if (pipWindow && !pipWindow.closed) {
       pipWindow.close();
       setPipWindow(null);
+      setClockPipActive(false);
       return;
     }
 
@@ -705,25 +690,16 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
         }
       ).documentPictureInPicture;
 
-      const win = await docPip.requestWindow({ width: 320, height: 240 });
+      const win = await docPip.requestWindow({ width: 300, height: 185 });
       const doc = win.document;
-      doc.title = 'Time Tracker · Floating Timer & Reminders';
+      doc.title = 'Time Tracker · Floating Timer';
       doc.body.innerHTML = `
-        <div style="margin:0;padding:12px 14px;font-family:ui-sans-serif,system-ui,sans-serif;background:#090b0f;color:#f4f4f5;min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+        <div style="margin:0;padding:14px 16px;font-family:ui-sans-serif,system-ui,sans-serif;background:#090b0f;color:#f4f4f5;height:100vh;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;">
           <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#a1a1aa;">
             <span id="ptt-pip-mode" style="font-weight:600;color:#34d399;">Timer</span>
             <span id="ptt-pip-clock" style="font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums;">--:--</span>
           </div>
-          <div id="ptt-pip-readout" style="font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums;font-size:32px;font-weight:700;letter-spacing:-0.02em;color:#ffffff;">00:00</div>
-          <div id="ptt-pip-reminder" style="display:none;padding:9px 10px;border-radius:10px;border:1px solid rgba(52,211,153,0.45);background:rgba(16,185,129,0.1);">
-            <div id="ptt-pip-rem-title" style="font-size:11.5px;font-weight:700;color:#6ee7b7;line-height:1.3;"></div>
-            <div id="ptt-pip-rem-body" style="font-size:10.5px;color:#d4d4d8;margin-top:2px;line-height:1.35;"></div>
-            <div style="display:flex;gap:6px;margin-top:7px;">
-              <button id="ptt-pip-rem-action" type="button" style="padding:4px 8px;border-radius:6px;border:none;background:#34d399;color:#09090b;font-weight:700;font-size:10.5px;cursor:pointer;">Open</button>
-              <button id="ptt-pip-rem-snooze" type="button" style="padding:4px 8px;border-radius:6px;border:1px solid #3f3f46;background:#18181b;color:#e4e4e7;font-size:10.5px;cursor:pointer;">Snooze 5m</button>
-              <button id="ptt-pip-rem-dismiss" type="button" style="padding:4px 8px;border-radius:6px;border:1px solid #3f3f46;background:transparent;color:#a1a1aa;font-size:10.5px;cursor:pointer;margin-left:auto;">Dismiss</button>
-            </div>
-          </div>
+          <div id="ptt-pip-readout" style="font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums;font-size:34px;font-weight:700;letter-spacing:-0.02em;color:#ffffff;">00:00</div>
           <div style="display:flex;gap:8px;">
             <button id="ptt-pip-toggle" type="button" style="flex:1;padding:8px 10px;border-radius:8px;border:none;background:#34d399;color:#09090b;font-weight:700;font-size:12px;cursor:pointer;">Pause</button>
             <button id="ptt-pip-stop" type="button" style="padding:8px 12px;border-radius:8px;border:1px solid #27272a;background:#18181b;color:#f4f4f5;font-weight:600;font-size:12px;cursor:pointer;">Stop</button>
@@ -733,9 +709,6 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
 
       const toggleBtn = doc.getElementById('ptt-pip-toggle');
       const stopBtn = doc.getElementById('ptt-pip-stop');
-      const remActionBtn = doc.getElementById('ptt-pip-rem-action');
-      const remSnoozeBtn = doc.getElementById('ptt-pip-rem-snooze');
-      const remDismissBtn = doc.getElementById('ptt-pip-rem-dismiss');
 
       toggleBtn?.addEventListener('click', () => {
         const curr = stateRef.current;
@@ -755,43 +728,12 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
         else stopCountdown();
       });
 
-      remActionBtn?.addEventListener('click', () => {
-        const activeRem = popOutReminderRef.current;
-        if (!activeRem) return;
-        try {
-          window.focus();
-        } catch {
-          // ignore
-        }
-        dispatchPopOutReminderAction({ id: activeRem.id, action: 'open' });
-      });
-
-      remSnoozeBtn?.addEventListener('click', () => {
-        if (ringingBannerRef.current?.kind === 'alarm') {
-          snoozeRingingAlarm(5);
-          return;
-        }
-        const activeRem = popOutReminderRef.current;
-        if (activeRem) {
-          dispatchPopOutReminderAction({ id: activeRem.id, action: 'snooze_5m' });
-        }
-      });
-
-      remDismissBtn?.addEventListener('click', () => {
-        if (ringingBannerRef.current) {
-          setRingingBanner(null);
-          return;
-        }
-        const activeRem = popOutReminderRef.current;
-        if (activeRem) {
-          dispatchPopOutReminderAction({ id: activeRem.id, action: 'dismiss' });
-        }
-      });
-
       win.addEventListener('pagehide', () => {
         setPipWindow(null);
+        setClockPipActive(false);
       });
 
+      setClockPipActive(true);
       setPipWindow(win);
       setIsOpen(false);
     } catch {

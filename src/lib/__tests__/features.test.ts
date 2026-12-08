@@ -27,9 +27,13 @@ import {
 import {
   getDesktopNotificationSupport,
   getTimePartsInZone,
+  isClockPipActive,
   isEmbeddedIframe,
+  isReminderPopOutOpen,
   isWithinQuietHours,
+  openOrUpdateReminderPopOut,
   resolveEffectiveTimeZone,
+  setClockPipActive,
   shouldDispatchReminderKey,
   tryDispatchDesktopNotification,
 } from '../desktopNotifications';
@@ -86,6 +90,20 @@ test('Desktop reminders: deduplication and support diagnostics behave safely whe
   });
   assert.equal(dispatchRes.status, 'unavailable');
   assert.ok(dispatchRes.reason && dispatchRes.reason.length > 0);
+
+  // Standalone reminder pop-out state remains independent of Clock PiP and falls back safely without DOM
+  assert.equal(isClockPipActive(), false);
+  setClockPipActive(true);
+  assert.equal(isClockPipActive(), true);
+  setClockPipActive(false);
+  assert.equal(isReminderPopOutOpen(), false);
+  const popOutRes = await openOrUpdateReminderPopOut({
+    id: 'test_popout',
+    kind: 'timetable_period',
+    title: 'Sample',
+    message: 'Independent reminder pop-out check',
+  });
+  assert.equal(popOutRes, 'unsupported');
 });
 
 test('Clock tools: countdown and stopwatch remain timestamp-accurate across pause, resume & background jumps', () => {

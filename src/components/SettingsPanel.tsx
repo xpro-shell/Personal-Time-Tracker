@@ -55,7 +55,7 @@ import {
   COMMON_TIME_ZONES,
   getDesktopNotificationSupport,
   getTimePartsInZone,
-  requestOpenClockPopOut,
+  openOrUpdateReminderPopOut,
   resolveEffectiveTimeZone,
   tryDispatchDesktopNotification,
 } from '../lib/desktopNotifications';
@@ -568,10 +568,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const handleTestDesktopNotificationNow = async () => {
     playDeskClick();
     setNotifExplanation(null);
+
+    // Pop out the standalone Notification-Only desktop card immediately without needing Clock Widget
+    const popOutRes = await openOrUpdateReminderPopOut({
+      id: `desktop_sample_${Date.now()}`,
+      kind: 'timetable_period',
+      title: 'Sample Desktop Reminder',
+      message: 'Reminders pop out on desktop on their own without needing the clock widget.',
+      actionLabel: 'Open Desk',
+      routeTarget: { tab: 'desk', sectionId: 'section-study' },
+    });
+
     if (typeof window === 'undefined' || !('Notification' in window)) {
-      setNotifExplanation(getDesktopNotificationSupport().setupHelp);
+      if (popOutRes === 'opened' || popOutRes === 'updated') {
+        setNotifExplanation('Opened a floating desktop reminder window.');
+      } else {
+        setNotifExplanation(getDesktopNotificationSupport().setupHelp);
+      }
       return;
     }
+
     try {
       let perm = Notification.permission;
       if (perm === 'default') {
@@ -587,6 +603,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         await sendDesktopNotificationCheck(
           'Sample Desktop Reminder',
           'Desktop notifications are working for your Personal Time Tracker.'
+        );
+      } else if (popOutRes === 'opened' || popOutRes === 'updated') {
+        setNotifExplanation(
+          `Popped out floating reminder card. ${getDesktopNotificationSupport().setupHelp}`
         );
       } else {
         setNotifExplanation(getDesktopNotificationSupport().setupHelp);
@@ -1777,8 +1797,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                                 ? 'Allowed'
                                 : notifSupport.permission === 'denied'
                                 ? notifSupport.inIframe
-                                  ? 'Needs full window'
-                                  : 'Blocked in browser'
+                                  ? 'Use full tab for OS'
+                                  : 'Off in browser'
                                 : notifSupport.permission === 'unsupported'
                                 ? 'Unavailable'
                                 : 'Ready to allow'}
@@ -1800,11 +1820,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                                 type="button"
                                 onClick={() => {
                                   playDeskClick();
-                                  requestOpenClockPopOut();
+                                  onPreviewReminder('timetable_period');
                                 }}
                                 className="px-2.5 py-1 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-[11px] font-medium text-amber-200 cursor-pointer transition-colors"
                               >
-                                Pop out desktop widget
+                                Pop out sample alert
                               </button>
                             )}
                             {notifSupport.inIframe && notifSupport.permission !== 'granted' && typeof window !== 'undefined' && (
