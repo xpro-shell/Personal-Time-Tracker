@@ -67,6 +67,10 @@ export interface SmartReminderSettings {
   timetableAlertsEnabled: boolean;
   soundEnabled: boolean;
   browserNotificationsEnabled: boolean;
+  quietHoursEnabled: boolean;
+  quietHoursStart: string; // HH:MM (24h)
+  quietHoursEnd: string; // HH:MM (24h)
+  timeZone: string; // '' = system default, or valid IANA time zone
   reminderSound: ReminderSoundPreset;
   tapSound: TapSoundPreset;
   introSound: IntroSoundPreset;
@@ -288,6 +292,10 @@ export const DEFAULT_SMART_REMINDER_SETTINGS: SmartReminderSettings = {
   timetableAlertsEnabled: true,
   soundEnabled: true,
   browserNotificationsEnabled: false,
+  quietHoursEnabled: false,
+  quietHoursStart: '22:00',
+  quietHoursEnd: '07:00',
+  timeZone: '',
   reminderSound: 'chime',
   tapSound: 'desk',
   introSound: 'chime',
@@ -733,6 +741,20 @@ export function readSmartReminderSettings(): SmartReminderSettings {
         obj.browserNotificationsEnabled,
         DEFAULT_SMART_REMINDER_SETTINGS.browserNotificationsEnabled
       ),
+      quietHoursEnabled: coerceReminderBoolean(
+        obj.quietHoursEnabled,
+        DEFAULT_SMART_REMINDER_SETTINGS.quietHoursEnabled
+      ),
+      quietHoursStart: isValidHHMM(obj.quietHoursStart)
+        ? obj.quietHoursStart
+        : DEFAULT_SMART_REMINDER_SETTINGS.quietHoursStart,
+      quietHoursEnd: isValidHHMM(obj.quietHoursEnd)
+        ? obj.quietHoursEnd
+        : DEFAULT_SMART_REMINDER_SETTINGS.quietHoursEnd,
+      timeZone:
+        typeof obj.timeZone === 'string' && obj.timeZone.trim().length <= 80
+          ? obj.timeZone.trim()
+          : DEFAULT_SMART_REMINDER_SETTINGS.timeZone,
       reminderSound,
       tapSound,
       introSound,

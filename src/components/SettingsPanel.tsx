@@ -14,6 +14,7 @@ import {
   Layers,
   LayoutGrid,
   Lock,
+  Moon,
   Palette,
   PanelTop,
   Play,
@@ -49,6 +50,12 @@ import {
   playReminderPreset,
   playTapPreset,
 } from '../lib/audioAlert';
+import {
+  COMMON_TIME_ZONES,
+  getDesktopNotificationSupport,
+  getTimePartsInZone,
+  resolveEffectiveTimeZone,
+} from '../lib/desktopNotifications';
 import { exportAllLocalData, importAllLocalData } from '../lib/localDb';
 import {
   formatJoinedSince,
@@ -56,6 +63,7 @@ import {
 } from '../lib/softwareMetrics';
 import {
   IntroSoundPreset,
+  isValidHHMM,
   ReminderSoundPreset,
   SmartReminderSettings,
   TapSoundPreset,
@@ -477,6 +485,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     }
   };
 
+  const notifSupport = getDesktopNotificationSupport();
+
   const handleToggleBrowserNotifications = async () => {
     playDeskClick();
     setNotifExplanation(null);
@@ -493,7 +503,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         ...reminderSettings,
         browserNotificationsEnabled: false,
       });
-      setNotifExplanation('Desktop notifications are not supported in this browser.');
+      setNotifExplanation(getDesktopNotificationSupport().setupHelp);
       return;
     }
 
@@ -512,16 +522,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           ...reminderSettings,
           browserNotificationsEnabled: false,
         });
-        setNotifExplanation(
-          'Notifications are blocked. Allow notifications for this site in your browser settings to turn this on.'
-        );
+        setNotifExplanation(getDesktopNotificationSupport().setupHelp);
       }
     } catch {
       onUpdateReminderSettings({
         ...reminderSettings,
         browserNotificationsEnabled: false,
       });
-      setNotifExplanation('Could not enable desktop notifications in this browser.');
+      setNotifExplanation('Could not enable desktop notifications in this browser. In-app reminders remain active.');
     }
   };
 
@@ -1690,11 +1698,163 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                             />
                           </button>
                         </div>
-                        {notifExplanation && (
-                          <p className="text-[11px] font-sans text-amber-300 leading-snug">
-                            {notifExplanation}
+                        <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2 space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono">
+                            <span className="text-zinc-400">Permission</span>
+                            <span
+                              className={
+                                notifSupport.permission === 'granted'
+                                  ? 'text-emerald-400'
+                                  : notifSupport.permission === 'denied' || notifSupport.permission === 'unsupported'
+                                  ? 'text-amber-300'
+                                  : 'text-zinc-300'
+                              }
+                            >
+                              {notifSupport.permission}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-sans text-zinc-400 leading-snug">
+                            {notifExplanation || notifSupport.setupHelp}
                           </p>
-                        )}
+                        </div>
+                      </div>
+                    </div>
+                  </SettingsDropdownCard>
+                );
+              })()}
+
+              {/* 2b. Quiet Hours & Time Zone Dropdown */}
+              {(() => {
+                const effectiveTz = resolveEffectiveTimeZone(reminderSettings.timeZone);
+                const tzNow = getTimePartsInZone(Date.now(), effectiveTz);
+                return (
+                  <SettingsDropdownCard
+                    title="Quiet Hours & Time Zone"
+                    subtitle="Silence alerts overnight and align schedule times"
+                    badge={
+                      reminderSettings.quietHoursEnabled
+                        ? `${reminderSettings.quietHoursStart}–${reminderSettings.quietHoursEnd}`
+                        : effectiveTz.split('/').pop()?.replace(/_/g, ' ') || 'Auto'
+                    }
+                    icon={<Moon className="w-3.5 h-3.5" />}
+                    isOpen={!!openMenus.reminderQuietHours}
+                    onToggle={() => toggleMenu('reminderQuietHours')}
+                    subCardCls={subCardCls}
+                    isPearl={isPearl}
+                    isAmoled={isAmoled}
+                  >
+                    <div className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-zinc-100">Quiet hours</div>
+                          <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
+                            Mute desktop &amp; automatic reminder popups during sleep/off hours.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={reminderSettings.quietHoursEnabled}
+                          aria-label="Quiet hours"
+                          onClick={() => {
+                            playDeskClick();
+                            onUpdateReminderSettings({
+                              ...reminderSettings,
+                              quietHoursEnabled: !reminderSettings.quietHoursEnabled,
+                            });
+                          }}
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                            reminderSettings.quietHoursEnabled
+                              ? isPearl
+                                ? 'bg-[#be123c] border-[#be123c]'
+                                : isAmoled
+                                ? 'bg-white border-white'
+                                : 'bg-emerald-500 border-emerald-400'
+                              : isPearl
+                              ? 'bg-[#e6d3dc] border-[#d6bcc8]'
+                              : 'bg-zinc-800 border-zinc-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                              reminderSettings.quietHoursEnabled
+                                ? isPearl
+                                  ? 'translate-x-5 bg-[#ffffff] shadow-xs'
+                                  : isAmoled
+                                  ? 'translate-x-5 bg-black'
+                                  : 'translate-x-5 bg-zinc-950'
+                                : isPearl
+                                ? 'translate-x-1 bg-[#ffffff] shadow-xs'
+                                : 'translate-x-1 bg-zinc-400'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className={`grid grid-cols-2 gap-2 ${!reminderSettings.quietHoursEnabled ? 'opacity-60' : ''}`}>
+                        <label className="space-y-1">
+                          <span className="block text-[11px] font-sans text-zinc-400">Quiet starts</span>
+                          <input
+                            type="time"
+                            value={reminderSettings.quietHoursStart}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (isValidHHMM(val)) {
+                                onUpdateReminderSettings({
+                                  ...reminderSettings,
+                                  quietHoursStart: val,
+                                });
+                              }
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs font-mono text-white focus:outline-none focus:border-emerald-400"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[11px] font-sans text-zinc-400">Quiet ends</span>
+                          <input
+                            type="time"
+                            value={reminderSettings.quietHoursEnd}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (isValidHHMM(val)) {
+                                onUpdateReminderSettings({
+                                  ...reminderSettings,
+                                  quietHoursEnd: val,
+                                });
+                              }
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs font-mono text-white focus:outline-none focus:border-emerald-400"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="space-y-1.5 pt-2 border-t border-zinc-800/80">
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="reminder-timezone-select" className="text-xs font-semibold text-zinc-100">
+                            Time zone
+                          </label>
+                          <span className="text-[11px] font-mono tabular-nums text-emerald-400">
+                            Now {tzNow.hhmm} ({tzNow.ymd})
+                          </span>
+                        </div>
+                        <select
+                          id="reminder-timezone-select"
+                          value={reminderSettings.timeZone}
+                          onChange={(e) => {
+                            playDeskClick();
+                            onUpdateReminderSettings({
+                              ...reminderSettings,
+                              timeZone: e.target.value,
+                            });
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs font-sans text-zinc-100 focus:outline-none focus:border-emerald-400"
+                        >
+                          {COMMON_TIME_ZONES.map((tz) => (
+                            <option key={tz.id || 'auto'} value={tz.id}>
+                              {tz.label}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                   </SettingsDropdownCard>

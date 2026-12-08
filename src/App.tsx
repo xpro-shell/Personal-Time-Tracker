@@ -5,7 +5,9 @@ import { createPortal } from 'react-dom';
 import { AccountModal } from './components/AccountModal';
 import { AchievementNewsTicker } from './components/AchievementNewsTicker';
 import { AchievementsTab } from './components/AchievementsTab';
+import { BadHabitsTabView } from './components/BadHabitsTabView';
 import { BreakBankCard } from './components/BreakBankCard';
+import { CornerClockTimer } from './components/CornerClockTimer';
 import { CosmicObservatoryBackdrop } from './components/CosmicObservatoryBackdrop';
 import { CustomHabitsManager, DEFAULT_HABITS } from './components/CustomHabitsManager';
 import { DateNavigator } from './components/DateNavigator';
@@ -55,6 +57,13 @@ import {
 } from './lib/progressAnalytics';
 import { VaultOfLostTime } from './components/VaultOfLostTime';
 import { useLocalProfile } from './context/LocalProfileContext';
+import {
+  BadHabitsState,
+  DEFAULT_BAD_HABITS_STATE,
+  sanitizeBadHabitsState,
+} from './lib/badHabits';
+import { ClockToolTab } from './lib/clockTools';
+import { getTimePartsInZone, NotificationRouteTarget } from './lib/desktopNotifications';
 import {
   endGlobalPointerTapGesture,
   playDeskClick,
@@ -415,6 +424,16 @@ export default function App() {
   );
   const [tasks, setTasks] = useState<Task[]>(() => readTasks());
   const [tasksStorageError, setTasksStorageError] = useState<string | null>(null);
+  const [badHabitsState, setBadHabitsState] = useState<BadHabitsState>(() =>
+    sanitizeBadHabitsState(
+      readLocalSync<BadHabitsState>(STORAGE_KEYS.BAD_HABITS, DEFAULT_BAD_HABITS_STATE)
+    )
+  );
+  const [habitsSubTab, setHabitsSubTab] = useState<'daily' | 'bad'>('daily');
+  const [clockOpenRequest, setClockOpenRequest] = useState<{
+    nonce: number;
+    tab?: ClockToolTab;
+  } | null>(null);
   const [reminderPreviewSignal, setReminderPreviewSignal] = useState<{
     nonce: number;
     kind: ReminderPreviewKind;
@@ -820,6 +839,7 @@ export default function App() {
         readLocalAsync<TickerSettings>(STORAGE_KEYS.TICKER_SETTINGS, DEFAULT_TICKER_SETTINGS),
         readLocalAsync<PersistedAppState>(STORAGE_KEYS.APP_STATE, getDefaultAppState()),
         readLocalAsync<Partial<TutorialPrefs>>(STORAGE_KEYS.TUTORIAL_PREFS, DEFAULT_TUTORIAL_PREFS),
+        readLocalAsync<BadHabitsState>(STORAGE_KEYS.BAD_HABITS, DEFAULT_BAD_HABITS_STATE),
       ]).then(
         ([
           loadedEntries,
@@ -830,6 +850,7 @@ export default function App() {
           loadedTicker,
           loadedAppState,
           loadedTutorialPrefs,
+          loadedBadHabits,
         ]) => {
           if (!active) return;
 
@@ -858,6 +879,9 @@ export default function App() {
               if (mergedTut.doNotShowAgain) {
                 pendingTutorialAfterIntroRef.current = false;
               }
+            }
+            if (forceImportSync || loadedBadHabits) {
+              setBadHabitsState(sanitizeBadHabitsState(loadedBadHabits));
             }
             if (loadedAppState) {
               const normalizedSession = normalizeActiveSession(loadedAppState.activeSession);
@@ -1129,6 +1153,11 @@ export default function App() {
     if (!shouldPersist()) return;
     void writeLocalData(STORAGE_KEYS.CUSTOM_HABITS, habits);
   }, [habits]);
+
+  useEffect(() => {
+    if (!shouldPersist()) return;
+    void writeLocalData(STORAGE_KEYS.BAD_HABITS, badHabitsState);
+  }, [badHabitsState]);
 
   useEffect(() => {
     if (!shouldPersist()) return;
@@ -3900,61 +3929,119 @@ export default function App() {
                   </div>
                 );
               } else if (secId === 'habits' && layoutPrefs.habits) {
+                const badHabitsZoneToday = getTimePartsInZone(
+                  Date.now(),
+                  smartReminderSettings.timeZone
+                ).ymd;
                 sectionBody = (
                   <section id="section-habits" className="scroll-mt-36 lg:scroll-mt-32 space-y-3 pt-2">
-                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-purple-500/25">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {renderDragHandle('Habits')}
-                        <span className="text-sm font-mono font-bold text-purple-400 shrink-0">
-                          {layoutNumbers.habits}.
-                        </span>
-                        <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-purple-50 truncate">
-                          Habits
-                        </h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-purple-500/25">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {renderDragHandle('Habits')}
+                          <span className="text-sm font-mono font-bold text-purple-400 shrink-0">
+                            {layoutNumbers.habits}.
+                          </span>
+                          <h2 className="font-display text-2xl sm:text-[1.7rem] font-bold tracking-tight text-purple-50 truncate">
+                            Habits
+                          </h2>
+                        </div>
+
+                        {/* Sub-tab Switcher: Daily Habits | Bad Habits (Optional) */}
+                        <div
+                          role="tablist"
+                          aria-label="Habits views"
+                          className="inline-flex items-center gap-1 p-1 rounded-xl border border-zinc-800/90 bg-zinc-950/75 shrink-0"
+                        >
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={habitsSubTab === 'daily'}
+                            onClick={() => {
+                              playDeskClick();
+                              setHabitsSubTab('daily');
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                              habitsSubTab === 'daily'
+                                ? 'bg-purple-400 text-zinc-950'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            Daily ({habits.length})
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={habitsSubTab === 'bad'}
+                            onClick={() => {
+                              playDeskClick();
+                              setHabitsSubTab('bad');
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                              habitsSubTab === 'bad'
+                                ? 'bg-emerald-400 text-zinc-950'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            Bad Habits{badHabitsState.enabled ? ` (${badHabitsState.habits.length})` : ''}
+                          </button>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setIsHabitsManagerOpen(true)}
-                          className="interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-gradient-to-r from-purple-400 to-fuchsia-300 hover:brightness-110 rounded-lg transition-all cursor-pointer shadow-[0_0_18px_-4px_rgba(192,132,252,0.55)]"
-                        >
-                          <Sliders className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">Customize / Add Habits</span>
-                          <span className="sm:hidden">Habits</span>
-                        </button>
+                        {habitsSubTab === 'daily' && (
+                          <button
+                            type="button"
+                            onClick={() => setIsHabitsManagerOpen(true)}
+                            className="interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-gradient-to-r from-purple-400 to-fuchsia-300 hover:brightness-110 rounded-lg transition-all cursor-pointer shadow-[0_0_18px_-4px_rgba(192,132,252,0.55)]"
+                          >
+                            <Sliders className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Customize / Add Habits</span>
+                            <span className="sm:hidden">Habits</span>
+                          </button>
+                        )}
                         {renderHeaderControls('Habits')}
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                      {habits.map((habit) => {
-                        const isThisHabitActive = activeSessionMatchesHabit(
-                          activeSession,
-                          habit,
-                          habits
-                        );
-                        return (
-                          <HabitCard
-                            key={habit.id}
-                            habit={habit}
-                            allHabits={habits}
-                            todayEntries={entries}
-                            isHabitActive={isThisHabitActive}
-                            isSessionPaused={isThisHabitActive ? !!activeSession?.isPaused : false}
-                            activeHabitDurationSeconds={isThisHabitActive ? activeSeconds : 0}
-                            onStartHabitTimer={(h) => handleStartSession(h.entryType, h.name, h.id)}
-                            onPauseSession={handlePauseSession}
-                            onResumeSession={handleResumeSession}
-                            onStopSession={handleStopSession}
-                            onLogCustomHabit={handleToggleHabit}
-                            onUndoEntry={handleDeleteEntry}
-                            onEditHabit={() => setIsHabitsManagerOpen(true)}
-                            onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
-                            selectedDate={selectedDate}
-                          />
-                        );
-                      })}
-                    </div>
+                    {habitsSubTab === 'bad' ? (
+                      <BadHabitsTabView
+                        state={badHabitsState}
+                        onChangeState={setBadHabitsState}
+                        selectedDate={selectedDate}
+                        todayYmd={badHabitsZoneToday}
+                        studioTheme={studioTheme}
+                      />
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                        {habits.map((habit) => {
+                          const isThisHabitActive = activeSessionMatchesHabit(
+                            activeSession,
+                            habit,
+                            habits
+                          );
+                          return (
+                            <HabitCard
+                              key={habit.id}
+                              habit={habit}
+                              allHabits={habits}
+                              todayEntries={entries}
+                              isHabitActive={isThisHabitActive}
+                              isSessionPaused={isThisHabitActive ? !!activeSession?.isPaused : false}
+                              activeHabitDurationSeconds={isThisHabitActive ? activeSeconds : 0}
+                              onStartHabitTimer={(h) => handleStartSession(h.entryType, h.name, h.id)}
+                              onPauseSession={handlePauseSession}
+                              onResumeSession={handleResumeSession}
+                              onStopSession={handleStopSession}
+                              onLogCustomHabit={handleToggleHabit}
+                              onUndoEntry={handleDeleteEntry}
+                              onEditHabit={() => setIsHabitsManagerOpen(true)}
+                              onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
+                              selectedDate={selectedDate}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
                   </section>
                 );
               } else if (secId === 'timeline') {
@@ -4289,7 +4376,26 @@ export default function App() {
         onResumeFocusFromBreak={(ctx) =>
           handleStartSession(ctx.type, ctx.topic, ctx.habitId)
         }
+        onNavigateTarget={(target: NotificationRouteTarget) => {
+          if (target.tab === 'clock') {
+            setClockOpenRequest({ nonce: Date.now(), tab: target.toolTab });
+          } else {
+            setCurrentTab(target.tab);
+            if (target.tab === 'desk' && target.sectionId) {
+              window.setTimeout(() => {
+                document.getElementById(target.sectionId!)?.scrollIntoView({ behavior: 'smooth' });
+              }, 60);
+            }
+          }
+        }}
         previewSignal={reminderPreviewSignal}
+      />
+
+      {/* Minimal Bottom-Right Corner Clock & Floating Timer Tools (Consistent Across All Pages) */}
+      <CornerClockTimer
+        studioTheme={studioTheme}
+        reminderSettings={smartReminderSettings}
+        openRequest={clockOpenRequest}
       />
 
       {/* First-Open After Software Update Changelog */}

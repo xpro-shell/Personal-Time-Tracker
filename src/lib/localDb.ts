@@ -17,6 +17,7 @@ export const STORAGE_KEYS = {
   TICKER_SETTINGS: 'tickerSettings',
   APP_STATE: 'appState',
   TUTORIAL_PREFS: 'tutorialPrefs',
+  BAD_HABITS: 'badHabits',
 } as const;
 
 export const UI_PREF_KEYS = [
@@ -28,6 +29,7 @@ export const UI_PREF_KEYS = [
   'ptt_layout_prefs_v1',
   'ptt_timetable_state_v1',
   'ptt_smart_reminders_v1',
+  'ptt_clock_tools_v1',
   'ptt_tasks_v1',
   'ptt_progress_prefs_v1',
   'ptt_account_avatar_v1',

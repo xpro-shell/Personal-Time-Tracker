@@ -1247,7 +1247,10 @@ html {
   .bankgame-glitch-once::before,
   .bankgame-glitch-once::after,
   .bankgame-particle,
-  .bankgame-phrase-enter {
+  .bankgame-phrase-enter,
+  .animate-clock-colon,
+  .animate-clock-ring-bell,
+  .animate-stopwatch-sweep {
     animation: none !important;
     stroke-dashoffset: 0 !important;
     opacity: 1 !important;
@@ -1555,5 +1558,55 @@ html {
 
 .bankgame-particle {
   animation: bankgameParticleFloat var(--p-dur, 4.8s) ease-out var(--p-delay, 0s) forwards;
+}
+
+@keyframes clockColonTick {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.28;
+  }
+}
+
+.animate-clock-colon {
+  animation: clockColonTick 1s ease-in-out infinite;
+}
+
+@keyframes clockBellRock {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-14deg);
+  }
+  40% {
+    transform: rotate(14deg);
+  }
+  60% {
+    transform: rotate(-9deg);
+  }
+  80% {
+    transform: rotate(9deg);
+  }
+}
+
+.animate-clock-ring-bell {
+  transform-origin: 50% 25%;
+  animation: clockBellRock 1.1s ease-in-out infinite;
+}
+
+@keyframes stopwatchSweepSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-stopwatch-sweep {
+  transform-origin: center;
+  animation: stopwatchSweepSpin 2s linear infinite;
 }
 

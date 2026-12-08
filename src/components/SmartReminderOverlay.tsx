@@ -5,7 +5,13 @@ import {
   playMotivationNudgeChime,
   playTimetableAlertChime,
 } from '../lib/audioAlert';
-import { formatLocalYMD } from '../lib/sessionRollover';
+import {
+  dispatchDesktopNotification,
+  getTimePartsInZone,
+  isWithinQuietHours,
+  NotificationRouteTarget,
+  shouldDispatchReminderKey,
+} from '../lib/desktopNotifications';
 import {
   formatDurationCompact,
   getPeriodDurationMinutes,
@@ -33,6 +39,8 @@ export interface ActiveReminderAlert {
   actionLabel?: string;
   onAction?: () => void;
   periodId?: string;
+  dedupKey?: string;
+  routeTarget?: NotificationRouteTarget;
 }
 
 export type ReminderPreviewKind = 'study_motivation' | 'break_return' | 'timetable_period';
@@ -47,6 +55,7 @@ interface SmartReminderOverlayProps {
   completedOccurrenceKeys?: string[];
   settings: SmartReminderSettings;
   onResumeFocusFromBreak: (ctx: { type: EntryType; topic: string; habitId?: string }) => void;
+  onNavigateTarget?: (target: NotificationRouteTarget) => void;
   previewSignal?: { nonce: number; kind: ReminderPreviewKind } | null;
 }
 
@@ -67,11 +76,11 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   completedOccurrenceKeys = [],
   settings,
   onResumeFocusFromBreak,
+  onNavigateTarget,
   previewSignal,
 }) => {
   const [alerts, setAlerts] = useState<ActiveReminderAlert[]>([]);
 
-  // Remembers what focus/habit work the user was doing BEFORE they switched to Break
   const lastFocusRef = useRef<FocusContextMemory>({
     type: 'study',
     topic: 'Deep Work',
@@ -84,6 +93,30 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   const lastIdleNudgeAtRef = useRef<number>(0);
   const firedTimetableKeysRef = useRef<Set<string>>(new Set());
   const snoozedUntilRef = useRef<Record<string, number>>({});
+  const dedupRegistryRef = useRef<Map<string, number>>(new Map());
+
+  // Listen to Service Worker Snooze/Dismiss/Click messages if controlling SW is active
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || data.type !== 'PTT_NOTIF_ACTION') return;
+      if (data.action === 'snooze_5m' && data.kind) {
+        snoozedUntilRef.current[String(data.kind)] = Date.now() + 5 * 60000;
+        if (data.id) {
+          setAlerts((prev) => prev.filter((a) => a.id !== data.id));
+        }
+      } else if (data.action === 'dismiss' && data.id) {
+        setAlerts((prev) => prev.filter((a) => a.id !== data.id));
+      } else if (data.routeTarget) {
+        onNavigateTarget?.(data.routeTarget as NotificationRouteTarget);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, [onNavigateTarget]);
 
   // Track active non-break work context continuously
   useEffect(() => {
@@ -111,49 +144,61 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     }
   }, [activeSession, activeSeconds]);
 
-  const sendBrowserNotification = (title: string, body: string) => {
-    if (
-      !settings.browserNotificationsEnabled ||
-      typeof window === 'undefined' ||
-      !('Notification' in window) ||
-      Notification.permission !== 'granted'
-    ) {
-      return;
-    }
-    try {
-      if ('serviceWorker' in navigator && navigator.serviceWorker) {
-        navigator.serviceWorker
-          .getRegistration()
-          .then((reg) => {
-            if (reg && typeof reg.showNotification === 'function') {
-              return reg.showNotification(title, { body });
-            }
-            new Notification(title, { body });
-          })
-          .catch(() => {
-            try {
-              new Notification(title, { body });
-            } catch {
-              // ignore desktop notification failure
-            }
-          });
-      } else {
-        new Notification(title, { body });
-      }
-    } catch {
-      // ignore desktop notification failure
-    }
+  const getDefaultRouteTarget = (alert: ActiveReminderAlert): NotificationRouteTarget => {
+    if (alert.routeTarget) return alert.routeTarget;
+    if (alert.kind === 'timetable_period') return { tab: 'timetable' };
+    if (alert.kind === 'break_return') return { tab: 'desk', sectionId: 'section-break' };
+    return { tab: 'desk', sectionId: 'section-study' };
   };
 
-  const pushAlert = (alert: ActiveReminderAlert, chimeKind: 'motivation' | 'timetable') => {
+  const pushAlert = (
+    alert: ActiveReminderAlert,
+    chimeKind: 'motivation' | 'timetable',
+    options?: { bypassQuietHours?: boolean; cooldownMs?: number }
+  ) => {
+    const nowMs = Date.now();
+    const parts = getTimePartsInZone(nowMs, settings.timeZone);
+    const inQuietHours =
+      !options?.bypassQuietHours &&
+      isWithinQuietHours(
+        parts.minutesOfDay,
+        settings.quietHoursStart,
+        settings.quietHoursEnd,
+        settings.quietHoursEnabled
+      );
+
+    if (inQuietHours) return;
+
+    const dedupKey = alert.dedupKey || alert.id;
+    const cooldownMs = options?.cooldownMs ?? 55_000;
+    if (!shouldDispatchReminderKey(dedupRegistryRef.current, dedupKey, nowMs, cooldownMs)) {
+      return;
+    }
+
     if (settings.soundEnabled) {
       if (chimeKind === 'timetable') playTimetableAlertChime();
       else playMotivationNudgeChime();
     }
-    sendBrowserNotification(alert.title, alert.message);
+
+    const routeTarget = getDefaultRouteTarget(alert);
+
+    if (settings.browserNotificationsEnabled) {
+      void dispatchDesktopNotification({
+        id: alert.id,
+        dedupKey,
+        title: alert.title,
+        body: alert.message,
+        kind: alert.kind,
+        periodId: alert.periodId,
+        routeTarget,
+        onNavigate: onNavigateTarget,
+      });
+    }
+
+    // Always keep in-app alert as visible fallback / interactive companion
     setAlerts((prev) => {
       const filtered = prev.filter((a) => a.id !== alert.id);
-      return [alert, ...filtered].slice(0, 2);
+      return [{ ...alert, routeTarget }, ...filtered].slice(0, 2);
     });
   };
 
@@ -164,31 +209,39 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
       pushAlert(
         {
           id: `preview_study_${previewSignal.nonce}`,
+          dedupKey: `preview_study_${previewSignal.nonce}`,
           kind: 'study_motivation',
-          title: `Focus Check-In · ${settings.studyMotivationMinutes || 45}m Milestone`,
-          message: `You're locked into ${lastFocusRef.current.topic}. ${STUDY_MOTIVATION_LINES[0]}`,
+          title: `Focus Check-In · ${settings.studyMotivationMinutes || 45}m`,
+          message: `Focused on ${lastFocusRef.current.topic}. ${STUDY_MOTIVATION_LINES[0]}`,
+          routeTarget: { tab: 'desk', sectionId: 'section-study' },
         },
-        'motivation'
+        'motivation',
+        { bypassQuietHours: true, cooldownMs: 1000 }
       );
     } else if (previewSignal.kind === 'break_return') {
       const ctx = lastFocusRef.current;
       pushAlert(
         {
           id: `preview_break_${previewSignal.nonce}`,
+          dedupKey: `preview_break_${previewSignal.nonce}`,
           kind: 'break_return',
-          title: `Break at ${settings.breakReturnMinutes || 15}m · Time to Resume`,
-          message: `Ready to return to ${ctx.topic}? Pick right back up where you left off.`,
+          title: `Break at ${settings.breakReturnMinutes || 15}m · Resume`,
+          message: `Ready to return to ${ctx.topic}?`,
           actionLabel: `Back to ${ctx.topic}`,
           onAction: () => onResumeFocusFromBreak(ctx),
+          routeTarget: { tab: 'desk', sectionId: 'section-break' },
         },
-        'motivation'
+        'motivation',
+        { bypassQuietHours: true, cooldownMs: 1000 }
       );
     } else {
-      const todayList = getPeriodsForDate(periods, formatLocalYMD(new Date()));
+      const parts = getTimePartsInZone(Date.now(), settings.timeZone);
+      const todayList = getPeriodsForDate(periods, parts.ymd);
       const samplePeriod = todayList[0];
       pushAlert(
         {
           id: `preview_timetable_${previewSignal.nonce}`,
+          dedupKey: `preview_timetable_${previewSignal.nonce}`,
           kind: 'timetable_period',
           ...(samplePeriod ? { periodId: samplePeriod.id } : {}),
           title: samplePeriod
@@ -196,9 +249,11 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
             : 'Timetable Block · Starts in 5m',
           message: samplePeriod
             ? samplePeriod.note || `${samplePeriod.startTime} – ${samplePeriod.endTime}`
-            : 'Sample timetable reminder alert. Your upcoming scheduled period starts soon.',
+            : 'Sample timetable reminder. Your scheduled block starts soon.',
+          routeTarget: { tab: 'timetable' },
         },
-        'timetable'
+        'timetable',
+        { bypassQuietHours: true, cooldownMs: 1000 }
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -212,7 +267,6 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
 
     const nowMs = Date.now();
 
-    // Study / Habit Motivation Check-in
     if (
       (activeSession.type === 'study' ||
         activeSession.type === 'content' ||
@@ -237,16 +291,17 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         pushAlert(
           {
             id: 'ctx_study_motivation',
+            dedupKey: `study:${activeSession.startTime}:${checkpoint}`,
             kind: 'study_motivation',
             title: `${formatDurationCompact(checkpoint)} on ${topic}`,
             message: line,
+            routeTarget: { tab: 'desk', sectionId: 'section-study' },
           },
           'motivation'
         );
       }
     }
 
-    // Break Return-to-Work Reminder
     if (activeSession.type === 'break' && settings.breakReturnMinutes > 0) {
       const interval = settings.breakReturnMinutes;
       const checkpoint = Math.floor(elapsedMins / interval) * interval;
@@ -261,11 +316,13 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         pushAlert(
           {
             id: 'ctx_break_return',
+            dedupKey: `break:${activeSession.startTime}:${checkpoint}`,
             kind: 'break_return',
             title: `Break is at ${formatDurationCompact(checkpoint)}`,
-            message: `Ready to get back to "${prevCtx.topic}"?`,
+            message: `Ready to return to "${prevCtx.topic}"?`,
             actionLabel: `Resume ${prevCtx.topic}`,
             onAction: () => onResumeFocusFromBreak(prevCtx),
+            routeTarget: { tab: 'desk', sectionId: 'section-break' },
           },
           'motivation'
         );
@@ -274,14 +331,13 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSeconds, activeSession, settings]);
 
-  // Todays periods sorted
-  const todayYmd = formatLocalYMD(new Date());
+  const currentZoneParts = getTimePartsInZone(Date.now(), settings.timeZone);
   const todaysPeriods = useMemo(
-    () => getPeriodsForDate(periods, todayYmd),
-    [periods, todayYmd]
+    () => getPeriodsForDate(periods, currentZoneParts.ymd),
+    [periods, currentZoneParts.ymd]
   );
 
-  // 2. Built-In Timetable Alerts + 3. Idle Desk Nudge (checked every 10s)
+  // 2. Built-In Timetable Alerts + 3. Idle Desk Nudge (timezone & quiet-hours aware)
   useEffect(() => {
     const checkTick = () => {
       if (!settings.enabled) {
@@ -289,12 +345,12 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         return;
       }
 
-      const now = new Date();
-      const nowMs = now.getTime();
-      const ymd = formatLocalYMD(now);
-      const nowMins = now.getHours() * 60 + now.getMinutes();
+      const nowMs = Date.now();
+      const zoneNow = getTimePartsInZone(nowMs, settings.timeZone);
+      const ymd = zoneNow.ymd;
+      const nowMins = zoneNow.minutesOfDay;
+      const nowTotalSecs = zoneNow.minutesOfDay * 60 + zoneNow.seconds;
 
-      // Clear fired keys from previous days
       const todayPrefix = `${ymd}::`;
       for (const existingKey of Array.from(firedTimetableKeysRef.current)) {
         if (!existingKey.startsWith(todayPrefix)) {
@@ -302,7 +358,14 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         }
       }
 
-      // Timetable built-in reminders (silenced when master switch is off)
+      const quietActive = isWithinQuietHours(
+        nowMins,
+        settings.quietHoursStart,
+        settings.quietHoursEnd,
+        settings.quietHoursEnabled
+      );
+      if (quietActive) return;
+
       if (settings.timetableAlertsEnabled) {
         const activeList = getPeriodsForDate(periods, ymd);
         const completedSet = new Set(completedOccurrenceKeys);
@@ -320,52 +383,45 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
           if (sameTypeRunning) continue;
 
           const startMins = parseHHMMToMinutes(period.startTime);
-          const startHour = Math.floor(startMins / 60);
-          const startMin = startMins % 60;
-          const startMs = new Date(
-            now.getFullYear(),
-            now.getMonth(),
-            now.getDate(),
-            startHour,
-            startMin,
-            0,
-            0
-          ).getTime();
-          const triggerMs = startMs - period.reminderMinutesBefore * 60000;
-          const deadlineMs = startMs + 60000; // never later than 1 minute after period starts
+          const triggerMins = startMins - period.reminderMinutesBefore;
+          const triggerSecs = triggerMins * 60;
+          const deadlineSecs = startMins * 60 + 60;
           const fireKey = `${ymd}::${period.id}`;
+          const snoozeUntil = snoozedUntilRef.current.timetable_period || 0;
 
           if (
-            nowMs >= triggerMs &&
-            nowMs <= deadlineMs &&
+            nowTotalSecs >= triggerSecs &&
+            nowTotalSecs <= deadlineSecs &&
+            nowMs >= snoozeUntil &&
             !firedTimetableKeysRef.current.has(fireKey)
           ) {
             firedTimetableKeysRef.current.add(fireKey);
             const dur = getPeriodDurationMinutes(period);
+            const minsUntilStart = startMins - nowMins;
             const timingLabel =
-              nowMs >= startMs
+              minsUntilStart <= 0 || period.reminderMinutesBefore === 0
                 ? 'Starts now'
-                : period.reminderMinutesBefore === 0
-                ? 'Starts now'
-                : `Starts in ${Math.max(1, Math.ceil((startMs - nowMs) / 60000))}m`;
+                : `Starts in ${minsUntilStart}m`;
 
             pushAlert(
               {
                 id: `tt_alert_${period.id}`,
+                dedupKey: `tt:${fireKey}`,
                 kind: 'timetable_period',
                 periodId: period.id,
                 title: `${period.title} · ${timingLabel}`,
                 message:
                   period.note ||
                   `${period.startTime} – ${period.endTime} (${formatDurationCompact(dur)})`,
+                routeTarget: { tab: 'timetable' },
               },
-              'timetable'
+              'timetable',
+              { cooldownMs: 120_000 }
             );
           }
         }
       }
 
-      // Idle Desk Nudge (only if desk tracker is enabled, logged in, not paused, and no session running)
       if (
         settings.idleDeskNudgeMinutes > 0 &&
         deskTrackerEnabled &&
@@ -386,17 +442,17 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
           nowMs >= snoozeUntil
         ) {
           lastIdleNudgeAtRef.current = nowMs;
-          const upcoming = todaysPeriods.find(
-            (p) => parseHHMMToMinutes(p.startTime) >= nowMins
-          );
+          const upcoming = todaysPeriods.find((p) => parseHHMMToMinutes(p.startTime) >= nowMins);
           pushAlert(
             {
               id: 'ctx_idle_desk',
+              dedupKey: `idle:${ymd}:${Math.floor(nowMs / 60000)}`,
               kind: 'idle_desk',
-              title: `Desk Open · ${idleMins}m Without an Active Timer`,
+              title: `Desk Open · ${idleMins}m Idle`,
               message: upcoming
-                ? `Next up: ${upcoming.title} at ${upcoming.startTime}. Start a Focus block or your next period.`
-                : 'Start a Focus session or Break so your time stays accurately tracked.',
+                ? `Next up: ${upcoming.title} at ${upcoming.startTime}.`
+                : 'Start a Focus block or Break to track your time.',
+              routeTarget: { tab: 'desk', sectionId: 'section-study' },
             },
             'motivation'
           );
@@ -436,7 +492,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
 
   return (
     <div
-      className="fixed bottom-4 right-4 z-[65] w-[calc(100vw-32px)] max-w-sm space-y-2.5 pointer-events-none"
+      className="fixed bottom-16 right-4 z-[65] w-[calc(100vw-32px)] max-w-sm space-y-2.5 pointer-events-none"
       aria-live="polite"
     >
       {alerts.map((alert) => {
@@ -460,19 +516,26 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
             className={`pointer-events-auto rounded-2xl bg-[var(--surface-panel)]/95 backdrop-blur-xl border ${borderAccent} p-4 shadow-2xl shadow-black/80 space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-200`}
           >
             <div className="flex items-start justify-between gap-2.5">
-              <div className="flex items-start gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  onNavigateTarget?.(getDefaultRouteTarget(alert));
+                }}
+                className="flex items-start gap-2.5 min-w-0 text-left cursor-pointer group"
+              >
                 <div className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 shrink-0 mt-0.5">
                   <Icon className={`w-4 h-4 ${iconColor}`} />
                 </div>
                 <div className="min-w-0 space-y-0.5">
-                  <div className="text-xs font-bold text-white leading-snug">
+                  <div className="text-xs font-bold text-white leading-snug group-hover:underline">
                     {alert.title}
                   </div>
                   <p className="text-[11px] text-zinc-300 leading-relaxed">
                     {alert.message}
                   </p>
                 </div>
-              </div>
+              </button>
               <button
                 type="button"
                 onClick={() => dismissAlert(alert.id)}
@@ -484,53 +547,46 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => snoozeAlert(alert, 5)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <AlarmClock className="w-3 h-3" />
+                <span>Snooze 5m</span>
+              </button>
               {isTimetable ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => dismissAlert(alert.id)}
-                    className="px-3 py-1.5 rounded-lg bg-cyan-400 text-zinc-950 hover:bg-cyan-300 text-[11px] font-bold cursor-pointer"
-                  >
-                    Got it
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => snoozeAlert(alert, 5)}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer"
-                  >
-                    <AlarmClock className="w-3 h-3" />
-                    <span>Snooze 5 min</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    onNavigateTarget?.(getDefaultRouteTarget(alert));
+                    setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-400 text-zinc-950 hover:bg-cyan-300 text-[11px] font-bold cursor-pointer"
+                >
+                  Open Timetable
+                </button>
               ) : (
-                <>
+                alert.onAction &&
+                alert.actionLabel && (
                   <button
                     type="button"
-                    onClick={() => snoozeAlert(alert, 5)}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer"
+                    onClick={() => {
+                      playDeskClick();
+                      alert.onAction?.();
+                      setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                      isBreakReturn
+                        ? 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
+                        : 'bg-white text-black hover:bg-zinc-200'
+                    }`}
                   >
-                    <AlarmClock className="w-3 h-3" />
-                    <span>Snooze 5m</span>
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>{alert.actionLabel}</span>
                   </button>
-                  {alert.onAction && alert.actionLabel && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playDeskClick();
-                        alert.onAction?.();
-                        setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
-                      }}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
-                        isBreakReturn
-                          ? 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
-                          : 'bg-white text-black hover:bg-zinc-200'
-                      }`}
-                    >
-                      <Play className="w-3 h-3 fill-current" />
-                      <span>{alert.actionLabel}</span>
-                    </button>
-                  )}
-                </>
+                )
               )}
             </div>
           </div>
