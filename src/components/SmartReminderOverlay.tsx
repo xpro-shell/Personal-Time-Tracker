@@ -108,10 +108,10 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   const alertsRef = useRef<ActiveReminderAlert[]>(alerts);
   alertsRef.current = alerts;
 
-  // Sync an already-open standalone reminder pop-out if the alert queue updates, or close when empty
+  // Sync an already-open standalone reminder pop-out if the alert queue updates, or close when empty/disabled
   useEffect(() => {
     const top = alerts[0];
-    if (!top) {
+    if (!top || !settings.browserNotificationsEnabled) {
       closeReminderPopOut();
       return;
     }
@@ -126,7 +126,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alerts]);
+  }, [alerts, settings.browserNotificationsEnabled]);
 
   // Listen for actions clicked inside the standalone Notification-Only floating window
   useEffect(() => {
@@ -242,7 +242,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     const routeTarget = getDefaultRouteTarget(alert);
     setDesktopNote(null);
 
-    // Independently attempt OS native desktop notification when enabled
+    // Independently attempt OS native desktop notification + standalone pop-out ONLY when enabled
     if (settings.browserNotificationsEnabled) {
       void tryDispatchDesktopNotification({
         id: alert.id,
@@ -259,18 +259,16 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
           setDesktopNote(res.reason);
         }
       });
-    }
 
-    // Automatically open or update the standalone Notification-Only desktop pop-out window
-    // whenever browser activation permits (completely independent of Clock Widget)
-    void openOrUpdateReminderPopOut({
-      id: alert.id,
-      kind: alert.kind,
-      title: alert.title,
-      message: alert.message,
-      actionLabel: alert.actionLabel,
-      routeTarget,
-    });
+      void openOrUpdateReminderPopOut({
+        id: alert.id,
+        kind: alert.kind,
+        title: alert.title,
+        message: alert.message,
+        actionLabel: alert.actionLabel,
+        routeTarget,
+      });
+    }
 
     // Always keep in-app alert as visible fallback / interactive companion
     setAlerts((prev) => {
@@ -682,7 +680,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
                       Turn on OS alerts
                     </button>
                   )}
-                  {detectPopOutCapability().supportedAlwaysOnTop && (
+                  {settings.browserNotificationsEnabled && detectPopOutCapability().supportedAlwaysOnTop && (
                     <button
                       type="button"
                       onClick={() => {

@@ -459,7 +459,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
       if (reminderSettings.soundEnabled && !quietActive) {
         playEarnedChime();
       }
-      if (!quietActive && (!pipWindow || pipWindow.closed)) {
+      if (reminderSettings.browserNotificationsEnabled && !quietActive && (!pipWindow || pipWindow.closed)) {
         void openOrUpdateReminderPopOut({
           id: `clock_timer_${nowMs}`,
           kind: 'clock_timer',
@@ -514,7 +514,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
         if (reminderSettings.soundEnabled) {
           playTimetableAlertChime();
         }
-        if (!quietActive && (!pipWindow || pipWindow.closed)) {
+        if (reminderSettings.browserNotificationsEnabled && !quietActive && (!pipWindow || pipWindow.closed)) {
           void openOrUpdateReminderPopOut({
             id: `clock_alarm_${first.id}`,
             kind: 'clock_alarm',
