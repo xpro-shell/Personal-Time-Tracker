@@ -15,6 +15,7 @@ import {
   Gamepad2,
   HardDrive,
   HelpCircle,
+  Info,
   Link2,
   Lock,
   LogIn,
@@ -58,7 +59,13 @@ import {
   writeAccountAvatar,
 } from '../lib/softwareMetrics';
 import { Task } from '../lib/tasks';
-import { getLevelProgressInfo, XP_PER_LEVEL } from '../lib/xpLedger';
+import {
+  computeDayPiggybankEstimate,
+  getLevelProgressInfo,
+  PiggybankDayEstimate,
+  PRESENCE_XP_PER_HOUR,
+  XP_PER_LEVEL,
+} from '../lib/xpLedger';
 import { CustomHabit, StudioThemeId, TimeEntry } from '../types/tracker';
 import { CURRENT_APP_VERSION } from './WhatsNewModal';
 
@@ -80,6 +87,7 @@ interface AccountModalProps {
   dayOffDates?: string[];
   todayYmd?: string;
   visibility?: ActivityVisibility;
+  pendingPiggybank?: PiggybankDayEstimate;
 }
 
 function getInitials(name: string): string {
@@ -115,6 +123,178 @@ function renderBadgeIcon(id: string, className: string) {
   }
 }
 
+const PiggyOrbAvatar: React.FC<{
+  happy: boolean;
+  celebrate: boolean;
+  inDebt: boolean;
+  isPearl: boolean;
+}> = ({ happy, celebrate, inDebt, isPearl }) => {
+  const animCls = celebrate
+    ? 'animate-piggy-celebrate'
+    : happy
+    ? 'animate-piggy-happy'
+    : 'animate-piggy-idle';
+
+  const orbBgStyle = inDebt && !happy
+    ? 'radial-gradient(circle at 35% 30%, rgba(251, 113, 133, 0.38), rgba(190, 18, 60, 0.16) 65%, rgba(136, 19, 55, 0.08))'
+    : happy
+    ? 'radial-gradient(circle at 35% 28%, rgba(253, 224, 71, 0.42), rgba(245, 158, 11, 0.22) 62%, rgba(217, 119, 6, 0.08))'
+    : 'radial-gradient(circle at 35% 30%, rgba(251, 191, 36, 0.25), rgba(161, 98, 7, 0.1) 68%, transparent)';
+
+  const bodyFill = inDebt && !happy
+    ? isPearl
+      ? '#fda4af'
+      : '#fb7185'
+    : happy
+    ? isPearl
+      ? '#f59e0b'
+      : '#fbbf24'
+    : isPearl
+    ? '#d97706'
+    : '#eab308';
+
+  const snoutFill = inDebt && !happy ? '#fecdd3' : '#fde68a';
+  const strokeColor = isPearl ? '#78350f' : '#451a03';
+
+  return (
+    <div
+      className={`relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+        inDebt && !happy
+          ? isPearl
+            ? 'border-rose-300 shadow-[0_0_16px_rgba(244,63,94,0.2)]'
+            : 'border-rose-400/50 shadow-[0_0_16px_rgba(244,63,94,0.3)]'
+          : happy
+          ? isPearl
+            ? 'border-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.24)]'
+            : 'border-amber-400/60 shadow-[0_0_18px_rgba(251,191,36,0.34)]'
+          : isPearl
+          ? 'border-amber-200'
+          : 'border-amber-500/35'
+      }`}
+      style={{ background: orbBgStyle }}
+      aria-hidden="true"
+    >
+      {/* Floating XP coin bubbles echoing vault bubble motion */}
+      {happy && (
+        <>
+          <span
+            className="animate-piggy-coin absolute -top-1 right-1 w-2.5 h-2.5 rounded-full border border-amber-200/80 shadow-sm"
+            style={{
+              background: 'radial-gradient(circle at 35% 30%, #fef08a, #f59e0b)',
+            }}
+          />
+          <span
+            className="animate-piggy-coin absolute -top-0.5 left-1.5 w-1.5 h-1.5 rounded-full bg-amber-300/90"
+            style={{ animationDelay: '0.9s' }}
+          />
+        </>
+      )}
+
+      <svg
+        viewBox="0 0 36 36"
+        className={`w-7 h-7 ${animCls}`}
+        fill="none"
+      >
+        {/* Ears */}
+        <path
+          d="M11 11 L8.5 6.5 L14 8.5 Z"
+          fill={bodyFill}
+          stroke={strokeColor}
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M25 11 L27.5 6.5 L22 8.5 Z"
+          fill={bodyFill}
+          stroke={strokeColor}
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+        {/* Main rounded piggy sphere */}
+        <ellipse
+          cx="18"
+          cy="19"
+          rx="11.5"
+          ry="10"
+          fill={bodyFill}
+          stroke={strokeColor}
+          strokeWidth="1.4"
+        />
+        {/* Coin slot on top */}
+        <path
+          d="M14.5 11.2 Q18 10.2 21.5 11.2"
+          stroke={strokeColor}
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+        {/* Snout */}
+        <ellipse
+          cx="18"
+          cy="21.2"
+          rx="4.4"
+          ry="3.1"
+          fill={snoutFill}
+          stroke={strokeColor}
+          strokeWidth="1.2"
+        />
+        <circle cx="16.5" cy="21.2" r="0.85" fill={strokeColor} />
+        <circle cx="19.5" cy="21.2" r="0.85" fill={strokeColor} />
+
+        {/* Expressive eyes & mouth */}
+        {happy ? (
+          <>
+            {/* Happy curved ^_^ eyes */}
+            <path
+              d="M11.6 16.8 Q13.1 14.9 14.6 16.8"
+              stroke={strokeColor}
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            <path
+              d="M21.4 16.8 Q22.9 14.9 24.4 16.8"
+              stroke={strokeColor}
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            {/* Rosy happy cheeks */}
+            <circle cx="10.8" cy="19.3" r="1.5" fill="#fb7185" opacity="0.7" />
+            <circle cx="25.2" cy="19.3" r="1.5" fill="#fb7185" opacity="0.7" />
+            {/* Joyful smile */}
+            <path
+              d="M15.4 25.3 Q18 27.3 20.6 25.3"
+              stroke={strokeColor}
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </>
+        ) : inDebt ? (
+          <>
+            <circle cx="13.1" cy="16.6" r="1.1" fill={strokeColor} />
+            <circle cx="22.9" cy="16.6" r="1.1" fill={strokeColor} />
+            <path
+              d="M15.6 26.2 Q18 24.7 20.4 26.2"
+              stroke={strokeColor}
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </>
+        ) : (
+          <>
+            <circle cx="13.1" cy="16.6" r="1.15" fill={strokeColor} />
+            <circle cx="22.9" cy="16.6" r="1.15" fill={strokeColor} />
+            <path
+              d="M16 25.6 Q18 26.4 20 25.6"
+              stroke={strokeColor}
+              strokeWidth="1.3"
+              strokeLinecap="round"
+            />
+          </>
+        )}
+      </svg>
+    </div>
+  );
+};
+
 export const AccountModal: React.FC<AccountModalProps> = ({
   isOpen,
   onClose,
@@ -133,6 +313,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   dayOffDates = [],
   todayYmd,
   visibility,
+  pendingPiggybank,
 }) => {
   const { profile, updateDisplayName } = useLocalProfile();
   const [avatarUrl, setAvatarUrl] = useState<string | null>(() => readAccountAvatar());
@@ -142,6 +323,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [selectedBadgeId, setSelectedBadgeId] = useState<string | null>(null);
   const [isSoftwareOpen, setIsSoftwareOpen] = useState(false);
   const [isComingSoonOpen, setIsComingSoonOpen] = useState(false);
+  const [showPiggyInfo, setShowPiggyInfo] = useState(false);
+  const [justEarnedPulse, setJustEarnedPulse] = useState(false);
   const [softwareSize, setSoftwareSize] = useState<{ label: string; detail: string }>({
     label: '—',
     detail: 'Actual local browser storage used on this device',
@@ -161,7 +344,20 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const effectiveStreak =
     typeof currentStreak === 'number' ? currentStreak : profile.currentStreak || 0;
   const levelInfo = getLevelProgressInfo(profile.totalXp || 0, profile.level || 1);
-  const { level, totalXp, xpIntoLevel, xpRemaining, xpPct } = levelInfo;
+  const { level, totalXp, xpIntoLevel, xpRemaining, xpPct, isInDebt, debtXp } = levelInfo;
+  const effectivePiggybank = useMemo<PiggybankDayEstimate>(
+    () =>
+      pendingPiggybank ||
+      computeDayPiggybankEstimate({
+        dateYmd: effectiveTodayYmd,
+        entries,
+        habits,
+        dayOffDates,
+        streakDays: effectiveStreak,
+      }),
+    [pendingPiggybank, effectiveTodayYmd, entries, habits, dayOffDates, effectiveStreak]
+  );
+  const prevPendingXpRef = useRef<number>(effectivePiggybank.totalPendingXp);
   const displayName = profile.displayName?.trim() || 'Focus Pilot';
 
   useEffect(() => {
@@ -182,6 +378,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setSelectedBadgeId(null);
     setIsSoftwareOpen(false);
     setIsComingSoonOpen(false);
+    setShowPiggyInfo(false);
 
     let cancelled = false;
     void measureLocalSoftwareSize().then((res) => {
@@ -191,6 +388,17 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       cancelled = true;
     };
   }, [isOpen, profile.displayName, avatarUrl]);
+
+  useEffect(() => {
+    const current = effectivePiggybank.totalPendingXp;
+    const prev = prevPendingXpRef.current;
+    prevPendingXpRef.current = current;
+    if (isOpen && current > prev) {
+      setJustEarnedPulse(true);
+      const t = window.setTimeout(() => setJustEarnedPulse(false), 1200);
+      return () => window.clearTimeout(t);
+    }
+  }, [isOpen, effectivePiggybank.totalPendingXp]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -355,7 +563,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       aria-modal="false"
       aria-label={`${displayName} identity card`}
       style={{ top: `${anchorPos.top}px`, right: `${anchorPos.right}px` }}
-      className={`fixed z-[70] w-[calc(100vw-1rem)] sm:w-[416px] max-h-[calc(100vh-4.75rem)] overflow-y-auto border rounded-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150 ${panelCls}`}
+      className={`fixed z-[70] w-[calc(100vw-1rem)] sm:w-[496px] max-h-[calc(100vh-4.75rem)] overflow-y-auto border rounded-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150 ${panelCls}`}
     >
       {/* 1. HERO SECTION */}
       <div className="relative overflow-hidden px-4 pt-3 pb-3.5">
@@ -605,72 +813,242 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
       {/* Main Stacked Content */}
       <div className="px-4 pb-4 space-y-3">
-        {/* 2. LEVEL / XP + NEXT RANK */}
-        <div className={`p-3 rounded-xl border space-y-2 ${sectionCardCls}`}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+        {/* 2. LEVEL / XP + XP PIGGYBANK VAULT */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {/* Level / XP Card */}
+          <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${sectionCardCls}`}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
+                    isInDebt
+                      ? isPearl
+                        ? 'bg-rose-50 border-rose-300 text-rose-700'
+                        : 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+                      : isPearl
+                      ? 'bg-[#fff1f2] border-[#fda4af] text-[#be123c]'
+                      : isAmoled
+                      ? 'bg-white/10 border-white/25 text-white'
+                      : 'bg-emerald-500/12 border-emerald-400/45 text-emerald-300'
+                  }`}
+                >
+                  <Award className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className={`text-xs font-bold font-mono leading-tight tabular-nums truncate ${primaryTextCls}`}>
+                    Lv {level} · {rankTitle}
+                  </div>
+                  <div className={`text-[10px] font-sans truncate ${isInDebt ? (isPearl ? 'text-rose-700' : 'text-rose-300') : mutedTextCls}`}>
+                    {isInDebt
+                      ? 'XP Debt (-100 floor)'
+                      : nextRank
+                      ? `Next: ${nextRank.title} (Lv ${nextRank.targetLevel})`
+                      : 'Top rank · Legend'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-right tabular-nums shrink-0">
+                <div className="flex items-baseline justify-end gap-0.5">
+                  <span
+                    className={`text-sm font-bold font-mono ${
+                      isInDebt ? (isPearl ? 'text-rose-700' : 'text-rose-400') : accentTextCls
+                    }`}
+                  >
+                    {totalXp.toLocaleString()}
+                  </span>
+                  <span className={`text-[10px] font-semibold font-mono ${mutedTextCls}`}>XP</span>
+                </div>
+                <div className={`text-[9px] font-sans ${subtleTextCls}`}>
+                  {xpRemaining} to Lv {level + 1}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1">
               <div
-                className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
-                  isPearl
-                    ? 'bg-[#fff1f2] border-[#fda4af] text-[#be123c]'
-                    : isAmoled
-                    ? 'bg-white/10 border-white/25 text-white'
-                    : 'bg-emerald-500/12 border-emerald-400/45 text-emerald-300'
+                className={`h-1.5 w-full rounded-full overflow-hidden border ${
+                  isPearl ? 'bg-[#f4e7ed] border-[#e6d3dc]' : 'bg-zinc-900 border-zinc-800'
                 }`}
               >
-                <Award className="w-4 h-4" />
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    isInDebt
+                      ? 'bg-rose-500'
+                      : isPearl
+                      ? 'bg-gradient-to-r from-[#be123c] to-[#fb7185]'
+                      : isAmoled
+                      ? 'bg-white'
+                      : isCosmic
+                      ? 'bg-gradient-to-r from-violet-400 via-cyan-400 to-emerald-400'
+                      : 'bg-gradient-to-r from-emerald-500 to-teal-300'
+                  }`}
+                  style={{ width: isInDebt ? `${Math.min(100, debtXp)}%` : `${Math.max(4, xpPct)}%` }}
+                />
               </div>
-              <div className="min-w-0">
-                <div className={`text-sm font-bold font-mono leading-tight tabular-nums ${primaryTextCls}`}>
-                  Lv {level} · {rankTitle}
-                </div>
-                <div className={`text-[11px] font-sans truncate ${mutedTextCls}`}>
-                  {nextRank
-                    ? `Next rank: ${nextRank.title} (Lv ${nextRank.targetLevel})`
-                    : 'Top rank reached · Legend'}
-                </div>
-              </div>
-            </div>
-
-            <div className="text-right tabular-nums shrink-0">
-              <div className="flex items-baseline justify-end gap-1">
-                <span className={`text-sm font-bold font-mono ${accentTextCls}`}>
-                  {totalXp.toLocaleString()}
+              <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtleTextCls}`}>
+                <span>
+                  {isInDebt ? `-${debtXp} / -100 debt` : `${xpIntoLevel} / ${XP_PER_LEVEL} XP`}
                 </span>
-                <span className={`text-[10px] font-semibold font-mono ${mutedTextCls}`}>XP</span>
-              </div>
-              <div className={`text-[10px] font-sans ${subtleTextCls}`}>
-                {xpRemaining} XP to Lv {level + 1}
+                <span>{isInDebt ? 'Recovering' : `${xpPct}%`}</span>
               </div>
             </div>
           </div>
 
-          <div className="space-y-1">
-            <div
-              className={`h-1.5 w-full rounded-full overflow-hidden border ${
-                isPearl ? 'bg-[#f4e7ed] border-[#e6d3dc]' : 'bg-zinc-900 border-zinc-800'
-              }`}
-            >
+          {/* XP Piggybank Vault Card (Animated Bubble Orb + Happy Piggy + Grinding Progress Line) */}
+          {(() => {
+            const isPiggyHappy =
+              effectivePiggybank.totalPendingXp > 0 || effectivePiggybank.totalLoggedMinutes > 0;
+            const cycleMins = Math.max(1, Math.round(60 / PRESENCE_XP_PER_HOUR));
+            const minsIntoNextXp = effectivePiggybank.presenceMinutes % cycleMins;
+            const minsRemaining = cycleMins - minsIntoNextXp;
+            const grindPct = Math.max(
+              10,
+              Math.min(100, Math.round((minsIntoNextXp / cycleMins) * 100))
+            );
+
+            return (
               <div
-                className={`h-full rounded-full transition-all duration-500 ${
-                  isPearl
-                    ? 'bg-gradient-to-r from-[#be123c] to-[#fb7185]'
-                    : isAmoled
-                    ? 'bg-white'
-                    : isCosmic
-                    ? 'bg-gradient-to-r from-violet-400 via-cyan-400 to-emerald-400'
-                    : 'bg-gradient-to-r from-emerald-500 to-teal-300'
+                className={`p-3 rounded-xl border flex flex-col justify-between gap-2 transition-colors ${sectionCardCls} ${
+                  isPiggyHappy
+                    ? isPearl
+                      ? 'border-amber-300/90'
+                      : 'border-amber-400/35'
+                    : ''
                 }`}
-                style={{ width: `${Math.max(4, xpPct)}%` }}
-              />
-            </div>
-            <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtleTextCls}`}>
-              <span>
-                {xpIntoLevel} / {XP_PER_LEVEL} XP
-              </span>
-              <span>{xpPct}%</span>
-            </div>
-          </div>
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <PiggyOrbAvatar
+                      happy={isPiggyHappy}
+                      celebrate={justEarnedPulse}
+                      inDebt={isInDebt}
+                      isPearl={isPearl}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span className={`text-xs font-bold font-sans leading-tight whitespace-nowrap ${primaryTextCls}`}>
+                          Piggybank
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playDeskClick();
+                            setShowPiggyInfo((v) => !v);
+                          }}
+                          aria-expanded={showPiggyInfo}
+                          aria-label="XP Piggybank rules info"
+                          title="How XP Piggybank works"
+                          className={`p-0.5 rounded transition-colors cursor-pointer shrink-0 ${
+                            showPiggyInfo
+                              ? accentTextCls
+                              : `${subtleTextCls} hover:text-amber-300`
+                          }`}
+                        >
+                          <Info className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div className={`text-[10px] font-sans whitespace-nowrap ${mutedTextCls}`}>
+                        {isPiggyHappy ? 'Happy · Morning' : 'Next morning'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right tabular-nums shrink-0">
+                    <div className="flex items-baseline justify-end gap-0.5">
+                      <span
+                        className={`text-sm font-bold font-mono transition-transform ${
+                          justEarnedPulse ? 'scale-110' : ''
+                        } ${
+                          effectivePiggybank.totalPendingXp > 0
+                            ? isPearl
+                              ? 'text-amber-700'
+                              : 'text-amber-300'
+                            : mutedTextCls
+                        }`}
+                      >
+                        +{effectivePiggybank.totalPendingXp}
+                      </span>
+                      <span className={`text-[10px] font-semibold font-mono ${mutedTextCls}`}>XP</span>
+                    </div>
+                    <div className={`text-[9px] font-sans ${subtleTextCls}`}>
+                      {effectivePiggybank.totalLoggedMinutes > 0
+                        ? `${formatMinutesHm(effectivePiggybank.totalLoggedMinutes)} logged`
+                        : 'Today pending'}
+                    </div>
+                  </div>
+                </div>
+
+                {showPiggyInfo ? (
+                  <div
+                    className={`p-2 rounded-lg border text-[10px] font-sans leading-snug space-y-1 ${innerTileCls} ${mutedTextCls}`}
+                  >
+                    <p>
+                      <strong className={primaryTextCls}>Daily Earn:</strong> All logged hours &amp; habits + streak boost collect here and deposit into Level XP next morning.
+                    </p>
+                    <p>
+                      <strong className={primaryTextCls}>App Open Drip:</strong> +1 XP every {cycleMins}m (~{PRESENCE_XP_PER_HOUR} XP/hr) while open.
+                    </p>
+                    <p>
+                      <strong className={primaryTextCls}>Decay Rule:</strong> 1 whole unused day drops XP by -60% (down to -100 XP debt).
+                    </p>
+                  </div>
+                ) : (
+                  <div className={`space-y-1 pt-1 border-t text-[10px] font-sans ${isPearl ? 'border-[#e6d3dc]' : 'border-zinc-800/80'}`}>
+                    <div className="flex items-center justify-between gap-2 tabular-nums">
+                      <span className={mutedTextCls}>Logged hours &amp; habits</span>
+                      <span className={`font-mono font-semibold ${primaryTextCls}`}>
+                        +{effectivePiggybank.loggedHoursXp + effectivePiggybank.activityBonusXp} XP
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 tabular-nums">
+                      <span className={mutedTextCls}>
+                        App open ({effectivePiggybank.presenceMinutes}m)
+                      </span>
+                      <span className={`font-mono font-semibold ${primaryTextCls}`}>
+                        +{effectivePiggybank.presenceXp} XP
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 tabular-nums">
+                      <span className={mutedTextCls}>
+                        Streak boost ({effectivePiggybank.streakMultiplierPct}%)
+                      </span>
+                      <span className={`font-mono font-semibold ${primaryTextCls}`}>
+                        +{effectivePiggybank.streakBonusXp} XP
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Bottom Shining Grinding Line for App-Open Per-Hour XP */}
+                <div className="space-y-1 pt-0.5">
+                  <div className={`flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtleTextCls}`}>
+                    <span className="whitespace-nowrap">Grinding XP</span>
+                    <span className="whitespace-nowrap">
+                      {minsRemaining}m to +1 XP
+                    </span>
+                  </div>
+                  <div
+                    className={`h-1.5 w-full rounded-full border piggy-grind-track ${
+                      isPearl ? 'bg-[#f4e7ed] border-[#e6d3dc]' : 'bg-zinc-900 border-zinc-800'
+                    }`}
+                    title={`App open XP: ${minsIntoNextXp}/${cycleMins}m (${minsRemaining}m to +1 XP)`}
+                  >
+                    <div
+                      className={`h-full rounded-full transition-all duration-700 progress-shimmer ${
+                        isPearl
+                          ? 'bg-gradient-to-r from-amber-500 via-orange-400 to-[#be123c]'
+                          : isAmoled
+                          ? 'bg-gradient-to-r from-zinc-300 via-white to-amber-300'
+                          : 'bg-gradient-to-r from-amber-500 via-yellow-300 to-emerald-400 shadow-[0_0_10px_rgba(251,191,36,0.55)]'
+                      }`}
+                      style={{ width: `${grindPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* 3. STATS ROW (4 Metric Tiles) */}

@@ -10,6 +10,7 @@ import {
   Hash,
   Heart,
   Library,
+  ListChecks,
   Moon,
   Music,
   Plus,
@@ -26,6 +27,7 @@ import {
   generateUniqueShortcode,
   HabitFrequency,
   HabitTrackingMode,
+  sanitizeSubHabits,
 } from '../lib/habitMatching';
 import {
   formatHabitModeLabel,
@@ -34,7 +36,7 @@ import {
   recordHabitModeChange,
   sanitizeHabitModeHistory,
 } from '../lib/habitModes';
-import { CustomHabit } from '../types/tracker';
+import { CustomHabit, SubHabitItem } from '../types/tracker';
 import { formatLocalYMD } from './DateNavigator';
 
 export const DEFAULT_HABITS: CustomHabit[] = [
@@ -239,6 +241,7 @@ const HABIT_MODE_OPTIONS: Array<{
   { id: 'tick', label: 'Tick', hint: '1-tap check-off', icon: CheckSquare },
   { id: 'timed', label: 'Hours', hint: 'Timer & duration', icon: Clock },
   { id: 'counter', label: 'Counter', hint: 'Numeric amount', icon: Hash },
+  { id: 'subhabits', label: 'Sub-habits', hint: 'Equal % steps', icon: ListChecks },
 ];
 
 const FREQUENCY_OPTIONS: Array<{
@@ -284,6 +287,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
 
   // Form state
   const [formName, setFormName] = useState('');
+  const [formDescription, setFormDescription] = useState('');
   const [formShortcode, setFormShortcode] = useState('');
   const [formTrackingMode, setFormTrackingMode] = useState<HabitTrackingMode>('timed');
   const [formTargetFrequency, setFormTargetFrequency] = useState<HabitFrequency>('daily');
@@ -291,6 +295,9 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
   const [formTargetHours, setFormTargetHours] = useState(1);
   const [formTargetCount, setFormTargetCount] = useState(3);
   const [formUnitLabel, setFormUnitLabel] = useState('times');
+  const [formSubHabits, setFormSubHabits] = useState<SubHabitItem[]>([]);
+  const [newSubTitle, setNewSubTitle] = useState('');
+  const [newSubDesc, setNewSubDesc] = useState('');
   const [formColorTheme, setFormColorTheme] = useState<CustomHabit['colorTheme']>('purple');
   const [formIconType, setFormIconType] = useState<CustomHabit['iconType']>('music');
   const [showBackfillSwitch, setShowBackfillSwitch] = useState(false);
@@ -301,20 +308,25 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
 
   const todayYmd = formatLocalYMD(new Date());
 
-  const handleStartEdit = (habit: CustomHabit) => {
+  const handleStartEdit = (habit: CustomHabit, presetMode?: HabitTrackingMode) => {
     playDeskClick();
     const currentMode = getEffectiveHabitMode(habit);
+    const nextMode = presetMode || currentMode;
     setEditingHabit(habit);
     setIsAddingNew(false);
     setSelectedLibraryTitle(null);
     setFormName(habit.name);
+    setFormDescription(habit.description || '');
     setFormShortcode(habit.shortcode);
-    setFormTrackingMode(currentMode);
+    setFormTrackingMode(nextMode);
     setFormTargetFrequency(habit.targetFrequency === 'weekly' ? 'weekly' : 'daily');
     setFormDurationHours(habit.defaultDurationHours || 1);
     setFormTargetHours(Math.round(((habit.dailyTargetMinutes || 60) / 60) * 100) / 100);
     setFormTargetCount(Math.max(1, habit.dailyTargetCount || 3));
     setFormUnitLabel(habit.unitLabel || 'times');
+    setFormSubHabits(sanitizeSubHabits(habit.subHabits));
+    setNewSubTitle('');
+    setNewSubDesc('');
     setFormColorTheme(habit.colorTheme);
     setFormIconType(habit.iconType);
     setShowBackfillSwitch(false);
@@ -328,6 +340,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setEditingHabit(null);
     setSelectedLibraryTitle(null);
     setFormName('');
+    setFormDescription('');
     setFormShortcode('');
     setFormTrackingMode('timed');
     setFormTargetFrequency('daily');
@@ -335,6 +348,9 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setFormTargetHours(1);
     setFormTargetCount(10);
     setFormUnitLabel('times');
+    setFormSubHabits([]);
+    setNewSubTitle('');
+    setNewSubDesc('');
     setFormColorTheme('emerald');
     setFormIconType('sparkles');
     setShowBackfillSwitch(false);
@@ -346,6 +362,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setEditingHabit(null);
     setSelectedLibraryTitle(tpl.name);
     setFormName(tpl.name);
+    setFormDescription('');
     setFormShortcode('');
     setFormTrackingMode(tpl.trackingMode);
     setFormTargetFrequency(tpl.targetFrequency);
@@ -357,9 +374,29 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     );
     setFormTargetCount(Math.max(1, tpl.dailyTargetCount || 1));
     setFormUnitLabel(tpl.unitLabel || 'times');
+    setFormSubHabits([]);
+    setNewSubTitle('');
+    setNewSubDesc('');
     setFormColorTheme(tpl.colorTheme);
     setFormIconType(tpl.iconType);
     setShowBackfillSwitch(false);
+  };
+
+  const handleAddDraftSubHabit = () => {
+    const cleanTitle = newSubTitle.trim().slice(0, 100);
+    if (!cleanTitle || formSubHabits.length >= 20) return;
+    const cleanDesc = newSubDesc.trim().slice(0, 300);
+    playDeskClick();
+    setFormSubHabits((prev) => [
+      ...prev,
+      {
+        id: `sh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: cleanTitle,
+        ...(cleanDesc ? { description: cleanDesc } : {}),
+      },
+    ]);
+    setNewSubTitle('');
+    setNewSubDesc('');
   };
 
   const handleSaveForm = (e: React.FormEvent) => {
@@ -374,12 +411,32 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     const resolvedTargetCount = Math.max(1, Math.round(Number(formTargetCount) || 1));
     const resolvedUnitLabel = formUnitLabel.trim() || 'times';
 
+    const resolvedDescription = formDescription.trim().slice(0, 400);
+    // Include pending typed subhabit if user typed a step title and immediately hit Save
+    const pendingDraft =
+      formTrackingMode === 'subhabits' && newSubTitle.trim()
+        ? [
+            ...formSubHabits,
+            {
+              id: `sh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              title: newSubTitle.trim().slice(0, 100),
+              ...(newSubDesc.trim() ? { description: newSubDesc.trim().slice(0, 300) } : {}),
+            },
+          ]
+        : formSubHabits;
+    const resolvedSubHabits = sanitizeSubHabits(pendingDraft);
+
+    if (formTrackingMode === 'subhabits' && resolvedSubHabits.length === 0) {
+      return;
+    }
+
     if (isAddingNew) {
       const uniqueId = generateUniqueHabitId(habits);
       const uniqueShortcode = generateUniqueShortcode(trimmedName, habits);
       const newHabit: CustomHabit = {
         id: uniqueId,
         name: trimmedName,
+        ...(resolvedDescription ? { description: resolvedDescription } : {}),
         shortcode: uniqueShortcode,
         defaultDurationHours: resolvedDurationHours,
         dailyTargetMinutes: resolvedTargetMinutes,
@@ -394,6 +451,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
               unitLabel: resolvedUnitLabel,
             }
           : {}),
+        ...(resolvedSubHabits.length > 0 ? { subHabits: resolvedSubHabits } : {}),
         isDefault: false,
       };
       onSaveHabits([...habits, newHabit]);
@@ -431,10 +489,16 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
 
       const updated = habits.map((h) => {
         if (h.id === editingHabit.id) {
-          const { modeHistory: _prevHistory, ...restHabit } = h;
+          const {
+            modeHistory: _prevHistory,
+            description: _prevDesc,
+            subHabits: _prevSubs,
+            ...restHabit
+          } = h;
           return {
             ...restHabit,
             name: trimmedName,
+            ...(resolvedDescription ? { description: resolvedDescription } : {}),
             shortcode: desiredShortcode,
             defaultDurationHours: resolvedDurationHours,
             dailyTargetMinutes: resolvedTargetMinutes,
@@ -443,6 +507,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
             trackingMode: formTrackingMode,
             targetFrequency: formTargetFrequency,
             ...(nextModeHistory.length > 0 ? { modeHistory: nextModeHistory } : {}),
+            ...(resolvedSubHabits.length > 0 ? { subHabits: resolvedSubHabits } : {}),
             ...(formTrackingMode === 'counter'
               ? {
                   dailyTargetCount: resolvedTargetCount,
@@ -463,6 +528,8 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setIsAddingNew(false);
     setSelectedLibraryTitle(null);
     setShowBackfillSwitch(false);
+    setNewSubTitle('');
+    setNewSubDesc('');
     setActiveView('list');
   };
 
@@ -574,6 +641,12 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                     const modeSummary =
                       mode === 'tick'
                         ? `Tick · ${freq === 'weekly' ? 'Weekly' : 'Daily'} check-off`
+                        : mode === 'subhabits'
+                        ? `Sub-habits · ${habit.subHabits?.length || 0} steps (${
+                            habit.subHabits?.length
+                              ? `${Math.round((100 / habit.subHabits.length) * 10) / 10}% each`
+                              : '0%'
+                          })`
                         : mode === 'counter'
                         ? `Counter · ${habit.dailyTargetCount || 1} ${habit.unitLabel || 'times'}/${freqUnit}`
                         : `Hours · ${Math.round(((habit.dailyTargetMinutes || 60) / 60) * 100) / 100}h/${freqUnit}`;
@@ -601,6 +674,11 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                                 </span>
                               )}
                             </div>
+                            {habit.description && (
+                              <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                                {habit.description}
+                              </p>
+                            )}
                             <div className="text-[11px] font-mono text-zinc-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                               <span>{modeSummary}</span>
                               {latestSwitch && (
@@ -618,7 +696,17 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {mode !== 'subhabits' && (
+                            <button
+                              type="button"
+                              onClick={() => handleStartEdit(habit, 'subhabits')}
+                              className="px-2 py-1 text-[11px] font-medium text-emerald-300 hover:text-emerald-200 bg-emerald-500/10 border border-emerald-500/30 rounded hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                              title="Convert this habit into equal-split sub-habits"
+                            >
+                              Sub-habits
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleStartEdit(habit)}
@@ -744,7 +832,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {HABIT_MODE_OPTIONS.map((opt) => {
                       const Icon = opt.icon;
                       const active = formTrackingMode === opt.id;
@@ -824,7 +912,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                                 onChange={(e) => setBackfillFromMode(e.target.value as HabitTrackingMode)}
                                 className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                               >
-                                {(['timed', 'tick', 'counter'] as const)
+                                {(['timed', 'tick', 'counter', 'subhabits'] as const)
                                   .filter((m) => m !== originalMode)
                                   .map((m) => (
                                     <option key={m} value={m}>
@@ -898,13 +986,28 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                   required
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
-                  placeholder="e.g. Water intake, Walking / steps, Guitar practice"
+                  placeholder="e.g. Water intake, Morning routine, Guitar practice"
                   className="w-full px-3 py-2 text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-emerald-400"
                 />
               </div>
 
+              {/* Optional Habit Description */}
+              <div className="col-span-1 sm:col-span-2">
+                <label className="label-scandi block text-zinc-400 mb-1.5">
+                  Description <span className="text-zinc-500">(optional)</span>
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={400}
+                  value={formDescription}
+                  onChange={(e) => setFormDescription(e.target.value)}
+                  placeholder="What counts as completing this habit or notes on intensity..."
+                  className="w-full px-3 py-2 text-xs font-sans bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 resize-y"
+                />
+              </div>
+
               {/* Icon Type */}
-              <div className={formTrackingMode === 'tick' ? 'col-span-1 sm:col-span-2' : ''}>
+              <div className={formTrackingMode === 'tick' || formTrackingMode === 'subhabits' ? 'col-span-1 sm:col-span-2' : ''}>
                 <label className="label-scandi block text-zinc-400 mb-1.5">
                   Icon
                 </label>
@@ -987,6 +1090,115 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                     />
                   </div>
                 </>
+              )}
+
+              {formTrackingMode === 'subhabits' && (
+                <div className="col-span-1 sm:col-span-2 p-3.5 rounded-xl border border-emerald-500/30 bg-zinc-950/75 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ListChecks className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span className="text-xs font-semibold text-white">
+                        Sub-habits Checklist ({formSubHabits.length})
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono text-emerald-300 tabular-nums">
+                      {formSubHabits.length > 0
+                        ? `${Math.round((100 / formSubHabits.length) * 10) / 10}% per step · 100% when all done`
+                        : 'Add 1+ steps'}
+                    </span>
+                  </div>
+
+                  {formSubHabits.length > 0 && (
+                    <div className="space-y-1.5">
+                      {formSubHabits.map((step, idx) => {
+                        const weightPct = Math.round((100 / formSubHabits.length) * 10) / 10;
+                        return (
+                          <div
+                            key={step.id}
+                            className="px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-900/75 flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 text-xs text-zinc-100 font-medium">
+                                <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                                  0{idx + 1}.
+                                </span>
+                                <span className="truncate">{step.title}</span>
+                              </div>
+                              {step.description && (
+                                <p className="text-[11px] text-zinc-400 mt-0.5 break-words">
+                                  {step.description}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[10px] font-mono text-emerald-300 tabular-nums">
+                                {weightPct}%
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playDeskClick();
+                                  setFormSubHabits((prev) => prev.filter((s) => s.id !== step.id));
+                                }}
+                                className="p-1 text-zinc-500 hover:text-red-400 rounded cursor-pointer"
+                                title="Remove sub-habit"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Add New Sub-habit Row */}
+                  <div className="space-y-2 pt-1 border-t border-zinc-800/80">
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={newSubTitle}
+                        onChange={(e) => setNewSubTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddDraftSubHabit();
+                          }
+                        }}
+                        placeholder="Add sub-habit step (e.g. Warm-up 15m, Raag Yaman)..."
+                        className="flex-1 px-3 py-1.5 text-xs font-sans bg-zinc-900 border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddDraftSubHabit}
+                        disabled={!newSubTitle.trim() || formSubHabits.length >= 20}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40 cursor-pointer shrink-0"
+                      >
+                        + Step
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={300}
+                      value={newSubDesc}
+                      onChange={(e) => setNewSubDesc(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddDraftSubHabit();
+                        }
+                      }}
+                      placeholder="Optional step description..."
+                      className="w-full px-3 py-1.5 text-[11px] font-sans bg-zinc-900/70 border border-zinc-800/80 rounded-lg text-zinc-300 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400"
+                    />
+                    {formSubHabits.length === 0 && !newSubTitle.trim() && (
+                      <p className="text-[11px] text-amber-300/90">
+                        Add at least 1 sub-habit step before saving.
+                      </p>
+                    )}
+                  </div>
+                </div>
               )}
 
               {/* Color Theme */}

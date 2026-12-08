@@ -1,4 +1,4 @@
-import { ActiveSession, CustomHabit, TimeEntry } from '../types/tracker';
+import { ActiveSession, CustomHabit, HabitTrackingModeType, SubHabitItem, TimeEntry } from '../types/tracker';
 import { sanitizeHabitModeHistory } from './habitModes';
 import {
   formatLocalYMD,
@@ -13,7 +13,7 @@ import {
 const RESERVED_SHORTCODES = new Set(['study', 'break', 'sleep', 'content', 'desk', 'life', 'music']);
 const GENERIC_SHORTCODES = new Set(['', 'gym', 'habit', 'custom']);
 
-export type HabitTrackingMode = 'timed' | 'tick' | 'counter';
+export type HabitTrackingMode = HabitTrackingModeType;
 export type HabitFrequency = 'daily' | 'weekly';
 
 export function getHabitFrequency(habit?: Pick<CustomHabit, 'targetFrequency'> | null): HabitFrequency {
@@ -81,6 +81,31 @@ export function generateUniqueShortcode(
   return candidate;
 }
 
+export function sanitizeSubHabits(raw: unknown): SubHabitItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const seen = new Set<string>();
+  const result: SubHabitItem[] = [];
+  for (let i = 0; i < raw.length && result.length < 20; i++) {
+    const item = raw[i] as Record<string, unknown> | null | undefined;
+    if (!item || typeof item !== 'object') continue;
+    const title = typeof item.title === 'string' ? item.title.trim().slice(0, 100) : '';
+    if (!title) continue;
+    let id = typeof item.id === 'string' ? item.id.trim() : '';
+    if (!id || seen.has(id)) {
+      id = `sh_${i + 1}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+    seen.add(id);
+    const description =
+      typeof item.description === 'string' ? item.description.trim().slice(0, 300) : '';
+    result.push({
+      id,
+      title,
+      ...(description ? { description } : {}),
+    });
+  }
+  return result;
+}
+
 export function normalizeAndDeduplicateHabits(habits: CustomHabit[]): CustomHabit[] {
   if (!Array.isArray(habits)) return [];
   const seenIds = new Set<string>();
@@ -96,32 +121,62 @@ export function normalizeAndDeduplicateHabits(habits: CustomHabit[]): CustomHabi
     seenIds.add(safeId);
 
     const trackingMode: HabitTrackingMode =
-      raw.trackingMode === 'tick' || raw.trackingMode === 'counter' ? raw.trackingMode : 'timed';
+      raw.trackingMode === 'tick' ||
+      raw.trackingMode === 'counter' ||
+      raw.trackingMode === 'subhabits'
+        ? raw.trackingMode
+        : 'timed';
     const frequencyPatch =
       raw.targetFrequency === 'weekly' || raw.targetFrequency === 'daily'
         ? { targetFrequency: raw.targetFrequency }
         : {};
+    const descriptionText =
+      typeof raw.description === 'string' ? raw.description.trim().slice(0, 400) : '';
+    const descriptionPatch = descriptionText ? { description: descriptionText } : {};
+    const cleanedSubHabits = sanitizeSubHabits(raw.subHabits);
+    const subHabitsPatch = cleanedSubHabits.length > 0 ? { subHabits: cleanedSubHabits } : {};
     const cleanedHistory = sanitizeHabitModeHistory(raw.modeHistory);
     const modeHistoryPatch = cleanedHistory.length > 0 ? { modeHistory: cleanedHistory } : {};
 
+    const {
+      modeHistory: _dropHistory,
+      description: _dropDesc,
+      subHabits: _dropSubs,
+      ...restRaw
+    } = raw;
+
     if (trackingMode === 'tick') {
-      const { modeHistory: _drop, ...restRaw } = raw;
       normalized.push({
         ...restRaw,
         ...frequencyPatch,
+        ...descriptionPatch,
+        ...subHabitsPatch,
         ...modeHistoryPatch,
         id: safeId,
         trackingMode: 'tick',
         defaultDurationHours: 0,
         dailyTargetMinutes: 0,
       });
-    } else if (trackingMode === 'counter') {
-      const targetCount = Math.max(1, Math.round(Number(raw.dailyTargetCount) || 1));
-      const unitLabel = (raw.unitLabel || '').trim() || 'times';
-      const { modeHistory: _drop, ...restRaw } = raw;
+    } else if (trackingMode === 'subhabits') {
       normalized.push({
         ...restRaw,
         ...frequencyPatch,
+        ...descriptionPatch,
+        ...subHabitsPatch,
+        ...modeHistoryPatch,
+        id: safeId,
+        trackingMode: 'subhabits',
+        defaultDurationHours: 0,
+        dailyTargetMinutes: 0,
+      });
+    } else if (trackingMode === 'counter') {
+      const targetCount = Math.max(1, Math.round(Number(raw.dailyTargetCount) || 1));
+      const unitLabel = (raw.unitLabel || '').trim() || 'times';
+      normalized.push({
+        ...restRaw,
+        ...frequencyPatch,
+        ...descriptionPatch,
+        ...subHabitsPatch,
         ...modeHistoryPatch,
         id: safeId,
         trackingMode: 'counter',
@@ -138,10 +193,11 @@ export function normalizeAndDeduplicateHabits(habits: CustomHabit[]): CustomHabi
         raw.defaultDurationHours > 0
           ? raw.defaultDurationHours
           : Number((safeTargetMinutes / 60).toFixed(2));
-      const { modeHistory: _drop, ...restRaw } = raw;
       normalized.push({
         ...restRaw,
         ...frequencyPatch,
+        ...descriptionPatch,
+        ...subHabitsPatch,
         ...modeHistoryPatch,
         id: safeId,
         trackingMode: 'timed',
@@ -237,12 +293,28 @@ export function activeSessionMatchesHabit(
 export function getEntryTrackingMode(
   entry: Pick<
     TimeEntry,
-    'type' | 'habitId' | 'topic' | 'trackingMode' | 'action' | 'durationMinutes' | 'habitAmount' | 'amount'
+    | 'type'
+    | 'habitId'
+    | 'topic'
+    | 'trackingMode'
+    | 'action'
+    | 'durationMinutes'
+    | 'habitAmount'
+    | 'amount'
+    | 'completedSubHabitIds'
   >,
   habits: CustomHabit[] = []
 ): HabitTrackingMode {
-  if (entry.trackingMode === 'counter' || entry.trackingMode === 'tick' || entry.trackingMode === 'timed') {
+  if (
+    entry.trackingMode === 'counter' ||
+    entry.trackingMode === 'tick' ||
+    entry.trackingMode === 'timed' ||
+    entry.trackingMode === 'subhabits'
+  ) {
     return entry.trackingMode;
+  }
+  if (Array.isArray(entry.completedSubHabitIds)) {
+    return 'subhabits';
   }
   const matched = findHabitForEntry(entry, habits);
   if (matched?.trackingMode === 'counter') {
@@ -263,18 +335,29 @@ export function getEntryTrackingMode(
       return 'tick';
     }
   }
+  if (matched?.trackingMode === 'subhabits' && entry.durationMinutes === 0) {
+    return 'subhabits';
+  }
   return 'timed';
 }
 
 export function isNonTimedHabitEntry(
   entry: Pick<
     TimeEntry,
-    'type' | 'habitId' | 'topic' | 'trackingMode' | 'action' | 'durationMinutes' | 'habitAmount' | 'amount'
+    | 'type'
+    | 'habitId'
+    | 'topic'
+    | 'trackingMode'
+    | 'action'
+    | 'durationMinutes'
+    | 'habitAmount'
+    | 'amount'
+    | 'completedSubHabitIds'
   >,
   habits: CustomHabit[] = []
 ): boolean {
   const mode = getEntryTrackingMode(entry, habits);
-  return mode === 'counter' || mode === 'tick';
+  return mode === 'counter' || mode === 'tick' || mode === 'subhabits';
 }
 
 export function getEntryCounterAmount(
@@ -304,6 +387,7 @@ export function getEffectiveEntryDurationMinutes(
     | 'durationMinutes'
     | 'habitAmount'
     | 'amount'
+    | 'completedSubHabitIds'
     | 'startTime'
     | 'endTime'
   >,
@@ -344,6 +428,10 @@ export interface HabitDailyProgress {
   completedCount: number;
   targetMinutes: number;
   targetCount: number;
+  subHabitDone?: number;
+  subHabitTotal?: number;
+  subHabitPct?: number;
+  completedSubHabitIds?: string[];
 }
 
 export function getHabitEntriesInPeriod(
@@ -398,6 +486,38 @@ export function getHabitProgressOnDate(
       completedCount: matching.length,
       targetMinutes: 0,
       targetCount: 1,
+    };
+  }
+
+  if (mode === 'subhabits') {
+    const defs = Array.isArray(habit.subHabits) ? habit.subHabits : [];
+    const validIds = new Set(defs.map((s) => s.id));
+    const latestSubEntry = [...matching]
+      .reverse()
+      .find((e) => e.trackingMode === 'subhabits' || Array.isArray(e.completedSubHabitIds));
+    const completedIds = Array.isArray(latestSubEntry?.completedSubHabitIds)
+      ? Array.from(new Set(latestSubEntry.completedSubHabitIds.filter((id) => validIds.has(id))))
+      : [];
+    const subHabitTotal = defs.length;
+    const subHabitDone = completedIds.length;
+    const subHabitPct =
+      subHabitTotal > 0 ? Math.min(100, Math.round((subHabitDone / subHabitTotal) * 100)) : 0;
+    const completed = subHabitTotal > 0 && subHabitDone >= subHabitTotal;
+    return {
+      mode,
+      frequency,
+      periodStartYmd,
+      periodEndYmd,
+      completed,
+      hasAnyActivity: subHabitDone > 0,
+      completedMinutes: 0,
+      completedCount: subHabitDone,
+      targetMinutes: 0,
+      targetCount: Math.max(1, subHabitTotal),
+      subHabitDone,
+      subHabitTotal,
+      subHabitPct,
+      completedSubHabitIds: completedIds,
     };
   }
 

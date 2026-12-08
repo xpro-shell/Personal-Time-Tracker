@@ -1022,6 +1022,81 @@ html {
   pointer-events: none;
 }
 
+.piggy-grind-track {
+  position: relative;
+  overflow: hidden;
+}
+
+.piggy-grind-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(251, 191, 36, 0.35), rgba(255, 255, 255, 0.45), transparent);
+  animation: progressShimmer 2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes piggyHappyFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) scale(1.045);
+  }
+}
+
+@keyframes piggyCelebrateHop {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(0, -6px, 0) scale(1.12) rotate(-5deg);
+  }
+  55% {
+    transform: translate3d(0, -3px, 0) scale(1.08) rotate(5deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes piggyIdleBreathe {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+}
+
+@keyframes piggyCoinBubble {
+  0%, 100% {
+    transform: translate3d(0, 2px, 0) scale(0.92);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scale(1.08);
+    opacity: 1;
+  }
+}
+
+.animate-piggy-happy {
+  animation: piggyHappyFloat 2.1s ease-in-out infinite;
+}
+
+.animate-piggy-celebrate {
+  animation: piggyCelebrateHop 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-piggy-idle {
+  animation: piggyIdleBreathe 3.2s ease-in-out infinite;
+}
+
+.animate-piggy-coin {
+  animation: piggyCoinBubble 2.3s ease-in-out infinite;
+}
+
 /* Gentle Ambient Studio Breathing */
 @keyframes studioFloat {
   0%, 100% {
@@ -1152,6 +1227,11 @@ html {
   .animate-bot-note,
   .tutorial-spotlight-active,
   .progress-shimmer::after,
+  .piggy-grind-track::after,
+  .animate-piggy-happy,
+  .animate-piggy-celebrate,
+  .animate-piggy-idle,
+  .animate-piggy-coin,
   .animate-studio-float,
   .animate-cosmic-orbit,
   .animate-cosmic-orbit-slow,

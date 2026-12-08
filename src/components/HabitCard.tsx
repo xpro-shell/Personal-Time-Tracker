@@ -9,6 +9,7 @@ import {
   Dumbbell,
   Flame,
   Heart,
+  ListChecks,
   Moon,
   Music,
   Pause,
@@ -27,7 +28,7 @@ import {
   getHabitEntriesInPeriod,
   getHabitFrequency,
 } from '../lib/habitMatching';
-import { CustomHabit, TimeEntry } from '../types/tracker';
+import { CustomHabit, HabitTrackingModeType, TimeEntry } from '../types/tracker';
 
 interface HabitCardProps {
   habit: CustomHabit;
@@ -50,7 +51,8 @@ interface HabitCardProps {
       habitAmount?: number;
       amount?: number;
       unit?: string;
-      trackingMode?: 'timed' | 'tick' | 'counter';
+      trackingMode?: HabitTrackingModeType;
+      completedSubHabitIds?: string[];
     }
   ) => void;
   onUndoEntry?: (entryId: string) => void;
@@ -112,8 +114,30 @@ export const HabitCard: React.FC<HabitCardProps> = ({
 
   // Find logged entries for the habit's active period (selected day or Mon-Sun week)
   const matchingEntries = getHabitEntriesInPeriod(habit, todayEntries, selectedDate, allHabits);
-  const loggedEntry = matchingEntries.length > 0 ? matchingEntries[matchingEntries.length - 1] : undefined;
-  const isTicked = !!loggedEntry;
+  const loggedEntry =
+    trackingMode === 'subhabits'
+      ? [...matchingEntries]
+          .reverse()
+          .find((e) => e.trackingMode === 'subhabits' || Array.isArray(e.completedSubHabitIds))
+      : matchingEntries.length > 0
+      ? matchingEntries[matchingEntries.length - 1]
+      : undefined;
+
+  const subHabitDefs = Array.isArray(habit.subHabits) ? habit.subHabits : [];
+  const validSubIds = new Set(subHabitDefs.map((s) => s.id));
+  const completedSubHabitIds = Array.isArray(loggedEntry?.completedSubHabitIds)
+    ? Array.from(new Set(loggedEntry.completedSubHabitIds.filter((id) => validSubIds.has(id))))
+    : [];
+  const subHabitDoneCount = completedSubHabitIds.length;
+  const subHabitTotalCount = subHabitDefs.length;
+  const subHabitPct =
+    subHabitTotalCount > 0
+      ? Math.min(100, Math.round((subHabitDoneCount / subHabitTotalCount) * 100))
+      : 0;
+  const isSubHabitsAllDone = subHabitTotalCount > 0 && subHabitDoneCount >= subHabitTotalCount;
+
+  const isTicked =
+    trackingMode === 'subhabits' ? isSubHabitsAllDone : !!loggedEntry;
 
   const loggedMinutes = matchingEntries.reduce(
     (sum, e) => sum + getEffectiveEntryDurationMinutes(e, allHabits),
@@ -356,6 +380,13 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                 ) : (
                   'Daily Check-off'
                 )
+              ) : trackingMode === 'subhabits' ? (
+                <>
+                  {isWeekly ? 'Weekly Sub-habits' : 'Daily Sub-habits'} ·{' '}
+                  <span className={colorStyles.accentText}>
+                    {subHabitTotalCount} {subHabitTotalCount === 1 ? 'step' : 'steps'}
+                  </span>
+                </>
               ) : trackingMode === 'counter' ? (
                 <>
                   {isWeekly ? 'Weekly Target' : 'Daily Target'} ·{' '}
@@ -399,6 +430,13 @@ export const HabitCard: React.FC<HabitCardProps> = ({
         </div>
       </div>
 
+      {/* Optional Habit Description */}
+      {habit.description && (
+        <p className="mt-2.5 text-xs font-sans text-zinc-300/90 leading-relaxed break-words">
+          {habit.description}
+        </p>
+      )}
+
       {/* Live Timer Readout when active (Timed mode) */}
       {trackingMode === 'timed' && isHabitActive && (
         <div className="mt-3 p-3 rounded-xl bg-zinc-950/85 border border-zinc-800/90 flex items-center justify-between gap-2">
@@ -425,6 +463,8 @@ export const HabitCard: React.FC<HabitCardProps> = ({
             ? isTicked
               ? 100
               : 0
+            : trackingMode === 'subhabits'
+            ? subHabitPct
             : trackingMode === 'counter'
             ? Math.max(0, Math.min(100, Math.round((completedCount / targetCount) * 100)))
             : progressPercent;
@@ -437,6 +477,10 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                   ? isWeekly
                     ? 'Weekly Status'
                     : 'Daily Status'
+                  : trackingMode === 'subhabits'
+                  ? isWeekly
+                    ? 'Weekly Steps'
+                    : 'Daily Steps'
                   : trackingMode === 'counter'
                   ? isWeekly
                     ? 'Weekly Count'
@@ -452,6 +496,8 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                       ? 'Completed this week'
                       : 'Completed today'
                     : 'Not done yet'
+                  : trackingMode === 'subhabits'
+                  ? `${subHabitDoneCount} / ${subHabitTotalCount} (${subHabitPct}%)`
                   : trackingMode === 'counter'
                   ? `${completedCount} / ${targetCount} ${unitLabel} (${displayPct}%)`
                   : `${formatHm(completedMinutes)} / ${formatHm(safeTargetMinutes)} (${displayPct}%)`}
@@ -465,7 +511,7 @@ export const HabitCard: React.FC<HabitCardProps> = ({
             </div>
 
             {/* Latest logged entry status + optional undo */}
-            {isTicked && loggedEntry && (
+            {loggedEntry && (isTicked || (trackingMode === 'subhabits' && subHabitDoneCount > 0)) && (
               <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] font-mono text-zinc-400">
                 <span className="flex items-center gap-1.5 text-zinc-300 truncate">
                   <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${colorStyles.accentText}`} />
@@ -474,6 +520,10 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                       ? isWeekly
                         ? 'Checked off this week'
                         : 'Checked off today'
+                      : trackingMode === 'subhabits'
+                      ? isSubHabitsAllDone
+                        ? `All ${subHabitTotalCount} sub-habits done (100%)`
+                        : `${subHabitDoneCount} of ${subHabitTotalCount} sub-habits (${subHabitPct}%)`
                       : trackingMode === 'counter'
                       ? `${completedCount} ${unitLabel} logged ${isWeekly ? 'this week' : 'today'}`
                       : `Logged (${existingTimeWindow || `${Math.round(((loggedEntry.durationMinutes || 0) / 60) * 10) / 10}h`})`}
@@ -500,7 +550,129 @@ export const HabitCard: React.FC<HabitCardProps> = ({
       })()}
 
       {/* Main Action Bar */}
-      {trackingMode === 'tick' ? (
+      {trackingMode === 'subhabits' ? (
+        <div className="space-y-2.5">
+          {subHabitDefs.length > 0 ? (
+            <>
+              <div className="space-y-1.5">
+                {subHabitDefs.map((step) => {
+                  const checked = completedSubHabitIds.includes(step.id);
+                  const stepWeightPct = Math.round((100 / subHabitDefs.length) * 10) / 10;
+                  return (
+                    <button
+                      key={step.id}
+                      type="button"
+                      onClick={() => {
+                        const nextIds = checked
+                          ? completedSubHabitIds.filter((id) => id !== step.id)
+                          : [...completedSubHabitIds, step.id];
+                        if (!checked && nextIds.length >= subHabitDefs.length) {
+                          playEarnedChime();
+                          confetti({
+                            particleCount: 40,
+                            spread: 60,
+                            origin: { y: 0.72 },
+                            colors: ['#a855f7', '#34d399', '#fbbf24', '#60a5fa', '#ffffff'],
+                          });
+                        } else {
+                          playDeskClick();
+                        }
+                        onLogCustomHabit(habit, {
+                          trackingMode: 'subhabits',
+                          completedSubHabitIds: nextIds,
+                        });
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-xl border transition-all flex items-start justify-between gap-2.5 cursor-pointer ${
+                        checked
+                          ? 'bg-emerald-500/12 border-emerald-400/50 text-zinc-100'
+                          : 'bg-zinc-950/75 border-zinc-800/85 text-zinc-300 hover:border-zinc-600'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <span
+                          className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                            checked
+                              ? 'bg-emerald-400 border-emerald-300 text-zinc-950'
+                              : 'border-zinc-600 bg-zinc-900'
+                          }`}
+                        >
+                          {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`text-xs font-medium leading-snug ${
+                              checked ? 'line-through text-zinc-400' : 'text-zinc-100'
+                            }`}
+                          >
+                            {step.title}
+                          </div>
+                          {step.description && (
+                            <p className="text-[11px] text-zinc-400 leading-snug mt-0.5 break-words">
+                              {step.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-mono tabular-nums shrink-0 mt-0.5 ${
+                          checked ? 'text-emerald-300 font-semibold' : 'text-zinc-500'
+                        }`}
+                      >
+                        {stepWeightPct}%
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const allIds = subHabitDefs.map((s) => s.id);
+                  if (isSubHabitsAllDone) {
+                    playDeskClick();
+                    onLogCustomHabit(habit, {
+                      trackingMode: 'subhabits',
+                      completedSubHabitIds: [],
+                    });
+                  } else {
+                    playEarnedChime();
+                    confetti({
+                      particleCount: 40,
+                      spread: 60,
+                      origin: { y: 0.72 },
+                      colors: ['#a855f7', '#34d399', '#fbbf24', '#60a5fa', '#ffffff'],
+                    });
+                    onLogCustomHabit(habit, {
+                      trackingMode: 'subhabits',
+                      completedSubHabitIds: allIds,
+                    });
+                  }
+                }}
+                className={`interactive-press w-full flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
+                  isSubHabitsAllDone ? colorStyles.btnActive : colorStyles.btnDefault
+                }`}
+              >
+                <ListChecks className={`w-3.5 h-3.5 ${colorStyles.accentText}`} />
+                <span>
+                  {isSubHabitsAllDone
+                    ? '100% Complete (Tap to Reset)'
+                    : 'Complete All Steps (100%)'}
+                </span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onEditHabit(habit)}
+              className="w-full py-2.5 px-3 text-xs font-medium text-zinc-300 bg-zinc-950/80 border border-zinc-800 hover:border-emerald-400/50 rounded-xl cursor-pointer flex items-center justify-center gap-2"
+            >
+              <ListChecks className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Add sub-habit steps in Edit</span>
+            </button>
+          )}
+        </div>
+      ) : trackingMode === 'tick' ? (
         <div className="flex items-center gap-2 relative">
           <button
             type="button"

@@ -57,6 +57,7 @@ import { getEntryAssignedDate, isEntryOnLocalDate } from '../lib/sessionRollover
 import { TimetablePeriod } from '../lib/timetableAndWorkspace';
 import { CustomHabit, TimeEntry, UserProfile, VaultEntry } from '../types/tracker';
 import { ActivityProgressChart, PROGRESS_TEMPLATES } from './ActivityProgressChart';
+import { AnchoredPopover } from './AnchoredPopover';
 import { formatLocalYMD } from './DateNavigator';
 import { RankPulseChatbot } from './RankPulseChatbot';
 import { UniverseBlackHoleCanvas } from './UniverseBlackHoleCanvas';
@@ -382,10 +383,11 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   const [liveTickMs, setLiveTickMs] = useState(() => Date.now());
 
   const studioRootRef = useRef<HTMLDivElement>(null);
-  const templateMenuRef = useRef<HTMLDivElement>(null);
-  const dataLensRef = useRef<HTMLDivElement>(null);
-  const moreActivitiesRef = useRef<HTMLDivElement>(null);
-  const calendarRef = useRef<HTMLDivElement>(null);
+  const templateTriggerRef = useRef<HTMLButtonElement>(null);
+  const dataLensTriggerRef = useRef<HTMLButtonElement>(null);
+  const moreActivitiesTriggerRef = useRef<HTMLButtonElement>(null);
+  const calendarTriggerRef = useRef<HTMLButtonElement>(null);
+  const sessionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   // Keep live clock updated for Active Desk & current hour marker
   useEffect(() => {
@@ -393,38 +395,6 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     const t = window.setInterval(() => setLiveTickMs(Date.now()), intervalMs);
     return () => window.clearInterval(t);
   }, [deskEnabled, activeDesk?.isDeskLoggedIn, activeDesk?.isDeskTimerPaused]);
-
-  useEffect(() => {
-    if (
-      !isTemplateMenuOpen &&
-      !isDataLensOpen &&
-      !isMoreActivitiesOpen &&
-      !isCalendarOpen &&
-      !openSessionMenuId
-    ) {
-      return;
-    }
-    const handleOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (isTemplateMenuOpen && templateMenuRef.current && !templateMenuRef.current.contains(target)) {
-        setIsTemplateMenuOpen(false);
-      }
-      if (isDataLensOpen && dataLensRef.current && !dataLensRef.current.contains(target)) {
-        setIsDataLensOpen(false);
-      }
-      if (isMoreActivitiesOpen && moreActivitiesRef.current && !moreActivitiesRef.current.contains(target)) {
-        setIsMoreActivitiesOpen(false);
-      }
-      if (isCalendarOpen && calendarRef.current && !calendarRef.current.contains(target)) {
-        setIsCalendarOpen(false);
-      }
-      if (openSessionMenuId && !(target as HTMLElement)?.closest?.('[data-session-menu-root]')) {
-        setOpenSessionMenuId(null);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [isTemplateMenuOpen, isDataLensOpen, isMoreActivitiesOpen, isCalendarOpen, openSessionMenuId]);
 
   const effectiveEntries = useMemo(
     () => buildEffectiveEntriesWithDesk(entries, activeDesk, liveTickMs, deskEnabled),
@@ -753,7 +723,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     const startD = new Date(entry.startTime);
     const matchedHabit = findHabitForEntry(entry, habits);
     const entryMode = getEntryTrackingMode(entry, habits);
-    const isNonTimed = entryMode === 'counter' || entryMode === 'tick';
+    const isNonTimed =
+      entryMode === 'counter' || entryMode === 'tick' || entryMode === 'subhabits';
     const durMins = getEntryDurationSafe(entry, habits);
     const endD = entry.endTime
       ? new Date(entry.endTime)
@@ -768,6 +739,14 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     const meta = getActivityMetaForEntry(entry, activityOptions, habits);
     const counterAmount = entryMode === 'counter' ? getEntryCounterAmount(entry) : 0;
     const counterUnit = entry.unit || matchedHabit?.unitLabel || 'units';
+    const subHabitTotal = Array.isArray(matchedHabit?.subHabits)
+      ? matchedHabit!.subHabits!.length
+      : 0;
+    const subHabitDone = Array.isArray(entry.completedSubHabitIds)
+      ? entry.completedSubHabitIds.length
+      : 0;
+    const subHabitPct =
+      subHabitTotal > 0 ? Math.min(100, Math.round((subHabitDone / subHabitTotal) * 100)) : 100;
     const isManualTag = entry.source === 'manual' && !isVirtualDesk;
 
     const isBucketHighlighted =
@@ -799,6 +778,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     const hasTagRow =
       entryMode === 'counter' ||
       entryMode === 'tick' ||
+      entryMode === 'subhabits' ||
       isManualTag ||
       isConvertedPhaseEntry;
 
@@ -843,6 +823,10 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               >
                 {entryMode === 'counter'
                   ? `+${counterAmount} ${counterUnit}`
+                  : entryMode === 'subhabits'
+                  ? subHabitTotal > 0
+                    ? `${subHabitDone}/${subHabitTotal} · ${subHabitPct}%`
+                    : `${subHabitDone} steps`
                   : entryMode === 'tick'
                   ? 'Done'
                   : formatMinutesHm(durMins)}
@@ -855,6 +839,10 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                 {entryMode === 'counter' ? (
                   <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
                     Counter · 0m timed
+                  </span>
+                ) : entryMode === 'subhabits' ? (
+                  <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
+                    Sub-habits · 0m timed
                   </span>
                 ) : entryMode === 'tick' ? (
                   <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/80 text-zinc-300">
@@ -899,8 +887,9 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             >
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
                   playDeskClick();
+                  sessionMenuTriggerRef.current = e.currentTarget;
                   setOpenSessionMenuId((prev) => (prev === entry.id ? null : entry.id));
                 }}
                 aria-label="Session actions"
@@ -909,39 +898,6 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
-
-              {isMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-48 p-1 rounded-xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl z-30 space-y-0.5">
-                  {onReassignEntryToPrevDay && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playDeskClick();
-                        setOpenSessionMenuId(null);
-                        onReassignEntryToPrevDay(entry.id);
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-cyan-300 hover:bg-cyan-500/15 transition-colors cursor-pointer text-left"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                      <span>Move to previous day</span>
-                    </button>
-                  )}
-                  {onDeleteEntry && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playDeskClick();
-                        setOpenSessionMenuId(null);
-                        onDeleteEntry(entry.id);
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-rose-400 hover:bg-rose-500/15 transition-colors cursor-pointer text-left"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Delete</span>
-                    </button>
-                  )}
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -1016,12 +972,15 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
           {/* Right Control: Chart Template Dropdown */}
           <div className="flex flex-col items-stretch sm:items-end shrink-0">
-            <div className="relative" ref={templateMenuRef}>
+            <div className="relative">
               <button
+                ref={templateTriggerRef}
                 type="button"
                 onClick={() => {
                   playDeskClick();
                   setIsDataLensOpen(false);
+                  setIsMoreActivitiesOpen(false);
+                  setIsCalendarOpen(false);
                   setIsTemplateMenuOpen((o) => !o);
                 }}
                 aria-expanded={isTemplateMenuOpen}
@@ -1043,42 +1002,47 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                 />
               </button>
 
-              {isTemplateMenuOpen && (
-                <div className="absolute right-0 mt-2 w-72 p-2 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl z-40 space-y-1">
-                  <div className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                    Chart Templates
-                  </div>
-                  {PROGRESS_TEMPLATES.map((tpl) => {
-                    const isActive = tpl.id === template;
-                    return (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => {
-                          playDeskClick();
-                          onChangeTemplate(tpl.id);
-                          setIsTemplateMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-3 py-2 rounded-xl border transition-colors flex items-start justify-between gap-2 cursor-pointer ${
-                          isActive
-                            ? isPearlTheme
-                              ? 'bg-[#fff5f8] border-[#be123c]/60 text-[#2b1624]'
-                              : 'bg-cyan-500/15 border-cyan-400/50 text-white'
-                            : 'border-transparent hover:bg-zinc-900/75 text-zinc-200'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold">{tpl.name}</div>
-                          <div className="text-[11px] text-zinc-400 leading-snug mt-0.5">
-                            {tpl.tagline}
-                          </div>
-                        </div>
-                        {isActive && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />}
-                      </button>
-                    );
-                  })}
+              <AnchoredPopover
+                isOpen={isTemplateMenuOpen}
+                anchorRef={templateTriggerRef}
+                onClose={() => setIsTemplateMenuOpen(false)}
+                align="right"
+                widthPx={288}
+                className="p-2 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl space-y-1"
+              >
+                <div className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                  Chart Templates
                 </div>
-              )}
+                {PROGRESS_TEMPLATES.map((tpl) => {
+                  const isActive = tpl.id === template;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        onChangeTemplate(tpl.id);
+                        setIsTemplateMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-xl border transition-colors flex items-start justify-between gap-2 cursor-pointer ${
+                        isActive
+                          ? isPearlTheme
+                            ? 'bg-[#fff5f8] border-[#be123c]/60 text-[#2b1624]'
+                            : 'bg-cyan-500/15 border-cyan-400/50 text-white'
+                          : 'border-transparent hover:bg-zinc-900/75 text-zinc-200'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold">{tpl.name}</div>
+                        <div className="text-[11px] text-zinc-400 leading-snug mt-0.5">
+                          {tpl.tagline}
+                        </div>
+                      </div>
+                      {isActive && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />}
+                    </button>
+                  );
+                })}
+              </AnchoredPopover>
             </div>
           </div>
         </div>
@@ -1259,80 +1223,89 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             </div>
 
             {overflowActivities.length > 0 && (
-              <div className="relative" ref={moreActivitiesRef}>
+              <div className="relative">
                 <button
+                  ref={moreActivitiesTriggerRef}
                   type="button"
                   onClick={() => {
                     playDeskClick();
                     setIsCalendarOpen(false);
                     setIsDataLensOpen(false);
+                    setIsTemplateMenuOpen(false);
                     setIsMoreActivitiesOpen((o) => !o);
                   }}
+                  aria-expanded={isMoreActivitiesOpen}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border bg-zinc-950/75 text-zinc-200 border-zinc-700/80 hover:border-cyan-400/70 hover:text-white transition-colors cursor-pointer"
                 >
                   <span>More ({overflowActivities.length})</span>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isMoreActivitiesOpen ? 'rotate-180' : ''}`} />
                 </button>
 
-                {isMoreActivitiesOpen && (
-                  <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 p-2.5 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl z-30 space-y-2">
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={activitySearch}
-                        onChange={(e) => setActivitySearch(e.target.value)}
-                        placeholder="Search activities..."
-                        className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[var(--surface-well)] border border-zinc-700/80 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-cyan-400"
-                      />
-                    </div>
-                    <div className="max-h-56 overflow-y-auto space-y-1 pr-0.5">
-                      {filteredSearchActivities.length > 0 ? (
-                        filteredSearchActivities.map((act) => {
-                          const isSel = act.id === activityFilter;
-                          return (
-                            <button
-                              key={act.id}
-                              type="button"
-                              onClick={() => {
-                                playDeskClick();
-                                setActivityFilter(act.id);
-                                setSelectedBucketKey(null);
-                                setIsMoreActivitiesOpen(false);
-                                setActivitySearch('');
-                              }}
-                              className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                                isSel
-                                  ? 'bg-cyan-500/18 text-white font-semibold'
-                                  : 'text-zinc-200 hover:bg-zinc-900/70'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: act.colorHex }}
-                                />
-                                <span className="truncate">{act.label}</span>
-                              </div>
-                              <span className="text-[10px] font-mono text-zinc-400 shrink-0">
-                                {formatMinutesHm(act.dailyTargetMinutes)}
-                              </span>
-                            </button>
-                          );
-                        })
-                      ) : (
-                        <div className="py-3 text-center text-[11px] text-zinc-400">No matching activities</div>
-                      )}
-                    </div>
+                <AnchoredPopover
+                  isOpen={isMoreActivitiesOpen}
+                  anchorRef={moreActivitiesTriggerRef}
+                  onClose={() => setIsMoreActivitiesOpen(false)}
+                  align="left"
+                  widthPx={288}
+                  className="p-2.5 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl space-y-2"
+                >
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={activitySearch}
+                      onChange={(e) => setActivitySearch(e.target.value)}
+                      placeholder="Search activities..."
+                      className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[var(--surface-well)] border border-zinc-700/80 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-cyan-400"
+                    />
                   </div>
-                )}
+                  <div className="max-h-56 overflow-y-auto space-y-1 pr-0.5">
+                    {filteredSearchActivities.length > 0 ? (
+                      filteredSearchActivities.map((act) => {
+                        const isSel = act.id === activityFilter;
+                        return (
+                          <button
+                            key={act.id}
+                            type="button"
+                            onClick={() => {
+                              playDeskClick();
+                              setActivityFilter(act.id);
+                              setSelectedBucketKey(null);
+                              setIsMoreActivitiesOpen(false);
+                              setActivitySearch('');
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                              isSel
+                                ? 'bg-cyan-500/18 text-white font-semibold'
+                                : 'text-zinc-200 hover:bg-zinc-900/70'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: act.colorHex }}
+                              />
+                              <span className="truncate">{act.label}</span>
+                            </div>
+                            <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                              {formatMinutesHm(act.dailyTargetMinutes)}
+                            </span>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <div className="py-3 text-center text-[11px] text-zinc-400">No matching activities</div>
+                    )}
+                  </div>
+                </AnchoredPopover>
               </div>
             )}
           </div>
 
           {/* Analyzing Channels (Data Representation Selector) positioned right above the Date Today bar */}
-          <div className="relative self-start lg:self-auto shrink-0" ref={dataLensRef}>
+          <div className="relative self-start lg:self-auto shrink-0">
             <button
+              ref={dataLensTriggerRef}
               type="button"
               onClick={() => {
                 playDeskClick();
@@ -1368,122 +1341,128 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               />
             </button>
 
-            {isDataLensOpen && (
-              <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-2 w-[min(calc(100vw-2.5rem),400px)] max-h-[75vh] overflow-y-auto p-3.5 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl z-50 space-y-3.5">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800/85">
-                  <div>
-                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Analyzing Channels</span>
-                    </div>
-                    <p className="text-[11px] text-zinc-400 mt-0.5">
-                      Choose a preset view or customize your insight cards
-                    </p>
+            <AnchoredPopover
+              isOpen={isDataLensOpen}
+              anchorRef={dataLensTriggerRef}
+              onClose={() => setIsDataLensOpen(false)}
+              align="right"
+              widthPx={400}
+              maxHeightPx={540}
+              className="p-3.5 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl space-y-3.5"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800/85">
+                <div>
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Analyzing Channels</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playDeskClick();
-                      setDataLensId('summary');
-                    }}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-mono border transition-colors cursor-pointer shrink-0 ${
-                      dataLensId === 'summary'
-                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300 font-semibold'
-                        : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    Auto · Summary
-                  </button>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    Choose a preset view or customize your insight cards
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    setDataLensId('summary');
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-mono border transition-colors cursor-pointer shrink-0 ${
+                    dataLensId === 'summary'
+                      ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300 font-semibold'
+                      : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  Auto · Summary
+                </button>
+              </div>
 
-                {/* Presets */}
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                    Preset Channels
-                  </div>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {PROGRESS_DATA_LENSES.map((lens) => {
-                      const isActive = dataLensId === lens.id;
-                      return (
-                        <button
-                          key={lens.id}
-                          type="button"
-                          onClick={() => {
-                            playDeskClick();
-                            setDataLensId(lens.id);
-                            setIsDataLensOpen(false);
-                          }}
-                          className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 cursor-pointer ${
-                            isActive
-                              ? isPearlTheme
-                                ? 'bg-[#fff5f8] border-[#be123c]/70 text-[#2b1624]'
-                                : 'bg-zinc-900 border-cyan-400/65 text-white'
-                              : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-300 hover:border-zinc-600 hover:text-white'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold">{lens.name}</div>
-                            <div className="text-[11px] text-zinc-400 leading-snug mt-0.5">
-                              {lens.tagline}
-                            </div>
-                          </div>
-                          {isActive && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
+              {/* Presets */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                  Preset Channels
                 </div>
-
-                {/* Custom Mix */}
-                <div className="pt-2 border-t border-zinc-800/85 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                      Custom Mix (Pick 1–4 Metrics)
-                    </span>
-                    <span className="text-[10px] font-mono text-cyan-300">
-                      {dataLensId === 'custom' ? `${customMetrics.length} selected` : 'Click to customize'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {PROGRESS_METRIC_CATALOG.map((m) => {
-                      const isIncluded =
-                        dataLensId === 'custom'
-                          ? customMetrics.includes(m.id)
-                          : representation.cards.some((c) => c.id === m.id);
-                      const preview = representation.metricValues[m.id];
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => handleToggleCustomMetric(m.id)}
-                          className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
-                            dataLensId === 'custom' && isIncluded
-                              ? isPearlTheme
-                                ? 'bg-[#fff5f8] border-[#be123c]/70 text-[#2b1624]'
-                                : 'bg-zinc-800/90 border-cyan-400/65 text-white'
-                              : isIncluded
-                              ? 'bg-zinc-900/90 border-emerald-500/35 text-zinc-100'
-                              : 'bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[11px] font-semibold truncate">{m.label}</span>
-                            {dataLensId === 'custom' && isIncluded && (
-                              <Check className="w-3 h-3 text-cyan-400 shrink-0" />
-                            )}
+                <div className="grid grid-cols-1 gap-1.5">
+                  {PROGRESS_DATA_LENSES.map((lens) => {
+                    const isActive = dataLensId === lens.id;
+                    return (
+                      <button
+                        key={lens.id}
+                        type="button"
+                        onClick={() => {
+                          playDeskClick();
+                          setDataLensId(lens.id);
+                          setIsDataLensOpen(false);
+                        }}
+                        className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                          isActive
+                            ? isPearlTheme
+                              ? 'bg-[#fff5f8] border-[#be123c]/70 text-[#2b1624]'
+                              : 'bg-zinc-900 border-cyan-400/65 text-white'
+                            : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold">{lens.name}</div>
+                          <div className="text-[11px] text-zinc-400 leading-snug mt-0.5">
+                            {lens.tagline}
                           </div>
-                          <div className="text-[11px] font-mono font-bold text-emerald-400 truncate mt-0.5 tabular-nums">
-                            {preview?.value || '-'}
-                          </div>
-                          <div className="text-[9px] text-zinc-500 truncate mt-0.5">{m.hint}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                        </div>
+                        {isActive && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            )}
+
+              {/* Custom Mix */}
+              <div className="pt-2 border-t border-zinc-800/85 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    Custom Mix (Pick 1–4 Metrics)
+                  </span>
+                  <span className="text-[10px] font-mono text-cyan-300">
+                    {dataLensId === 'custom' ? `${customMetrics.length} selected` : 'Click to customize'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PROGRESS_METRIC_CATALOG.map((m) => {
+                    const isIncluded =
+                      dataLensId === 'custom'
+                        ? customMetrics.includes(m.id)
+                        : representation.cards.some((c) => c.id === m.id);
+                    const preview = representation.metricValues[m.id];
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => handleToggleCustomMetric(m.id)}
+                        className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                          dataLensId === 'custom' && isIncluded
+                            ? isPearlTheme
+                              ? 'bg-[#fff5f8] border-[#be123c]/70 text-[#2b1624]'
+                              : 'bg-zinc-800/90 border-cyan-400/65 text-white'
+                            : isIncluded
+                            ? 'bg-zinc-900/90 border-emerald-500/35 text-zinc-100'
+                            : 'bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-semibold truncate">{m.label}</span>
+                          {dataLensId === 'custom' && isIncluded && (
+                            <Check className="w-3 h-3 text-cyan-400 shrink-0" />
+                          )}
+                        </div>
+                        <div className="text-[11px] font-mono font-bold text-emerald-400 truncate mt-0.5 tabular-nums">
+                          {preview?.value || '-'}
+                        </div>
+                        <div className="text-[9px] text-zinc-500 truncate mt-0.5">{m.hint}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </AnchoredPopover>
           </div>
         </div>
 
@@ -1519,7 +1498,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
 
           {/* Independent Date Mover */}
-          <div className="relative flex flex-wrap items-center gap-1.5 self-start lg:self-auto" ref={calendarRef}>
+          <div className="relative flex flex-wrap items-center gap-1.5 self-start lg:self-auto">
             <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-950/85 border border-zinc-700/80">
               <button
                 type="button"
@@ -1536,14 +1515,18 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               </button>
 
               <button
+                ref={calendarTriggerRef}
                 type="button"
                 onClick={() => {
                   playDeskClick();
                   const d = parseYmdLocal(viewDate);
                   setCalendarMonth({ year: d.getFullYear(), month: d.getMonth() });
                   setIsMoreActivitiesOpen(false);
+                  setIsDataLensOpen(false);
+                  setIsTemplateMenuOpen(false);
                   setIsCalendarOpen((o) => !o);
                 }}
+                aria-expanded={isCalendarOpen}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold text-zinc-100 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                 title="Pick a date"
               >
@@ -1584,78 +1567,83 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               Today
             </button>
 
-            {isCalendarOpen && (
-              <div className="absolute right-0 top-full mt-2 w-64 p-3 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl z-30 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCalendarMonth((prev) => {
-                        const dt = new Date(prev.year, prev.month - 1, 1);
-                        return { year: dt.getFullYear(), month: dt.getMonth() };
-                      })
-                    }
-                    className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-300 cursor-pointer"
-                    aria-label="Previous month"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <span className="text-xs font-mono font-semibold text-white">
-                    {new Date(calendarMonth.year, calendarMonth.month, 1).toLocaleDateString('en-US', {
-                      month: 'long',
-                      year: 'numeric',
-                    })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCalendarMonth((prev) => {
-                        const dt = new Date(prev.year, prev.month + 1, 1);
-                        return { year: dt.getFullYear(), month: dt.getMonth() };
-                      })
-                    }
-                    className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-300 cursor-pointer"
-                    aria-label="Next month"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-mono text-zinc-400">
-                  {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d) => (
-                    <span key={d}>{d}</span>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-7 gap-1">
-                  {calendarDays.map((cell, idx) =>
-                    cell ? (
-                      <button
-                        key={cell.ymd}
-                        type="button"
-                        onClick={() => {
-                          playDeskClick();
-                          setViewDate(cell.ymd);
-                          setSelectedBucketKey(null);
-                          setIsCalendarOpen(false);
-                        }}
-                        className={`h-7 rounded-lg text-[11px] font-mono tabular-nums transition-colors cursor-pointer ${
-                          cell.ymd === viewDate
-                            ? 'bg-cyan-400 text-zinc-950 font-bold'
-                            : cell.ymd === todayYmd
-                            ? 'border border-cyan-400/60 text-cyan-300 font-semibold hover:bg-zinc-800'
-                            : 'text-zinc-200 hover:bg-zinc-800'
-                        }`}
-                      >
-                        {cell.day}
-                      </button>
-                    ) : (
-                      <span key={`empty-${idx}`} />
-                    )
-                  )}
-                </div>
+            <AnchoredPopover
+              isOpen={isCalendarOpen}
+              anchorRef={calendarTriggerRef}
+              onClose={() => setIsCalendarOpen(false)}
+              align="right"
+              widthPx={264}
+              className="p-3 rounded-2xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCalendarMonth((prev) => {
+                      const dt = new Date(prev.year, prev.month - 1, 1);
+                      return { year: dt.getFullYear(), month: dt.getMonth() };
+                    })
+                  }
+                  className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-300 cursor-pointer"
+                  aria-label="Previous month"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-mono font-semibold text-white">
+                  {new Date(calendarMonth.year, calendarMonth.month, 1).toLocaleDateString('en-US', {
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCalendarMonth((prev) => {
+                      const dt = new Date(prev.year, prev.month + 1, 1);
+                      return { year: dt.getFullYear(), month: dt.getMonth() };
+                    })
+                  }
+                  className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-300 cursor-pointer"
+                  aria-label="Next month"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
-            )}
+
+              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-mono text-zinc-400">
+                {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d) => (
+                  <span key={d}>{d}</span>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1">
+                {calendarDays.map((cell, idx) =>
+                  cell ? (
+                    <button
+                      key={cell.ymd}
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        setViewDate(cell.ymd);
+                        setSelectedBucketKey(null);
+                        setIsCalendarOpen(false);
+                      }}
+                      className={`h-7 rounded-lg text-[11px] font-mono tabular-nums transition-colors cursor-pointer ${
+                        cell.ymd === viewDate
+                          ? 'bg-cyan-400 text-zinc-950 font-bold'
+                          : cell.ymd === todayYmd
+                          ? 'border border-cyan-400/60 text-cyan-300 font-semibold hover:bg-zinc-800'
+                          : 'text-zinc-200 hover:bg-zinc-800'
+                      }`}
+                    >
+                      {cell.day}
+                    </button>
+                  ) : (
+                    <span key={`empty-${idx}`} />
+                  )
+                )}
+              </div>
+            </AnchoredPopover>
           </div>
         </div>
 
@@ -1984,6 +1972,51 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
         )}
       </div>
+
+      {/* Portal Session "..." Action Menu */}
+      <AnchoredPopover
+        isOpen={!!openSessionMenuId}
+        anchorRef={sessionMenuTriggerRef}
+        onClose={() => setOpenSessionMenuId(null)}
+        align="right"
+        widthPx={192}
+        className="p-1 rounded-xl bg-[var(--surface-panel)] border border-zinc-700/90 shadow-2xl space-y-0.5"
+      >
+        {openSessionMenuId && (
+          <>
+            {onReassignEntryToPrevDay && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = openSessionMenuId;
+                  playDeskClick();
+                  setOpenSessionMenuId(null);
+                  onReassignEntryToPrevDay(targetId);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-cyan-300 hover:bg-cyan-500/15 transition-colors cursor-pointer text-left"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <span>Move to previous day</span>
+              </button>
+            )}
+            {onDeleteEntry && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = openSessionMenuId;
+                  playDeskClick();
+                  setOpenSessionMenuId(null);
+                  onDeleteEntry(targetId);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-rose-400 hover:bg-rose-500/15 transition-colors cursor-pointer text-left"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Delete</span>
+              </button>
+            )}
+          </>
+        )}
+      </AnchoredPopover>
     </div>
   );
 };

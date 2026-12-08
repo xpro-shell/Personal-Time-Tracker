@@ -16,25 +16,35 @@ export type StudioTextStyleId =
   | 'orbit'
   | 'crazy';
 
+export type HabitTrackingModeType = 'timed' | 'tick' | 'counter' | 'subhabits';
+
+export interface SubHabitItem {
+  id: string;
+  title: string;
+  description?: string;
+}
+
 export interface HabitModeChange {
   date: string; // 'YYYY-MM-DD'
-  from: 'timed' | 'tick' | 'counter';
-  to: 'timed' | 'tick' | 'counter';
+  from: HabitTrackingModeType;
+  to: HabitTrackingModeType;
 }
 
 export interface CustomHabit {
   id: string;
   name: string;
+  description?: string;
   shortcode: string;
   defaultDurationHours: number;
   dailyTargetMinutes: number;
   colorTheme: 'purple' | 'amber' | 'emerald' | 'blue' | 'rose' | 'bronze' | 'indigo';
   iconType: 'music' | 'dumbbell' | 'book' | 'flame' | 'sparkles' | 'code' | 'heart' | 'moon';
   entryType: EntryType;
-  trackingMode?: 'timed' | 'tick' | 'counter';
+  trackingMode?: HabitTrackingModeType;
   dailyTargetCount?: number;
   unitLabel?: string;
   targetFrequency?: 'daily' | 'weekly';
+  subHabits?: SubHabitItem[];
   modeHistory?: HabitModeChange[];
   isDefault?: boolean;
 }
@@ -64,13 +74,14 @@ export interface TimeEntry {
   action: ActionType;
   topic?: string;
   habitId?: string;
-  trackingMode?: 'timed' | 'tick' | 'counter';
+  trackingMode?: HabitTrackingModeType;
   amount?: number;
   unit?: string;
   startTime: string; // ISO string
   endTime?: string;   // ISO string (optional if active)
   durationMinutes?: number;
   habitAmount?: number;
+  completedSubHabitIds?: string[];
   assignedDate?: string; // Explicit YYYY-MM-DD owner date (survives post-midnight stop)
   notes?: SessionNote[];
   note?: string;
@@ -81,16 +92,24 @@ export interface TimeEntry {
 export interface XpDaySettlement {
   awardedXp: number;
   settledAt: string;
+  loggedHoursXp?: number;
+  presenceXp?: number;
+  activityBonusXp?: number;
+  streakBonusXp?: number;
+  decayPenaltyXp?: number;
+  debtAppliedXp?: number;
+  wasInactiveDay?: boolean;
 }
 
 export interface XpLedgerState {
-  version: 1;
+  version: 1 | 2;
   initialized: boolean;
   baselineXp: number;
   settledFromDate?: string;
   entryXp: Record<string, number>;
   dayXp: Record<string, XpDaySettlement>;
   bonusXp: Record<string, number>;
+  presenceMinutesByDate?: Record<string, number>;
 }
 
 export interface VaultEntry {

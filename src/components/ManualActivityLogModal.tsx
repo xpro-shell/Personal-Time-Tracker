@@ -15,7 +15,7 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { shiftYmd } from '../lib/sessionRollover';
-import { CustomHabit, EntryType } from '../types/tracker';
+import { CustomHabit, EntryType, HabitTrackingModeType } from '../types/tracker';
 
 export interface ManualLogPayload {
   type: EntryType;
@@ -26,10 +26,11 @@ export interface ManualLogPayload {
   assignedDate: string;
   note?: string;
   habitId?: string;
-  trackingMode?: 'timed' | 'tick' | 'counter';
+  trackingMode?: HabitTrackingModeType;
   habitAmount?: number;
   amount?: number;
   unit?: string;
+  completedSubHabitIds?: string[];
 }
 
 interface ManualActivityLogModalProps {
@@ -88,7 +89,8 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
     label: string;
     type: EntryType;
     habitId?: string;
-    trackingMode: 'timed' | 'tick' | 'counter';
+    trackingMode: HabitTrackingModeType;
+    subHabitIds?: string[];
     unitLabel?: string;
     defaultAmount?: number;
     defaultTopic: string;
@@ -116,6 +118,7 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
         type: h.entryType,
         habitId: h.id,
         trackingMode: mode,
+        subHabitIds: h.subHabits?.map((s) => s.id),
         unitLabel: h.unitLabel || 'times',
         defaultAmount: step,
         defaultTopic: h.name,
@@ -216,7 +219,7 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
         ...(note.trim() ? { note: note.trim() } : {}),
         ...(activeCategory.habitId ? { habitId: activeCategory.habitId } : {}),
       });
-    } else if (activeCategory.trackingMode === 'tick') {
+    } else if (activeCategory.trackingMode === 'tick' || activeCategory.trackingMode === 'subhabits') {
       onSaveLog({
         type: activeCategory.type,
         topic: topic.trim() || activeCategory.defaultTopic,
@@ -224,7 +227,10 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
         endTimeIso: startDate.toISOString(),
         durationMinutes: 0,
         assignedDate,
-        trackingMode: 'tick',
+        trackingMode: activeCategory.trackingMode,
+        ...(activeCategory.trackingMode === 'subhabits' && activeCategory.subHabitIds
+          ? { completedSubHabitIds: activeCategory.subHabitIds }
+          : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
         ...(activeCategory.habitId ? { habitId: activeCategory.habitId } : {}),
       });
@@ -397,9 +403,13 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
               </div>
             </div>
           </div>
-        ) : activeCategory.trackingMode === 'tick' ? (
-          <div className="p-3.5 rounded-xl bg-zinc-950/90 border border-zinc-800 flex items-center justify-between text-xs font-mono">
-            <span className="text-zinc-300">Daily check-off · adds 0 minutes to time analytics</span>
+        ) : activeCategory.trackingMode === 'tick' || activeCategory.trackingMode === 'subhabits' ? (
+          <div className="p-3.5 rounded-xl bg-zinc-950/90 border border-zinc-800 flex items-center justify-between gap-2 text-xs font-mono">
+            <span className="text-zinc-300">
+              {activeCategory.trackingMode === 'subhabits'
+                ? 'Completes all sub-habit steps (100%) · 0m timed'
+                : 'Daily check-off · adds 0 minutes to time analytics'}
+            </span>
             <input
               type="time"
               value={startTime}
@@ -502,7 +512,7 @@ export const ManualActivityLogModal: React.FC<ManualActivityLogModalProps> = ({
             <span>
               {activeCategory.trackingMode === 'counter'
                 ? `Save +${Math.max(1, Math.round(counterAmount || 1))} ${activeCategory.unitLabel || 'times'} to ${assignedDate}`
-                : activeCategory.trackingMode === 'tick'
+                : activeCategory.trackingMode === 'tick' || activeCategory.trackingMode === 'subhabits'
                 ? `Check Off on ${assignedDate}`
                 : `Save ${formatDurationLabel(durationMinutes)} to ${assignedDate}`}
             </span>

@@ -7,7 +7,8 @@ import {
   shiftYmd,
 } from './sessionRollover';
 
-export const STREAK_MIN_STUDY_MINUTES = 30;
+export const STREAK_MIN_STUDY_MINUTES = 60;
+export const STREAK_MIN_OVERALL_MINUTES = 120;
 
 function getSafeDurationMinutes(entry: TimeEntry): number {
   if (
@@ -28,11 +29,13 @@ function getSafeDurationMinutes(entry: TimeEntry): number {
 }
 
 /**
- * Computes the user's consecutive study streak dynamically from stored entries.
- * - A day qualifies when study + content minutes >= STREAK_MIN_STUDY_MINUTES (30m).
- * - If today hasn't reached the minimum yet, the streak starts checking from yesterday
- *   so an active streak is not broken mid-day before studying.
- * - Saturday, Sunday, and any marked Day Off dates with no qualifying study are skipped (neither break nor add).
+ * Computes the user's consecutive discipline streak dynamically from stored entries.
+ * Harder qualification rule:
+ * - A day qualifies when either Focus/Study + Content >= 60m OR combined logged productive/activity
+ *   hours (Study, Content, Desk, Habits, Music) >= 120m.
+ * - If today hasn't reached the minimum yet, the streak checks from yesterday
+ *   so an active streak is not broken mid-day before logging.
+ * - Saturday, Sunday, and any marked Day Off dates with no qualifying hours are skipped (neither break nor add).
  */
 export function computeCurrentStreak(
   entries: TimeEntry[] | null | undefined,
@@ -43,37 +46,55 @@ export function computeCurrentStreak(
 
   const anchorToday = isValidYmd(todayYmd) ? todayYmd : formatLocalYMD(new Date());
   const dailyStudyMinutes = new Map<string, number>();
+  const dailyOverallMinutes = new Map<string, number>();
   let earliestYmd: string | null = null;
 
   for (const entry of entries) {
     if (!entry || entry.type === 'day_boundary') continue;
-    if (entry.type !== 'study' && entry.type !== 'content') continue;
     const assigned = getEntryAssignedDate(entry);
     if (!assigned || !isValidYmd(assigned) || assigned > anchorToday) continue;
-    const mins = getSafeDurationMinutes(entry);
-    if (mins <= 0) continue;
 
-    dailyStudyMinutes.set(assigned, (dailyStudyMinutes.get(assigned) || 0) + mins);
-    if (!earliestYmd || assigned < earliestYmd) {
-      earliestYmd = assigned;
+    if (entry.type === 'study' || entry.type === 'content') {
+      const mins = getSafeDurationMinutes(entry);
+      if (mins <= 0) continue;
+      dailyStudyMinutes.set(assigned, (dailyStudyMinutes.get(assigned) || 0) + mins);
+      dailyOverallMinutes.set(assigned, (dailyOverallMinutes.get(assigned) || 0) + mins);
+      if (!earliestYmd || assigned < earliestYmd) {
+        earliestYmd = assigned;
+      }
+    } else if (
+      entry.type === 'habit' ||
+      entry.type === 'music' ||
+      entry.type === 'desk'
+    ) {
+      const mins = getSafeDurationMinutes(entry);
+      if (mins <= 0) continue;
+      dailyOverallMinutes.set(assigned, (dailyOverallMinutes.get(assigned) || 0) + mins);
+      if (!earliestYmd || assigned < earliestYmd) {
+        earliestYmd = assigned;
+      }
     }
   }
 
   if (!earliestYmd) return 0;
 
+  const dayQualifies = (ymd: string): boolean => {
+    const studyMins = dailyStudyMinutes.get(ymd) || 0;
+    const overallMins = dailyOverallMinutes.get(ymd) || 0;
+    return studyMins >= STREAK_MIN_STUDY_MINUTES || overallMins >= STREAK_MIN_OVERALL_MINUTES;
+  };
+
   let streak = 0;
   let cursor = shiftYmd(anchorToday, -1);
 
-  const todayMinutes = dailyStudyMinutes.get(anchorToday) || 0;
-  if (todayMinutes >= STREAK_MIN_STUDY_MINUTES) {
+  if (dayQualifies(anchorToday)) {
     streak += 1;
   }
 
   while (cursor >= earliestYmd) {
-    const mins = dailyStudyMinutes.get(cursor) || 0;
     const freeDay = isFreeDay(cursor, dayOffDates);
 
-    if (mins >= STREAK_MIN_STUDY_MINUTES) {
+    if (dayQualifies(cursor)) {
       streak += 1;
     } else if (!freeDay) {
       break;

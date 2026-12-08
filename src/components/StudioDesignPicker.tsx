@@ -1,6 +1,7 @@
 import { BatteryCharging, Check, ChevronDown, Crown, Palette, Sparkles, Type } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { StudioTextStyleId, StudioThemeId } from '../types/tracker';
+import { AnchoredPopover } from './AnchoredPopover';
 
 export interface StudioTextStyleDefinition {
   id: Exclude<StudioTextStyleId, 'auto'>;
@@ -267,7 +268,7 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
     themes: false,
     typography: false,
   });
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const toggleInlineGroup = (key: 'featured' | 'themes' | 'typography') => {
     setOpenInlineGroups((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -278,17 +279,6 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
     currentTextStyle === 'auto' ? THEME_DEFAULT_TEXT_STYLE[currentTheme] : currentTextStyle;
   const activeTextDef =
     STUDIO_TEXT_STYLES.find((s) => s.id === resolvedStyleId) || STUDIO_TEXT_STYLES[0];
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [isOpen]);
 
   const isFeaturedActive = currentTheme === 'cosmic' || currentTheme === 'amoled';
 
@@ -755,11 +745,13 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
   }
 
   return (
-    <div ref={containerRef} className="relative flex items-center pl-2.5 border-l border-zinc-800/90 shrink-0">
+    <div className="relative flex items-center pl-2.5 border-l border-zinc-800/90 shrink-0">
       {/* Compact Single Studio Light / Design & Typography Trigger (all themes & swatches live inside popover) */}
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setIsOpen((v) => !v)}
+        aria-expanded={isOpen}
         className="interactive-press flex items-center gap-2 px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 hover:border-zinc-500 text-[11px] font-sans text-zinc-200 transition-all duration-300 cursor-pointer whitespace-nowrap"
         title={`Studio Light & Fonts — ${activeDef.name} · ${activeTextDef.name}`}
       >
@@ -777,11 +769,17 @@ export const StudioDesignPicker: React.FC<StudioDesignPickerProps> = ({
       </button>
 
       {/* Rich Theme, Background & Bundled Royal/Crazy Font Gallery Popover */}
-      {isOpen && (
-        <div className="fixed sm:absolute right-3 sm:right-0 top-[144px] sm:top-full sm:mt-3 w-[calc(100vw-24px)] sm:w-[440px] max-h-[75vh] sm:max-h-[80vh] overflow-y-auto z-50 p-4 rounded-2xl bg-[var(--surface-panel)]/98 backdrop-blur-xl border border-zinc-700/80 shadow-2xl shadow-black/90 animate-in fade-in slide-in-from-top-2 duration-150">
-          {pickerContent}
-        </div>
-      )}
+      <AnchoredPopover
+        isOpen={isOpen}
+        anchorRef={triggerRef}
+        onClose={() => setIsOpen(false)}
+        align="right"
+        widthPx={440}
+        maxHeightPx={620}
+        className="p-4 rounded-2xl bg-[var(--surface-panel)]/98 backdrop-blur-xl border border-zinc-700/80 shadow-2xl shadow-black/90"
+      >
+        {pickerContent}
+      </AnchoredPopover>
     </div>
   );
 };

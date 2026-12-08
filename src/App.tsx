@@ -129,6 +129,7 @@ import {
   CustomHabit,
   EntryType,
   GapItem,
+  HabitTrackingModeType,
   PendingStudyDecision,
   StudioTextStyleId,
   StudioThemeId,
@@ -138,7 +139,11 @@ import {
   VaultWeekSummary,
   XpLedgerState,
 } from './types/tracker';
-import { reconcileXpLedger } from './lib/xpLedger';
+import {
+  computeDayPiggybankEstimate,
+  PiggybankDayEstimate,
+  reconcileXpLedger,
+} from './lib/xpLedger';
 
 function normalizeDayOffDates(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
@@ -1176,7 +1181,53 @@ export default function App() {
     xpLedger,
   ]);
 
-  // Deterministic, idempotent XP & level reconciliation (prevents undo/re-log farming & enforces monotonic level)
+  // Track active foreground app-open minutes (+1m while visible) for slow 1–2 XP/hr Piggybank drip
+  useEffect(() => {
+    if (!isHydrated) return;
+    const tickPresence = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const todayKey = currentSystemDate;
+      setXpLedger((prev) => {
+        const baseLedger: XpLedgerState = prev || {
+          version: 2,
+          initialized: false,
+          baselineXp: 0,
+          settledFromDate: todayKey,
+          entryXp: {},
+          dayXp: {},
+          bonusXp: {},
+          presenceMinutesByDate: {},
+        };
+        const prevMap = baseLedger.presenceMinutesByDate || {};
+        const curMins = prevMap[todayKey] || 0;
+        if (curMins >= 1440) return prev;
+        return {
+          ...baseLedger,
+          presenceMinutesByDate: {
+            ...prevMap,
+            [todayKey]: curMins + 1,
+          },
+        };
+      });
+    };
+    const intervalId = window.setInterval(tickPresence, 60000);
+    return () => window.clearInterval(intervalId);
+  }, [isHydrated, currentSystemDate]);
+
+  const pendingPiggybank = useMemo<PiggybankDayEstimate>(
+    () =>
+      computeDayPiggybankEstimate({
+        dateYmd: currentSystemDate,
+        entries,
+        habits,
+        dayOffDates,
+        presenceMinutes: xpLedger?.presenceMinutesByDate?.[currentSystemDate] || 0,
+        streakDays: computeCurrentStreak(entries, currentSystemDate, dayOffDates),
+      }),
+    [currentSystemDate, entries, habits, dayOffDates, xpLedger?.presenceMinutesByDate]
+  );
+
+  // Deterministic, idempotent XP & level reconciliation (next-morning Piggybank settlement + inactivity decay/debt)
   useEffect(() => {
     if (!isHydrated || profileLoading) return;
     const result = reconcileXpLedger({
@@ -1188,6 +1239,7 @@ export default function App() {
       reconciledDates,
       dayOffDates,
       todayYmd: currentSystemDate,
+      presenceMinutesByDate: xpLedger?.presenceMinutesByDate,
       currentLedger: xpLedger,
       currentTotalXp: profile.totalXp || 0,
       currentLevel: profile.level || 1,
@@ -1197,11 +1249,14 @@ export default function App() {
     const ledgerNeedsUpdate =
       !xpLedger ||
       !xpLedger.initialized ||
+      xpLedger.version !== result.ledger.version ||
       xpLedger.baselineXp !== result.ledger.baselineXp ||
       xpLedger.settledFromDate !== result.ledger.settledFromDate ||
       JSON.stringify(xpLedger.entryXp) !== JSON.stringify(result.ledger.entryXp) ||
       JSON.stringify(xpLedger.dayXp) !== JSON.stringify(result.ledger.dayXp) ||
-      JSON.stringify(xpLedger.bonusXp) !== JSON.stringify(result.ledger.bonusXp);
+      JSON.stringify(xpLedger.bonusXp) !== JSON.stringify(result.ledger.bonusXp) ||
+      JSON.stringify(xpLedger.presenceMinutesByDate || {}) !==
+        JSON.stringify(result.ledger.presenceMinutesByDate || {});
 
     if (ledgerNeedsUpdate) {
       setXpLedger(result.ledger);
@@ -2480,22 +2535,29 @@ export default function App() {
     assignedDate?: string;
     note?: string;
     habitId?: string;
-    trackingMode?: 'timed' | 'tick' | 'counter';
+    trackingMode?: HabitTrackingModeType;
     habitAmount?: number;
     amount?: number;
     unit?: string;
+    completedSubHabitIds?: string[];
   }) => {
     if (options.type === 'break' && !layoutPrefsRef.current.breakBank) return;
     if (options.type === 'desk' && !layoutPrefsRef.current.deskTimer) return;
     const targetDate =
       options.assignedDate || getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
     const now = new Date();
-    const isNonTimed = options.trackingMode === 'counter' || options.trackingMode === 'tick';
+    const isNonTimed =
+      options.trackingMode === 'counter' ||
+      options.trackingMode === 'tick' ||
+      options.trackingMode === 'subhabits';
     const mins = isNonTimed ? 0 : Math.max(1, Math.round(options.durationMinutes));
     const resolvedCounterAmount = Math.max(
       1,
       Math.round(options.habitAmount ?? options.amount ?? 1)
     );
+    const cleanedSubIds = Array.isArray(options.completedSubHabitIds)
+      ? Array.from(new Set(options.completedSubHabitIds.filter(Boolean)))
+      : [];
 
     const newEntry: TimeEntry = {
       id: `local_manual_${options.type}_${now.getTime()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -2510,6 +2572,9 @@ export default function App() {
             habitAmount: resolvedCounterAmount,
             unit: (options.unit || 'times').trim() || 'times',
           }
+        : {}),
+      ...(options.trackingMode === 'subhabits'
+        ? { completedSubHabitIds: cleanedSubIds }
         : {}),
       startTime: options.startTimeIso,
       endTime: isNonTimed ? options.startTimeIso : options.endTimeIso,
@@ -2550,7 +2615,7 @@ export default function App() {
     playEarnedChime();
   };
 
-  // Generic Habit Toggle / Counter Log (respects active session's assignedDate, weekly/daily period & strict habitId identity)
+  // Generic Habit Toggle / Counter / Sub-habits Log (respects active session's assignedDate, weekly/daily period & strict habitId identity)
   const handleToggleHabit = (
     habit: CustomHabit,
     options?: {
@@ -2561,7 +2626,8 @@ export default function App() {
       habitAmount?: number;
       amount?: number;
       unit?: string;
-      trackingMode?: 'timed' | 'tick' | 'counter';
+      trackingMode?: HabitTrackingModeType;
+      completedSubHabitIds?: string[];
     }
   ) => {
     const writeDate = getEffectiveWriteDate(activeSession, selectedDate, openDeskOriginDate);
@@ -2570,6 +2636,65 @@ export default function App() {
       matchingForPeriod.length > 0 ? matchingForPeriod[matchingForPeriod.length - 1] : undefined;
 
     const mode = options?.trackingMode || habit.trackingMode || 'timed';
+
+    if (mode === 'subhabits') {
+      const nextSubIds = Array.isArray(options?.completedSubHabitIds)
+        ? Array.from(new Set(options.completedSubHabitIds.filter(Boolean)))
+        : [];
+      const existingSubEntry = [...matchingForPeriod]
+        .reverse()
+        .find((e) => e.trackingMode === 'subhabits' || Array.isArray(e.completedSubHabitIds));
+
+      if (nextSubIds.length === 0) {
+        if (existingSubEntry) {
+          handleDeleteEntry(existingSubEntry.id);
+        }
+        return;
+      }
+
+      if (existingSubEntry) {
+        setEntries((prev) =>
+          prev.map((e) =>
+            e.id === existingSubEntry.id
+              ? {
+                  ...e,
+                  topic: habit.name,
+                  habitId: habit.id,
+                  trackingMode: 'subhabits',
+                  durationMinutes: 0,
+                  completedSubHabitIds: nextSubIds,
+                }
+              : e
+          )
+        );
+        return;
+      }
+
+      const now = new Date();
+      const startIso = options?.startTimeIso || now.toISOString();
+      const subEntry: TimeEntry = {
+        id: `local_h_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        userId: 'local_desktop_user',
+        type: habit.entryType,
+        action: 'tick',
+        topic: habit.name,
+        habitId: habit.id,
+        trackingMode: 'subhabits',
+        completedSubHabitIds: nextSubIds,
+        startTime: startIso,
+        endTime: startIso,
+        durationMinutes: 0,
+        assignedDate: writeDate,
+        source: 'manual',
+        createdAt: now.toISOString(),
+      };
+      setEntries((prev) =>
+        [...prev, subEntry].sort(
+          (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+        )
+      );
+      return;
+    }
 
     if (mode === 'tick' && existing && !options?.startTimeIso && !options?.replaceExisting) {
       handleDeleteEntry(existing.id);
@@ -4148,6 +4273,7 @@ export default function App() {
         dayOffDates={dayOffDates}
         todayYmd={currentSystemDate}
         visibility={activityVisibility}
+        pendingPiggybank={pendingPiggybank}
       />
 
       {/* Smart Reminder Overlay (silenced unless master switch is enabled) */}

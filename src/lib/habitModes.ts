@@ -156,12 +156,14 @@ export function getHabitModeChangesInRange(
 export function formatHabitModeLabel(mode: HabitTrackingMode): string {
   if (mode === 'tick') return 'Tick';
   if (mode === 'counter') return 'Counter';
+  if (mode === 'subhabits') return 'Sub-habits';
   return 'Timed';
 }
 
 export function formatHabitModeUnitPhrase(mode: HabitTrackingMode): string {
   if (mode === 'tick') return 'check-offs';
   if (mode === 'counter') return 'counts';
+  if (mode === 'subhabits') return 'sub-habits';
   return 'hours';
 }
 

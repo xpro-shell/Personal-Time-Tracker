@@ -489,6 +489,43 @@ export function computeDataRepresentation(
       goalBalanceSub = notDoneCount === 0 ? 'Zero missed days' : `Missed: ${missedDayNames.join(', ')}`;
       goalBalanceTone = notDoneCount === 0 ? 'positive' : 'warning';
     }
+  } else if (matchedHabit && habitMode === 'subhabits') {
+    const freq = getHabitFrequency(matchedHabit);
+    const totalSteps = matchedHabit.subHabits?.length || 0;
+    const latestSubEntry = [...nonTimedPeriodEntries]
+      .reverse()
+      .find((e) => e.trackingMode === 'subhabits' || Array.isArray(e.completedSubHabitIds));
+    const doneSteps = latestSubEntry?.completedSubHabitIds?.length || 0;
+    if (timeframe === 'hours') {
+      effectivenessPct =
+        totalSteps > 0 ? Math.min(100, Math.round((doneSteps / totalSteps) * 100)) : 0;
+      effectivenessSub =
+        totalSteps > 0 ? `${doneSteps} / ${totalSteps} steps completed` : 'No sub-habits set';
+      goalBalanceValue =
+        totalSteps > 0 && doneSteps >= totalSteps
+          ? '100% Done'
+          : totalSteps > 0
+          ? `${totalSteps - doneSteps} left`
+          : 'No steps';
+      goalBalanceSub = freq === 'weekly' ? 'Weekly sub-habits' : 'Daily sub-habits';
+      goalBalanceTone = totalSteps > 0 && doneSteps >= totalSteps ? 'positive' : 'warning';
+    } else if (freq === 'weekly') {
+      effectivenessPct =
+        totalSteps > 0 ? Math.min(100, Math.round((doneSteps / totalSteps) * 100)) : 0;
+      effectivenessSub =
+        totalSteps > 0 ? `${doneSteps} / ${totalSteps} steps this week` : 'No sub-habits set';
+      goalBalanceValue =
+        totalSteps > 0 && doneSteps >= totalSteps ? '100% Done' : `${doneSteps}/${totalSteps} steps`;
+      goalBalanceSub = 'Weekly sub-habit goal';
+      goalBalanceTone = totalSteps > 0 && doneSteps >= totalSteps ? 'positive' : 'warning';
+    } else {
+      const denom = Math.max(1, elapsedCount || 1);
+      effectivenessPct = Math.min(100, Math.round((doneCount / denom) * 100));
+      effectivenessSub = `${doneCount} / ${denom} elapsed days`;
+      goalBalanceValue = notDoneCount === 0 ? 'On track' : `${notDoneCount} missed`;
+      goalBalanceSub = notDoneCount === 0 ? 'Zero missed days' : `Missed: ${missedDayNames.join(', ')}`;
+      goalBalanceTone = notDoneCount === 0 ? 'positive' : 'warning';
+    }
   } else {
     const isWeeklyTimedHabit = Boolean(
       matchedHabit && habitMode === 'timed' && getHabitFrequency(matchedHabit) === 'weekly'
@@ -530,6 +567,8 @@ export function computeDataRepresentation(
       ? `${periodCounterTotal.toLocaleString()} ${matchedHabit.unitLabel || 'units'} logged`
       : matchedHabit && habitMode === 'tick'
       ? `${nonTimedPeriodEntries.length} check-off${nonTimedPeriodEntries.length === 1 ? '' : 's'}`
+      : matchedHabit && habitMode === 'subhabits'
+      ? `${doneCount} active day${doneCount === 1 ? '' : 's'}`
       : nonTimedPeriodEntries.length > 0 && base.totalMinutes === 0
       ? `${nonTimedPeriodEntries.length} non-timed log${nonTimedPeriodEntries.length === 1 ? '' : 's'}`
       : undefined;
@@ -539,6 +578,8 @@ export function computeDataRepresentation(
       ? `${periodCounterTotal.toLocaleString()} ${matchedHabit.unitLabel || 'units'}`
       : matchedHabit && habitMode === 'tick' && base.totalMinutes === 0
       ? `${nonTimedPeriodEntries.length} check-off${nonTimedPeriodEntries.length === 1 ? '' : 's'}`
+      : matchedHabit && habitMode === 'subhabits' && base.totalMinutes === 0
+      ? `${effectivenessPct}%`
       : base.totalLabel;
 
   const metricValues: Record<ProgressMetricId, ProgressSummaryCard> = {
@@ -552,7 +593,7 @@ export function computeDataRepresentation(
         lensId === 'attendance' && timeframe === 'hours'
           ? matchedHabit && habitMode === 'counter'
             ? `${weekEntries.reduce((s, e) => s + getEntryCounterAmount(e), 0).toLocaleString()} ${matchedHabit.unitLabel || 'units'}`
-            : matchedHabit && habitMode === 'tick'
+            : matchedHabit && (habitMode === 'tick' || habitMode === 'subhabits')
             ? `${doneCount} / ${Math.max(1, elapsedCount)} days`
             : formatMinutesHm(weekTimedMinutes)
           : totalDisplayValue,

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnchoredPopover } from './AnchoredPopover';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import {
   createSubtask,
@@ -108,6 +109,7 @@ export const TaskBoardTab: React.FC<TaskBoardTabProps> = ({
   const columnRefs = useRef<Partial<Record<TaskBoardColumnId, HTMLDivElement | null>>>({});
   const datePopoverRef = useRef<HTMLDivElement | null>(null);
   const dateButtonRef = useRef<HTMLButtonElement | null>(null);
+  const moveMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const editInputRef = useRef<HTMLInputElement | null>(null);
   const skipBlurSaveRef = useRef(false);
   const undoTimerRef = useRef<number | null>(null);
@@ -163,7 +165,7 @@ export const TaskBoardTab: React.FC<TaskBoardTabProps> = ({
   }, [isDatePopoverOpen]);
 
   useEffect(() => {
-    if (!isDatePopoverOpen && !moveMenuTaskId) return;
+    if (!isDatePopoverOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -173,14 +175,10 @@ export const TaskBoardTab: React.FC<TaskBoardTabProps> = ({
       ) {
         setIsDatePopoverOpen(false);
       }
-      if (moveMenuTaskId && !target?.closest('[data-move-menu]')) {
-        setMoveMenuTaskId(null);
-      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsDatePopoverOpen(false);
-        setMoveMenuTaskId(null);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -189,7 +187,7 @@ export const TaskBoardTab: React.FC<TaskBoardTabProps> = ({
       document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isDatePopoverOpen, moveMenuTaskId]);
+  }, [isDatePopoverOpen]);
 
   useEffect(() => {
     if (!editingTaskId) return;
@@ -873,8 +871,9 @@ export const TaskBoardTab: React.FC<TaskBoardTabProps> = ({
                     <div className="relative" data-move-menu>
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
                           playDeskClick();
+                          moveMenuTriggerRef.current = e.currentTarget;
                           setMoveMenuTaskId(isMenuOpen ? null : task.id);
                         }}
                         aria-expanded={isMenuOpen}
@@ -883,39 +882,6 @@ export const TaskBoardTab: React.FC<TaskBoardTabProps> = ({
                         <MoveRight className="w-3 h-3 text-emerald-400 shrink-0" />
                         <span>Move to...</span>
                       </button>
-
-                      {isMenuOpen && (
-                        <div
-                          role="menu"
-                          aria-label={`Move "${task.title}" to column`}
-                          className={`absolute left-0 bottom-8 z-30 w-40 rounded-xl border p-1.5 shadow-2xl space-y-0.5 ${
-                            isAmoledTheme
-                              ? 'bg-black border-white/30'
-                              : 'bg-[var(--surface-panel)] border-zinc-700/90'
-                          }`}
-                        >
-                          {COLUMNS.map((dest) => {
-                            const isCurrent = dest.id === colMeta.id;
-                            return (
-                              <button
-                                key={dest.id}
-                                type="button"
-                                role="menuitem"
-                                disabled={isCurrent}
-                                onClick={() => moveTaskToColumn(task.id, dest.id)}
-                                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors ${
-                                  isCurrent
-                                    ? 'opacity-45 cursor-default text-zinc-400'
-                                    : 'text-zinc-100 hover:bg-zinc-900 cursor-pointer'
-                                }`}
-                              >
-                                <span>{dest.label}</span>
-                                {isCurrent && <Check className="w-3 h-3" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -1295,6 +1261,48 @@ export const TaskBoardTab: React.FC<TaskBoardTabProps> = ({
       <div className="hidden md:grid md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
         {COLUMNS.map((col) => renderColumn(col))}
       </div>
+
+      {/* Portal Column Move Menu */}
+      <AnchoredPopover
+        isOpen={!!moveMenuTaskId}
+        anchorRef={moveMenuTriggerRef}
+        onClose={() => setMoveMenuTaskId(null)}
+        align="left"
+        widthPx={172}
+        className={`rounded-xl border p-1.5 shadow-2xl space-y-0.5 ${
+          isAmoledTheme
+            ? 'bg-black border-white/30'
+            : 'bg-[var(--surface-panel)] border-zinc-700/90'
+        }`}
+      >
+        {(() => {
+          const activeTask = moveMenuTaskId
+            ? tasks.find((t) => t.id === moveMenuTaskId)
+            : null;
+          if (!activeTask) return null;
+          const activeCol = getTaskBoardColumn(activeTask, todayYmd);
+          return COLUMNS.map((dest) => {
+            const isCurrent = dest.id === activeCol;
+            return (
+              <button
+                key={dest.id}
+                type="button"
+                role="menuitem"
+                disabled={isCurrent}
+                onClick={() => moveTaskToColumn(activeTask.id, dest.id)}
+                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors ${
+                  isCurrent
+                    ? 'opacity-45 cursor-default text-zinc-400'
+                    : 'text-zinc-100 hover:bg-zinc-900 cursor-pointer'
+                }`}
+              >
+                <span>{dest.label}</span>
+                {isCurrent && <Check className="w-3 h-3" />}
+              </button>
+            );
+          });
+        })()}
+      </AnchoredPopover>
 
       {/* Floating Drag Pill Portal */}
       {dragState?.isDragging &&

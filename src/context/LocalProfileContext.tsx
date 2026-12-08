@@ -3,7 +3,7 @@ import { readLocalAsync, readLocalSync, STORAGE_KEYS, writeLocalData } from '../
 import { formatLocalYMD } from '../lib/sessionRollover';
 import { UserProfile } from '../types/tracker';
 
-import { computeLevelFromTotalXp } from '../lib/xpLedger';
+import { clampTotalXp, computeLevelFromTotalXp } from '../lib/xpLedger';
 
 interface LocalProfileContextType {
   profile: UserProfile;
@@ -69,10 +69,10 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
             const prevUpdated = parseIsoMs(prev.updatedAt);
             const loadedUpdated = parseIsoMs(normalized.updatedAt);
             // Keep whichever version is newer, or prefer the one with recorded XP if same/fresh mount
-            if (prevUpdated > loadedUpdated && prev.totalXp > 0) {
+            if (prevUpdated > loadedUpdated && prev.totalXp !== 0) {
               return prev;
             }
-            if (loaded.totalXp === undefined && prev.totalXp > 0) {
+            if (loaded.totalXp === undefined && prev.totalXp !== 0) {
               return prev;
             }
             return normalized;
@@ -108,7 +108,7 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const addXp = (amount: number) => {
     setProfile((prev) => {
-      const newXp = Math.max(0, Math.round((prev.totalXp || 0) + amount));
+      const newXp = clampTotalXp((prev.totalXp || 0) + amount);
       // Monotonic level rule: level can go up when totalXp exceeds higher thresholds, never down.
       const newLevel = Math.max(1, prev.level || 1, computeLevelFromTotalXp(newXp));
       if (newXp === prev.totalXp && newLevel === prev.level) {
@@ -126,10 +126,10 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const syncXpAndLevel = (totalXp: number, minLevel = 1) => {
-    const safeXp = Math.max(0, Math.round(Number.isFinite(totalXp) ? totalXp : 0));
+    const safeXp = clampTotalXp(Number.isFinite(totalXp) ? totalXp : 0);
     setProfile((prev) => {
       const safeLevel = Math.max(1, prev.level || 1, minLevel, computeLevelFromTotalXp(safeXp));
-      if (safeXp === (prev.totalXp || 0) && safeLevel === (prev.level || 1)) {
+      if (safeXp === Math.round(prev.totalXp || 0) && safeLevel === (prev.level || 1)) {
         return prev;
       }
       const updated: UserProfile = {
