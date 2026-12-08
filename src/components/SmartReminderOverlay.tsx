@@ -6,11 +6,14 @@ import {
   playTimetableAlertChime,
 } from '../lib/audioAlert';
 import {
-  dispatchDesktopNotification,
+  broadcastReminderToPopOut,
+  getDesktopNotificationSupport,
   getTimePartsInZone,
   isWithinQuietHours,
   NotificationRouteTarget,
   shouldDispatchReminderKey,
+  subscribePopOutReminderAction,
+  tryDispatchDesktopNotification,
 } from '../lib/desktopNotifications';
 import {
   formatDurationCompact,
@@ -54,6 +57,8 @@ interface SmartReminderOverlayProps {
   periods: TimetablePeriod[];
   completedOccurrenceKeys?: string[];
   settings: SmartReminderSettings;
+  onUpdateSettings?: (next: SmartReminderSettings) => void;
+  onOpenReminderSettings?: () => void;
   onResumeFocusFromBreak: (ctx: { type: EntryType; topic: string; habitId?: string }) => void;
   onNavigateTarget?: (target: NotificationRouteTarget) => void;
   previewSignal?: { nonce: number; kind: ReminderPreviewKind } | null;
@@ -75,11 +80,14 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   periods,
   completedOccurrenceKeys = [],
   settings,
+  onUpdateSettings,
+  onOpenReminderSettings,
   onResumeFocusFromBreak,
   onNavigateTarget,
   previewSignal,
 }) => {
   const [alerts, setAlerts] = useState<ActiveReminderAlert[]>([]);
+  const [desktopNote, setDesktopNote] = useState<string | null>(null);
 
   const lastFocusRef = useRef<FocusContextMemory>({
     type: 'study',
@@ -94,6 +102,46 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   const firedTimetableKeysRef = useRef<Set<string>>(new Set());
   const snoozedUntilRef = useRef<Record<string, number>>({});
   const dedupRegistryRef = useRef<Map<string, number>>(new Map());
+  const alertsRef = useRef<ActiveReminderAlert[]>(alerts);
+  alertsRef.current = alerts;
+
+  // Broadcast active in-app reminder to any open Document Picture-in-Picture pop-out window
+  useEffect(() => {
+    const top = alerts[0];
+    if (!top) {
+      broadcastReminderToPopOut(null);
+      return;
+    }
+    broadcastReminderToPopOut({
+      id: top.id,
+      kind: top.kind,
+      title: top.title,
+      message: top.message,
+      actionLabel: top.actionLabel,
+      routeTarget: top.routeTarget,
+    });
+  }, [alerts]);
+
+  // Listen for actions clicked inside the popped-out Document PiP floating window
+  useEffect(() => {
+    return subscribePopOutReminderAction(({ id, action }) => {
+      const target = alertsRef.current.find((a) => a.id === id);
+      if (!target) return;
+      if (action === 'dismiss') {
+        setAlerts((prev) => prev.filter((a) => a.id !== id));
+      } else if (action === 'snooze_5m') {
+        snoozedUntilRef.current[target.kind] = Date.now() + 5 * 60000;
+        setAlerts((prev) => prev.filter((a) => a.id !== id));
+      } else if (action === 'open') {
+        if (target.onAction) {
+          target.onAction();
+        } else {
+          onNavigateTarget?.(getDefaultRouteTarget(target));
+        }
+        setAlerts((prev) => prev.filter((a) => a.id !== id));
+      }
+    });
+  }, [onNavigateTarget]);
 
   // Listen to Service Worker Snooze/Dismiss/Click messages if controlling SW is active
   useEffect(() => {
@@ -181,9 +229,10 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     }
 
     const routeTarget = getDefaultRouteTarget(alert);
+    setDesktopNote(null);
 
     if (settings.browserNotificationsEnabled) {
-      void dispatchDesktopNotification({
+      void tryDispatchDesktopNotification({
         id: alert.id,
         dedupKey,
         title: alert.title,
@@ -191,7 +240,12 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         kind: alert.kind,
         periodId: alert.periodId,
         routeTarget,
+        renotify: true,
         onNavigate: onNavigateTarget,
+      }).then((res) => {
+        if (res.status === 'unavailable' && res.reason) {
+          setDesktopNote(res.reason);
+        }
       });
     }
 
@@ -488,7 +542,49 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
   };
 
+  const handleQuickEnableDesktop = async (alert: ActiveReminderAlert) => {
+    playDeskClick();
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setDesktopNote(getDesktopNotificationSupport().setupHelp);
+      return;
+    }
+    try {
+      let perm = Notification.permission;
+      if (perm === 'default') {
+        perm = await Notification.requestPermission();
+      }
+      if (perm === 'granted') {
+        onUpdateSettings?.({
+          ...settings,
+          browserNotificationsEnabled: true,
+        });
+        setDesktopNote(null);
+        const res = await tryDispatchDesktopNotification({
+          id: `${alert.id}_now`,
+          dedupKey: `${alert.dedupKey || alert.id}_now_${Date.now()}`,
+          title: alert.title,
+          body: alert.message,
+          kind: alert.kind,
+          periodId: alert.periodId,
+          routeTarget: getDefaultRouteTarget(alert),
+          onNavigate: onNavigateTarget,
+        });
+        if (res.status === 'unavailable' && res.reason) {
+          setDesktopNote(res.reason);
+        }
+      } else {
+        setDesktopNote(getDesktopNotificationSupport().setupHelp);
+      }
+    } catch {
+      setDesktopNote(getDesktopNotificationSupport().setupHelp);
+    }
+  };
+
   if (alerts.length === 0) return null;
+
+  const notifSupport = getDesktopNotificationSupport();
+  const needsDesktopSetup =
+    !settings.browserNotificationsEnabled || notifSupport.permission !== 'granted';
 
   return (
     <div
@@ -545,6 +641,52 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
+
+            {(needsDesktopSetup || desktopNote) && (
+              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/75 px-2.5 py-2 space-y-1.5">
+                <p className="text-[10.5px] font-sans text-zinc-400 leading-snug">
+                  {desktopNote ||
+                    (notifSupport.inIframe && notifSupport.permission !== 'granted'
+                      ? 'Showing in-app: embedded preview frames block OS desktop notifications.'
+                      : !settings.browserNotificationsEnabled
+                      ? 'Desktop OS notifications are currently turned off.'
+                      : notifSupport.setupHelp)}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {notifSupport.supported && notifSupport.permission !== 'denied' && onUpdateSettings && (
+                    <button
+                      type="button"
+                      onClick={() => void handleQuickEnableDesktop(alert)}
+                      className="text-[10.5px] font-semibold text-emerald-300 hover:text-emerald-200 underline cursor-pointer"
+                    >
+                      Enable desktop popups
+                    </button>
+                  )}
+                  {notifSupport.inIframe && typeof window !== 'undefined' && (
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[10.5px] font-semibold text-cyan-300 hover:text-cyan-200 underline"
+                    >
+                      Open in browser tab
+                    </a>
+                  )}
+                  {onOpenReminderSettings && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        onOpenReminderSettings();
+                      }}
+                      className="text-[10.5px] text-zinc-400 hover:text-white underline cursor-pointer ml-auto"
+                    >
+                      Reminder settings
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-end gap-2">
               <button

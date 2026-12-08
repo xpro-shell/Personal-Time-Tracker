@@ -24,6 +24,7 @@ export interface DesktopNotificationSupport {
   supported: boolean;
   permission: NotificationPermission | 'unsupported';
   inSecureContext: boolean;
+  inIframe: boolean;
   setupHelp: string;
 }
 
@@ -36,7 +37,31 @@ export interface DispatchNotificationInput {
   periodId?: string;
   routeTarget?: NotificationRouteTarget;
   cooldownMs?: number;
+  renotify?: boolean;
   onNavigate?: (target: NotificationRouteTarget) => void;
+}
+
+export interface DispatchNotificationResult {
+  status: 'dispatched' | 'deduped' | 'unavailable';
+  reason?: string;
+}
+
+export interface PopOutReminderPayload {
+  id: string;
+  kind: DispatchNotificationInput['kind'];
+  title: string;
+  message: string;
+  actionLabel?: string;
+  routeTarget?: NotificationRouteTarget;
+}
+
+export function isEmbeddedIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
 }
 
 const WEEKDAY_TO_INDEX: Record<string, number> = {
@@ -201,16 +226,20 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
       supported: false,
       permission: 'unsupported',
       inSecureContext: false,
+      inIframe: false,
       setupHelp: 'Desktop notifications require a browser environment.',
     };
   }
 
   const inSecureContext = window.isSecureContext !== false;
+  const inIframe = isEmbeddedIframe();
+
   if (!('Notification' in window)) {
     return {
       supported: false,
       permission: 'unsupported',
       inSecureContext,
+      inIframe,
       setupHelp:
         'Desktop notifications are unavailable in this browser or view. In-app reminders remain active as a fallback.',
     };
@@ -222,8 +251,10 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
       supported: true,
       permission,
       inSecureContext,
-      setupHelp:
-        'Notifications are blocked for this site. Open your browser lock/site-settings icon next to the address bar, set Notifications to Allow, then toggle this back on. Native appearance is controlled by your operating system.',
+      inIframe,
+      setupHelp: inIframe
+        ? 'Notifications are blocked inside this embedded preview frame. Open this app directly in its own browser tab, allow Notifications for the site, then turn Desktop notifications on.'
+        : 'Notifications are blocked for this site. Open your browser lock/site-settings icon next to the address bar, set Notifications to Allow, then toggle this back on. Native appearance is controlled by your operating system.',
     };
   }
 
@@ -232,8 +263,10 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
       supported: true,
       permission,
       inSecureContext,
-      setupHelp:
-        'Enable Desktop Notifications and accept your browser permission prompt. Your operating system controls native banner layout and colors.',
+      inIframe,
+      setupHelp: inIframe
+        ? 'Permission has not been granted yet, and browsers often block notification prompts inside embedded preview frames. Open the app in its own browser tab if the browser prompt does not appear.'
+        : 'Enable Desktop Notifications and accept your browser permission prompt. Your operating system controls native banner layout and colors.',
     };
   }
 
@@ -241,34 +274,54 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
     supported: true,
     permission,
     inSecureContext,
+    inIframe,
     setupHelp:
       'Active. Reminders use native OS notifications outside quiet hours; your operating system controls native banner appearance.',
   };
 }
 
-export async function dispatchDesktopNotification(
+function resolveNotificationIconUrl(): string {
+  if (typeof window === 'undefined') return APP_NOTIFICATION_ICON;
+  try {
+    return new URL(APP_NOTIFICATION_ICON, window.location.origin).href;
+  } catch {
+    return APP_NOTIFICATION_ICON;
+  }
+}
+
+export async function tryDispatchDesktopNotification(
   input: DispatchNotificationInput,
   dedupRegistry?: Map<string, number>,
   nowMs = Date.now()
-): Promise<'dispatched' | 'deduped' | 'unavailable'> {
-  if (
-    typeof window === 'undefined' ||
-    !('Notification' in window) ||
-    Notification.permission !== 'granted'
-  ) {
-    return 'unavailable';
+): Promise<DispatchNotificationResult> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return { status: 'unavailable', reason: 'Desktop Notification API is unsupported in this browser.' };
+  }
+
+  if (Notification.permission !== 'granted') {
+    const inIframe = isEmbeddedIframe();
+    return {
+      status: 'unavailable',
+      reason:
+        Notification.permission === 'denied'
+          ? inIframe
+            ? 'Blocked inside this embedded preview frame. Open the app in its own tab to allow OS notifications.'
+            : 'Notification permission is denied in browser site settings.'
+          : 'Notification permission is not granted yet.',
+    };
   }
 
   if (
     dedupRegistry &&
     !shouldDispatchReminderKey(dedupRegistry, input.dedupKey, nowMs, input.cooldownMs)
   ) {
-    return 'deduped';
+    return { status: 'deduped' };
   }
 
   const title = formatShortNotificationBody(`${APP_NOTIFICATION_TITLE} · ${input.title}`, 80);
   const body = formatShortNotificationBody(input.body, 140);
   const routeTarget = input.routeTarget || { tab: 'desk' };
+  const iconUrl = resolveNotificationIconUrl();
 
   const notifData = {
     id: input.id,
@@ -279,17 +332,19 @@ export async function dispatchDesktopNotification(
   };
 
   try {
-    // Only use ServiceWorker showNotification when an active controlling SW is present so actions & click messages work end-to-end
+    // Prefer active controlling Service Worker when present so OS Snooze/Dismiss action buttons work
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg && typeof reg.showNotification === 'function') {
         const swOptions: NotificationOptions & {
           actions?: Array<{ action: string; title: string }>;
+          renotify?: boolean;
         } = {
           body,
-          icon: APP_NOTIFICATION_ICON,
-          badge: APP_NOTIFICATION_ICON,
+          icon: iconUrl,
+          badge: iconUrl,
           tag: input.dedupKey,
+          renotify: input.renotify ?? true,
           data: notifData,
           actions: [
             { action: 'snooze_5m', title: 'Snooze 5m' },
@@ -297,18 +352,18 @@ export async function dispatchDesktopNotification(
           ],
         };
         await reg.showNotification(title, swOptions);
-        return 'dispatched';
+        return { status: 'dispatched' };
       }
     }
   } catch {
-    // Fall back gracefully to standard Web Notification below
+    // Fall back cleanly to standard Web Notification API below
   }
 
   try {
     const notif = new Notification(title, {
       body,
-      icon: APP_NOTIFICATION_ICON,
-      badge: APP_NOTIFICATION_ICON,
+      icon: iconUrl,
+      badge: iconUrl,
       tag: input.dedupKey,
       data: notifData,
     });
@@ -321,8 +376,63 @@ export async function dispatchDesktopNotification(
       input.onNavigate?.(routeTarget);
       notif.close();
     };
-    return 'dispatched';
-  } catch {
-    return 'unavailable';
+    return { status: 'dispatched' };
+  } catch (err) {
+    return {
+      status: 'unavailable',
+      reason:
+        err instanceof Error && err.message
+          ? err.message
+          : 'Browser blocked desktop notification creation.',
+    };
   }
+}
+
+export async function dispatchDesktopNotification(
+  input: DispatchNotificationInput,
+  dedupRegistry?: Map<string, number>,
+  nowMs = Date.now()
+): Promise<'dispatched' | 'deduped' | 'unavailable'> {
+  const res = await tryDispatchDesktopNotification(input, dedupRegistry, nowMs);
+  return res.status;
+}
+
+const POPOUT_REMINDER_EVENT = 'ptt:popout-reminder';
+const POPOUT_REMINDER_ACTION_EVENT = 'ptt:popout-reminder-action';
+
+export function broadcastReminderToPopOut(payload: PopOutReminderPayload | null): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(POPOUT_REMINDER_EVENT, { detail: payload }));
+}
+
+export function subscribePopOutReminder(
+  listener: (payload: PopOutReminderPayload | null) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (e: Event) => {
+    const custom = e as CustomEvent<PopOutReminderPayload | null>;
+    listener(custom.detail ?? null);
+  };
+  window.addEventListener(POPOUT_REMINDER_EVENT, handler);
+  return () => window.removeEventListener(POPOUT_REMINDER_EVENT, handler);
+}
+
+export function dispatchPopOutReminderAction(detail: {
+  id: string;
+  action: 'open' | 'snooze_5m' | 'dismiss';
+}): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(POPOUT_REMINDER_ACTION_EVENT, { detail }));
+}
+
+export function subscribePopOutReminderAction(
+  listener: (detail: { id: string; action: 'open' | 'snooze_5m' | 'dismiss' }) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (e: Event) => {
+    const custom = e as CustomEvent<{ id: string; action: 'open' | 'snooze_5m' | 'dismiss' }>;
+    if (custom.detail) listener(custom.detail);
+  };
+  window.addEventListener(POPOUT_REMINDER_ACTION_EVENT, handler);
+  return () => window.removeEventListener(POPOUT_REMINDER_ACTION_EVENT, handler);
 }

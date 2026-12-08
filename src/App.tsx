@@ -4373,6 +4373,11 @@ export default function App() {
         periods={timetableState.periods}
         completedOccurrenceKeys={timetableState.completedOccurrenceKeys}
         settings={smartReminderSettings}
+        onUpdateSettings={handleUpdateReminderSettings}
+        onOpenReminderSettings={() => {
+          setSettingsInitialTab('reminders');
+          setIsSettingsOpen(true);
+        }}
         onResumeFocusFromBreak={(ctx) =>
           handleStartSession(ctx.type, ctx.topic, ctx.habitId)
         }

@@ -55,6 +55,7 @@ import {
   getDesktopNotificationSupport,
   getTimePartsInZone,
   resolveEffectiveTimeZone,
+  tryDispatchDesktopNotification,
 } from '../lib/desktopNotifications';
 import { exportAllLocalData, importAllLocalData } from '../lib/localDb';
 import {
@@ -385,7 +386,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 }) => {
   const { profile } = useLocalProfile();
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab || 'layout');
-  const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
+  const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
+    reminderChannels: true,
+  });
   const toggleMenu = (key: string) =>
     setOpenMenus((prev) => ({ ...prev, [key]: !prev[key] }));
   const [softwareSizeLabel, setSoftwareSizeLabel] = useState<string>('—');
@@ -487,6 +490,27 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   const notifSupport = getDesktopNotificationSupport();
 
+  const sendDesktopNotificationCheck = async (title: string, body: string) => {
+    const res = await tryDispatchDesktopNotification({
+      id: `desktop_test_${Date.now()}`,
+      dedupKey: `desktop_test_${Date.now()}`,
+      title,
+      body,
+      kind: 'timetable_period',
+      routeTarget: { tab: 'desk', sectionId: 'section-study' },
+      renotify: true,
+    });
+    if (res.status === 'dispatched') {
+      setNotifExplanation(
+        'Sent native desktop notification. If your OS hides banners, check system Focus / Do Not Disturb settings.'
+      );
+    } else if (res.reason) {
+      setNotifExplanation(res.reason);
+    } else {
+      setNotifExplanation(getDesktopNotificationSupport().setupHelp);
+    }
+  };
+
   const handleToggleBrowserNotifications = async () => {
     playDeskClick();
     setNotifExplanation(null);
@@ -517,6 +541,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           ...reminderSettings,
           browserNotificationsEnabled: true,
         });
+        await sendDesktopNotificationCheck(
+          'Desktop alerts active',
+          'Reminders will appear via your operating system notifications.'
+        );
       } else {
         onUpdateReminderSettings({
           ...reminderSettings,
@@ -529,7 +557,40 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         ...reminderSettings,
         browserNotificationsEnabled: false,
       });
-      setNotifExplanation('Could not enable desktop notifications in this browser. In-app reminders remain active.');
+      setNotifExplanation(
+        'Could not enable desktop notifications in this view. Open in your own browser tab or keep using in-app / floating pop-out reminders.'
+      );
+    }
+  };
+
+  const handleTestDesktopNotificationNow = async () => {
+    playDeskClick();
+    setNotifExplanation(null);
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifExplanation(getDesktopNotificationSupport().setupHelp);
+      return;
+    }
+    try {
+      let perm = Notification.permission;
+      if (perm === 'default') {
+        perm = await Notification.requestPermission();
+      }
+      if (perm === 'granted') {
+        if (!reminderSettings.browserNotificationsEnabled) {
+          onUpdateReminderSettings({
+            ...reminderSettings,
+            browserNotificationsEnabled: true,
+          });
+        }
+        await sendDesktopNotificationCheck(
+          'Sample Desktop Reminder',
+          'Desktop notifications are working for your Personal Time Tracker.'
+        );
+      } else {
+        setNotifExplanation(getDesktopNotificationSupport().setupHelp);
+      }
+    } catch {
+      setNotifExplanation(getDesktopNotificationSupport().setupHelp);
     }
   };
 
@@ -1698,7 +1759,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                             />
                           </button>
                         </div>
-                        <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2 space-y-1">
+                        <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2 space-y-2">
                           <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono">
                             <span className="text-zinc-400">Permission</span>
                             <span
@@ -1711,11 +1772,31 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                               }
                             >
                               {notifSupport.permission}
+                              {notifSupport.inIframe ? ' · embedded frame' : ''}
                             </span>
                           </div>
                           <p className="text-[11px] font-sans text-zinc-400 leading-snug">
                             {notifExplanation || notifSupport.setupHelp}
                           </p>
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleTestDesktopNotificationNow()}
+                              className="px-2.5 py-1 rounded-md border border-zinc-700 bg-zinc-900 hover:border-emerald-400/60 text-[11px] font-medium text-zinc-100 cursor-pointer transition-colors"
+                            >
+                              Send test desktop popup
+                            </button>
+                            {notifSupport.inIframe && typeof window !== 'undefined' && (
+                              <a
+                                href={window.location.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-[11px] font-medium text-cyan-200"
+                              >
+                                Open in browser tab
+                              </a>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -2287,8 +2368,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     Test Timetable
                   </button>
                 </div>
-                <p className="text-[11px] font-sans text-zinc-400">
-                  Reminders work while the app is open (in a tab or installed app).
+                <p className="text-[11px] font-sans text-zinc-400 leading-snug">
+                  Tests trigger the in-app card, the floating pop-out window (if open), and a native OS desktop notification when Desktop notifications are allowed.
                 </p>
               </SettingsDropdownCard>
             </div>

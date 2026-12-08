@@ -25,10 +25,13 @@ import {
   stopResetStopwatchState,
 } from '../clockTools';
 import {
+  getDesktopNotificationSupport,
   getTimePartsInZone,
+  isEmbeddedIframe,
   isWithinQuietHours,
   resolveEffectiveTimeZone,
   shouldDispatchReminderKey,
+  tryDispatchDesktopNotification,
 } from '../desktopNotifications';
 import { readSmartReminderSettings } from '../timetableAndWorkspace';
 import { computeDayPiggybankEstimate } from '../xpLedger';
@@ -63,13 +66,26 @@ test('Desktop reminders: timezone parts diverge cleanly across UTC/Tokyo/LA boun
   assert.equal(resolveEffectiveTimeZone('Europe/London'), 'Europe/London');
 });
 
-test('Desktop reminders: deduplication prevents duplicate bursts within cooldown window', () => {
+test('Desktop reminders: deduplication and support diagnostics behave safely when Notification API is unavailable', async () => {
   const reg = new Map<string, number>();
   const t0 = 1_700_000_000_000;
   assert.equal(shouldDispatchReminderKey(reg, 'tt:2026-12-08::p1', t0, 60_000), true);
   assert.equal(shouldDispatchReminderKey(reg, 'tt:2026-12-08::p1', t0 + 10_000, 60_000), false);
   assert.equal(shouldDispatchReminderKey(reg, 'tt:2026-12-08::p2', t0 + 10_000, 60_000), true);
   assert.equal(shouldDispatchReminderKey(reg, 'tt:2026-12-08::p1', t0 + 61_000, 60_000), true);
+
+  assert.equal(isEmbeddedIframe(), false);
+  const support = getDesktopNotificationSupport();
+  assert.equal(support.permission, 'unsupported');
+  const dispatchRes = await tryDispatchDesktopNotification({
+    id: 'test_1',
+    dedupKey: 'test_1',
+    title: 'Sample',
+    body: 'Body',
+    kind: 'timetable_period',
+  });
+  assert.equal(dispatchRes.status, 'unavailable');
+  assert.ok(dispatchRes.reason && dispatchRes.reason.length > 0);
 });
 
 test('Clock tools: countdown and stopwatch remain timestamp-accurate across pause, resume & background jumps', () => {
