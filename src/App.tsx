@@ -650,7 +650,7 @@ export default function App() {
     } catch {
       // ignore storage failure
     }
-    return 'emerald';
+    return 'pearl';
   });
 
   const [studioTextStyle, setStudioTextStyle] = useState<StudioTextStyleId>(() => {
@@ -704,7 +704,7 @@ export default function App() {
   useEffect(() => {
     const isPearl = studioTheme === 'pearl';
     const bgColor = isPearl
-      ? '#fbf7f9'
+      ? '#faf5f7'
       : studioTheme === 'amoled'
       ? '#000000'
       : studioTheme === 'cosmic'
@@ -717,7 +717,7 @@ export default function App() {
     rootEl.style.colorScheme = isPearl ? 'light' : 'dark';
     rootEl.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
-    document.body.style.color = isPearl ? '#2b1624' : studioTheme === 'amoled' ? '#ffffff' : '#f4f4f5';
+    document.body.style.color = isPearl ? '#1f0e19' : studioTheme === 'amoled' ? '#ffffff' : '#f4f4f5';
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
       themeMeta.setAttribute('content', bgColor);
@@ -1063,8 +1063,10 @@ export default function App() {
                   t === 'pearl'
                 ) {
                   setStudioTheme(t);
-                } else if (t) {
-                  setStudioTheme('emerald');
+                } else if (!t) {
+                  setStudioTheme('pearl');
+                } else {
+                  setStudioTheme('pearl');
                 }
                 if (
                   f === 'auto' ||
@@ -4423,7 +4425,11 @@ export default function App() {
       />
 
       {/* First-Open After Software Update Changelog */}
-      <WhatsNewModal isOpen={isWhatsNewOpen} onClose={handleCloseWhatsNew} />
+      <WhatsNewModal
+        isOpen={isWhatsNewOpen}
+        onClose={handleCloseWhatsNew}
+        studioTheme={studioTheme}
+      />
 
       {/* Custom Habits Management Modal */}
       <CustomHabitsManager

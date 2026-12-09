@@ -83,7 +83,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
   const isCosmic = studioTheme === 'cosmic';
 
   const cardShellCls = isPearl
-    ? 'bg-[#ffffff] border-[#e6d3dc] text-[#2b1624] shadow-sm'
+    ? 'bg-[#ffffff] border-[#d5b4c4] text-[#1f0e19] shadow-[0_2px_12px_-4px_rgba(136,19,55,0.12)]'
     : isAmoled
     ? 'bg-[#030506] border-amber-400/30 text-white'
     : isCosmic
@@ -91,26 +91,26 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
     : 'bg-[var(--surface-card)] border-amber-400/30 text-zinc-100';
 
   const subCardCls = isPearl
-    ? 'bg-[#fffbeb]/80 border-amber-300/80'
+    ? 'bg-[#f5ebf0] border-[#d5b4c4]'
     : isAmoled
     ? 'bg-[#080a0c] border-white/15'
     : 'bg-zinc-950/75 border-zinc-800/90';
 
-  const primaryTextCls = isPearl ? 'text-[#2b1624]' : 'text-white';
-  const mutedTextCls = isPearl ? 'text-[#73485c]' : 'text-zinc-400';
-  const goldTextCls = isPearl ? 'text-amber-700' : 'text-amber-300';
+  const primaryTextCls = isPearl ? 'text-[#1f0e19]' : 'text-white';
+  const mutedTextCls = isPearl ? 'text-[#4d2f42]' : 'text-zinc-400';
+  const goldTextCls = isPearl ? 'text-[#92400e]' : 'text-amber-300';
   const goldBadgeCls = isPearl
-    ? 'bg-amber-100 border-amber-400 text-amber-800'
+    ? 'bg-[#fef3c7] border-[#d97706]/55 text-[#78350f] font-semibold'
     : 'bg-amber-400/15 border-amber-400/55 text-amber-300';
 
   // SVG Donut ring metrics (r = 52 => circumference ~= 326.73)
   const r = 52;
   const c = 2 * Math.PI * r;
   const segments = [
-    { pct: 42, color: '#fbbf24', label: 'Deep Work · 42%' },
-    { pct: 28, color: '#38bdf8', label: 'Browser · 28%' },
-    { pct: 16, color: '#34d399', label: 'Workspace · 16%' },
-    { pct: 14, color: '#fb7185', label: 'Leisure · 14%' },
+    { pct: 42, color: isPearl ? '#d97706' : '#fbbf24', label: 'Deep Work · 42%' },
+    { pct: 28, color: isPearl ? '#0284c7' : '#38bdf8', label: 'Browser · 28%' },
+    { pct: 16, color: isPearl ? '#059669' : '#34d399', label: 'Workspace · 16%' },
+    { pct: 14, color: isPearl ? '#e11d48' : '#fb7185', label: 'Leisure · 14%' },
   ];
   let cumulativePct = 0;
 
@@ -120,7 +120,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
       <section
         className={`relative overflow-hidden rounded-2xl border p-5 sm:p-6 ${
           isPearl
-            ? 'bg-gradient-to-br from-[#fffbeb] via-[#ffffff] to-[#fef3c7]/60 border-amber-400/70'
+            ? 'bg-gradient-to-br from-[#fffdf7] via-[#ffffff] to-[#fdf2f6] border-[#d5b4c4] shadow-[0_2px_12px_-4px_rgba(136,19,55,0.12)]'
             : 'bg-gradient-to-br from-amber-500/12 via-[var(--surface-panel)] to-yellow-500/5 border-amber-400/45 shadow-[0_0_40px_-14px_rgba(251,191,36,0.35)]'
         }`}
       >
@@ -135,7 +135,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
             <div
               className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
                 isPearl
-                  ? 'bg-amber-100 border-amber-400 text-amber-700'
+                  ? 'bg-[#fef3c7] border-[#d97706]/55 text-[#92400e]'
                   : 'bg-amber-400/15 border-amber-400/50 text-amber-300 shadow-[0_0_18px_-4px_rgba(251,191,36,0.5)]'
               }`}
             >
@@ -147,7 +147,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
                   Screen Time
                 </h1>
                 <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11px] font-mono font-semibold uppercase tracking-wider ${goldBadgeCls}`}
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11px] font-mono uppercase tracking-wider ${goldBadgeCls}`}
                 >
                   <Sparkles className="w-3 h-3 shrink-0" />
                   <span>Coming Soon</span>
@@ -160,13 +160,13 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
           </div>
 
           <div
-            className={`px-3 py-2 rounded-xl border text-left sm:text-right shrink-0 ${
+            className={`px-3.5 py-2.5 rounded-xl border text-left sm:text-right shrink-0 ${
               isPearl
-                ? 'bg-white/90 border-amber-300 text-amber-900'
+                ? 'bg-[#f5ebf0] border-[#d5b4c4] text-[#1f0e19]'
                 : 'bg-zinc-950/80 border-amber-400/35 text-amber-200'
             }`}
           >
-            <div className={`text-[10px] font-mono uppercase tracking-wider ${goldTextCls}`}>
+            <div className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${goldTextCls}`}>
               Planned Update Preview
             </div>
             <div className={`text-xs font-sans font-medium mt-0.5 ${mutedTextCls}`}>
@@ -182,7 +182,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
         <section className={`lg:col-span-5 rounded-2xl border p-5 space-y-4 ${cardShellCls}`}>
           <div className="flex items-center justify-between gap-2">
             <div>
-              <span className={`text-[10px] font-mono uppercase tracking-wider block ${goldTextCls}`}>
+              <span className={`text-[10px] font-mono font-semibold uppercase tracking-wider block ${goldTextCls}`}>
                 Visual Preview · One Screen
               </span>
               <h2 className={`font-display text-lg font-bold tracking-tight ${primaryTextCls}`}>
@@ -203,7 +203,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
                   cy="66"
                   r={r}
                   fill="none"
-                  stroke={isPearl ? '#fef3c7' : 'rgba(255,255,255,0.08)'}
+                  stroke={isPearl ? '#ead8e2' : 'rgba(255,255,255,0.08)'}
                   strokeWidth="12"
                 />
                 {segments.map((seg) => {
@@ -227,7 +227,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
                 })}
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className={`text-[10px] font-mono uppercase ${mutedTextCls}`}>Total</span>
+                <span className={`text-[10px] font-mono font-semibold uppercase ${mutedTextCls}`}>Total</span>
                 <span className={`font-mono text-xl font-bold tabular-nums ${goldTextCls}`}>
                   4h 28m
                 </span>
@@ -243,7 +243,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: seg.color }}
                     />
-                    <span className={`truncate ${primaryTextCls}`}>
+                    <span className={`truncate font-medium ${primaryTextCls}`}>
                       {seg.label.split(' · ')[0]}
                     </span>
                   </span>
@@ -255,7 +255,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
 
           <div className="grid grid-cols-2 gap-2.5 pt-1">
             <div className={`p-3 rounded-xl border ${subCardCls}`}>
-              <span className={`text-[10px] font-mono uppercase block ${mutedTextCls}`}>
+              <span className={`text-[10px] font-mono font-semibold uppercase block ${mutedTextCls}`}>
                 Productive Share
               </span>
               <span className={`font-mono text-lg font-bold tabular-nums mt-0.5 block ${goldTextCls}`}>
@@ -263,7 +263,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
               </span>
             </div>
             <div className={`p-3 rounded-xl border ${subCardCls}`}>
-              <span className={`text-[10px] font-mono uppercase block ${mutedTextCls}`}>
+              <span className={`text-[10px] font-mono font-semibold uppercase block ${mutedTextCls}`}>
                 App Switches
               </span>
               <span className={`font-mono text-lg font-bold tabular-nums mt-0.5 block ${primaryTextCls}`}>
@@ -277,14 +277,14 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
         <section className={`lg:col-span-7 rounded-2xl border p-5 space-y-4 ${cardShellCls}`}>
           <div className="flex items-center justify-between gap-2">
             <div>
-              <span className={`text-[10px] font-mono uppercase tracking-wider block ${goldTextCls}`}>
+              <span className={`text-[10px] font-mono font-semibold uppercase tracking-wider block ${goldTextCls}`}>
                 App Usage Breakdown
               </span>
               <h2 className={`font-display text-lg font-bold tracking-tight ${primaryTextCls}`}>
                 Time Used Per App
               </h2>
             </div>
-            <div className={`flex items-center gap-1.5 text-[11px] font-mono ${goldTextCls}`}>
+            <div className={`flex items-center gap-1.5 text-[11px] font-mono font-semibold ${goldTextCls}`}>
               <Clock className="w-3.5 h-3.5" />
               <span>Preview Bars</span>
             </div>
@@ -297,7 +297,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
                 className={`p-3 rounded-xl border space-y-2 ${
                   app.isPrimary
                     ? isPearl
-                      ? 'bg-amber-50/90 border-amber-300'
+                      ? 'bg-[#fffbeb] border-[#d97706]/55'
                       : 'bg-amber-500/8 border-amber-400/40'
                     : subCardCls
                 }`}
@@ -308,9 +308,11 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
                       {app.name}
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded border text-[10px] font-mono shrink-0 ${
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold shrink-0 ${
                         isPearl
-                          ? 'bg-white border-amber-300 text-amber-800'
+                          ? app.isPrimary
+                            ? 'bg-[#fef3c7] border-[#d97706]/50 text-[#78350f]'
+                            : 'bg-[#ffffff] border-[#d5b4c4] text-[#3a1f30]'
                           : app.badgeCls
                       }`}
                     >
@@ -318,7 +320,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
                     </span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 font-mono text-xs tabular-nums">
-                    <span className={mutedTextCls}>{app.pct}%</span>
+                    <span className={`font-medium ${mutedTextCls}`}>{app.pct}%</span>
                     <span className={`font-bold ${app.isPrimary ? goldTextCls : primaryTextCls}`}>
                       {app.duration}
                     </span>
@@ -326,11 +328,15 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
                 </div>
                 <div
                   className={`w-full h-2 rounded-full overflow-hidden border ${
-                    isPearl ? 'bg-amber-100/70 border-amber-200' : 'bg-zinc-950 border-zinc-800/90'
+                    isPearl ? 'bg-[#ffffff] border-[#d5b4c4]' : 'bg-zinc-950 border-zinc-800/90'
                   }`}
                 >
                   <div
-                    className={`h-full rounded-full ${app.barCls}`}
+                    className={`h-full rounded-full ${
+                      isPearl && app.isPrimary
+                        ? 'bg-gradient-to-r from-[#d97706] to-[#f59e0b]'
+                        : app.barCls
+                    }`}
                     style={{ width: `${Math.min(100, Math.max(0, app.pct))}%` }}
                   />
                 </div>
@@ -343,20 +349,26 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
         <section className={`lg:col-span-7 rounded-2xl border p-5 space-y-4 ${cardShellCls}`}>
           <div className="flex items-center justify-between gap-2">
             <div>
-              <span className={`text-[10px] font-mono uppercase tracking-wider block ${goldTextCls}`}>
+              <span className={`text-[10px] font-mono font-semibold uppercase tracking-wider block ${goldTextCls}`}>
                 Hourly Screen Timeline
               </span>
               <h2 className={`font-display text-lg font-bold tracking-tight ${primaryTextCls}`}>
                 When Screen Time Happens
               </h2>
             </div>
-            <div className="flex items-center gap-3 text-[10px] font-mono">
+            <div className="flex items-center gap-3 text-[10px] font-mono font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-sm bg-amber-400" />
+                <span
+                  className="w-2.5 h-2.5 rounded-sm"
+                  style={{ backgroundColor: isPearl ? '#d97706' : '#fbbf24' }}
+                />
                 <span className={mutedTextCls}>Focused</span>
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-sm bg-sky-400/80" />
+                <span
+                  className="w-2.5 h-2.5 rounded-sm"
+                  style={{ backgroundColor: isPearl ? '#0284c7' : 'rgba(56, 189, 248, 0.8)' }}
+                />
                 <span className={mutedTextCls}>Light / Leisure</span>
               </span>
             </div>
@@ -376,13 +388,17 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
                       <div
                         className={`w-full rounded-t-md transition-all ${
                           slot.focus
-                            ? 'bg-gradient-to-t from-amber-500 to-yellow-300 shadow-[0_0_12px_-3px_rgba(251,191,36,0.5)]'
+                            ? isPearl
+                              ? 'bg-gradient-to-t from-[#d97706] to-[#f59e0b]'
+                              : 'bg-gradient-to-t from-amber-500 to-yellow-300 shadow-[0_0_12px_-3px_rgba(251,191,36,0.5)]'
+                            : isPearl
+                            ? 'bg-[#0284c7]/75'
                             : 'bg-sky-400/65'
                         }`}
                         style={{ height: `${heightPct}%` }}
                       />
                     </div>
-                    <span className={`text-[9px] font-mono tabular-nums ${mutedTextCls}`}>
+                    <span className={`text-[9px] font-mono font-semibold tabular-nums ${mutedTextCls}`}>
                       {slot.hour}
                     </span>
                   </div>
@@ -395,7 +411,7 @@ export const ScreenTimeTab: React.FC<ScreenTimeTabProps> = ({ studioTheme }) => 
         {/* Bottom Right: Planned Capabilities */}
         <section className={`lg:col-span-5 rounded-2xl border p-5 space-y-3 ${cardShellCls}`}>
           <div>
-            <span className={`text-[10px] font-mono uppercase tracking-wider block ${goldTextCls}`}>
+            <span className={`text-[10px] font-mono font-semibold uppercase tracking-wider block ${goldTextCls}`}>
               In Planned Updates
             </span>
             <h2 className={`font-display text-lg font-bold tracking-tight ${primaryTextCls}`}>

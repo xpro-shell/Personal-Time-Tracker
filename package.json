@@ -3,7 +3,7 @@
   "description": "Personal Time Tracker — Desk time tracker, break bank, habits, reminders, and detached desktop timer.",
   "author": "Personal Time Tracker Contributors",
   "private": true,
-  "version": "2.13.1",
+  "version": "2.13.3",
   "type": "module",
   "main": "dist-electron/main.cjs",
   "engines": {

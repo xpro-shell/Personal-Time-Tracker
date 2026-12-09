@@ -7,7 +7,6 @@ import {
   ACCOUNT_AVATAR_CHANGED_EVENT,
   readAccountAvatar,
 } from '../lib/softwareMetrics';
-import { PWAInstallButton } from './PWAInstallButton';
 import { TimeCoreLogo } from './TimeCoreLogo';
 import { CURRENT_APP_VERSION } from './WhatsNewModal';
 
@@ -149,10 +148,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                     ? `inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg border cursor-grab active:cursor-grabbing ${
                         currentTab === link.id
                           ? isPearlTheme
-                            ? 'bg-amber-100 border-amber-500 text-amber-900 font-semibold shadow-sm'
+                            ? 'bg-[#fef3c7] border-[#d97706] text-[#78350f] font-semibold shadow-sm'
                             : 'bg-amber-400/20 border-amber-300 text-amber-200 font-semibold shadow-[0_0_16px_-4px_rgba(251,191,36,0.6)]'
                           : isPearlTheme
-                          ? 'bg-amber-50 border-amber-400/70 text-amber-800 hover:bg-amber-100 font-semibold'
+                          ? 'bg-[#fffbeb] border-[#d97706]/55 text-[#92400e] hover:bg-[#fef3c7] font-semibold'
                           : 'bg-amber-500/10 border-amber-400/45 text-amber-300 hover:bg-amber-400/20 hover:border-amber-300 shadow-[0_0_12px_-5px_rgba(251,191,36,0.45)]'
                       }`
                     : `inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 py-1 border-b cursor-grab active:cursor-grabbing ${
@@ -174,7 +173,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span
                     className={`text-[9px] font-mono uppercase tracking-wider px-1 py-0.5 rounded leading-none ${
                       isPearlTheme
-                        ? 'bg-amber-200/80 text-amber-900'
+                        ? 'bg-[#fde68a] text-[#78350f]'
                         : 'bg-amber-400/20 text-amber-200'
                     }`}
                   >
@@ -186,7 +185,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           ))}
         </Reorder.Group>
 
-        {/* Zone 3: Version, Intro, Settings, Account & Install */}
+        {/* Zone 3: Version, Intro, Settings & Account */}
         <div className="flex items-center gap-2 shrink-0">
           {onOpenWhatsNew && (
             <button
@@ -263,8 +262,6 @@ export const TopBar: React.FC<TopBarProps> = ({
               />
             </button>
           )}
-
-          <PWAInstallButton />
         </div>
       </div>
 
@@ -280,10 +277,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ? `inline-flex items-center gap-1 whitespace-nowrap shrink-0 px-2 py-0.5 rounded-md border transition-colors cursor-pointer ${
                     currentTab === link.id
                       ? isPearlTheme
-                        ? 'bg-amber-100 border-amber-500 text-amber-900 font-semibold'
+                        ? 'bg-[#fef3c7] border-[#d97706] text-[#78350f] font-semibold'
                         : 'bg-amber-400/20 border-amber-300 text-amber-200 font-semibold'
                       : isPearlTheme
-                      ? 'bg-amber-50 border-amber-400/70 text-amber-800'
+                      ? 'bg-[#fffbeb] border-[#d97706]/55 text-[#92400e]'
                       : 'bg-amber-500/10 border-amber-400/45 text-amber-300'
                   }`
                 : `whitespace-nowrap shrink-0 py-0.5 border-b transition-colors cursor-pointer ${

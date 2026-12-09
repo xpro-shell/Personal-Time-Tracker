@@ -171,23 +171,25 @@ const MiniAnalogClockIcon: React.FC<MiniAnalogClockProps> = ({
   );
 };
 
-interface GoldenAnalogClockMedallionProps {
+interface TwinBellAlarmClockMedallionProps {
   hours: number;
   minutes: number;
   seconds: number;
-  isPearl: boolean;
   isOpen: boolean;
+  isRinging: boolean;
   hasRunningCountdown: boolean;
   hasRunningStopwatch: boolean;
   countdownRatio: number;
 }
 
-const GoldenAnalogClockMedallion: React.FC<GoldenAnalogClockMedallionProps> = ({
+const DIAL_NUMERALS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+const TwinBellAlarmClockMedallion: React.FC<TwinBellAlarmClockMedallionProps> = ({
   hours,
   minutes,
   seconds,
-  isPearl,
   isOpen,
+  isRinging,
   hasRunningCountdown,
   hasRunningStopwatch,
   countdownRatio,
@@ -196,152 +198,270 @@ const GoldenAnalogClockMedallion: React.FC<GoldenAnalogClockMedallionProps> = ({
   const minuteDeg = (minutes + seconds / 60) * 6;
   const secondDeg = seconds * 6;
   const smoothSecond = seconds > 0;
-  const bezelRadius = 21;
+  const cx = 32;
+  const cy = 35;
+  const bezelRadius = 22.8;
   const bezelCirc = 2 * Math.PI * bezelRadius;
   const bezelOffset = bezelCirc * (1 - countdownRatio);
 
   return (
     <svg
-      viewBox="0 0 48 48"
+      viewBox="0 0 64 64"
       fill="none"
       aria-hidden="true"
-      className="w-11 h-11 shrink-0 drop-shadow-[0_4px_14px_rgba(245,158,11,0.32)]"
+      className="w-[54px] h-[54px] shrink-0 drop-shadow-[0_6px_14px_rgba(185,28,28,0.28)]"
     >
       <defs>
-        <linearGradient id="goldBezelGrad" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#fef08a" />
-          <stop offset="48%" stopColor="#f59e0b" />
-          <stop offset="100%" stopColor="#92400e" />
+        <linearGradient id="alarmRedCaseGrad" x1="12" y1="14" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ff4d4d" />
+          <stop offset="45%" stopColor="#dc2626" />
+          <stop offset="100%" stopColor="#88131d" />
         </linearGradient>
-        <radialGradient id="goldFaceGrad" cx="50%" cy="38%" r="65%">
-          <stop offset="0%" stopColor={isPearl ? '#fffbeb' : '#261e0d'} />
-          <stop offset="65%" stopColor={isPearl ? '#fef3c7' : '#141008'} />
-          <stop offset="100%" stopColor={isPearl ? '#fde68a' : '#090704'} />
+        <linearGradient id="alarmRedBellGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#ff6b6b" />
+          <stop offset="50%" stopColor="#dc2626" />
+          <stop offset="100%" stopColor="#7f1d1d" />
+        </linearGradient>
+        <linearGradient id="alarmChromeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#f8fafc" />
+          <stop offset="45%" stopColor="#cbd5e1" />
+          <stop offset="100%" stopColor="#64748b" />
+        </linearGradient>
+        <radialGradient id="alarmDialFaceGrad" cx="46%" cy="38%" r="65%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="78%" stopColor="#f8fafc" />
+          <stop offset="100%" stopColor="#e2e8f0" />
         </radialGradient>
       </defs>
 
-      {/* Subtle outer gold dial plate */}
-      <circle
-        cx="24"
-        cy="24"
-        r="19.2"
-        fill="url(#goldFaceGrad)"
-        stroke="url(#goldBezelGrad)"
-        strokeWidth={isOpen ? '2.6' : '2.2'}
-      />
-
-      {/* Running timer progress ring or animated stopwatch sweep halo */}
+      {/* Running timer progress ring or stopwatch sweep halo around the case */}
       {hasRunningCountdown && (
         <circle
-          cx="24"
-          cy="24"
+          cx={cx}
+          cy={cy}
           r={bezelRadius}
           fill="none"
-          stroke="#fde047"
-          strokeWidth="2"
+          stroke="#fbbf24"
+          strokeWidth="2.1"
           strokeLinecap="round"
           strokeDasharray={bezelCirc}
           strokeDashoffset={bezelOffset}
-          transform="rotate(-90 24 24)"
+          transform={`rotate(-90 ${cx} ${cy})`}
           style={{ transition: 'stroke-dashoffset 220ms linear' }}
         />
       )}
       {!hasRunningCountdown && hasRunningStopwatch && (
-        <g className="animate-stopwatch-sweep">
+        <g className="animate-stopwatch-sweep" style={{ transformOrigin: `${cx}px ${cy}px` }}>
           <circle
-            cx="24"
-            cy="24"
+            cx={cx}
+            cy={cy}
             r={bezelRadius}
             fill="none"
             stroke="#fbbf24"
-            strokeWidth="2"
+            strokeWidth="2.1"
             strokeLinecap="round"
             strokeDasharray={`${bezelCirc * 0.28} ${bezelCirc * 0.72}`}
           />
         </g>
       )}
 
-      {/* 12 gold hour tick markers */}
-      {Array.from({ length: 12 }, (_, idx) => {
-        const isCardinal = idx % 3 === 0;
-        return (
-          <line
-            key={idx}
-            x1="24"
-            y1={isCardinal ? '7.2' : '7.7'}
-            x2="24"
-            y2={isCardinal ? '10.2' : '9.3'}
-            stroke={isPearl ? '#92400e' : '#fcd34d'}
-            strokeOpacity={isCardinal ? '0.92' : '0.45'}
-            strokeWidth={isCardinal ? '1.5' : '1'}
+      {/* Splayed silver stand feet */}
+      <g stroke="url(#alarmChromeGrad)" strokeWidth="2.2" strokeLinecap="round">
+        <line x1="21.5" y1="53.5" x2="16.5" y2="60.5" />
+        <line x1="42.5" y1="53.5" x2="47.5" y2="60.5" />
+      </g>
+      <circle cx="16.2" cy="60.8" r="1.4" fill="#cbd5e1" stroke="#475569" strokeWidth="0.6" />
+      <circle cx="47.8" cy="60.8" r="1.4" fill="#cbd5e1" stroke="#475569" strokeWidth="0.6" />
+
+      {/* Top hardware group: carry handle, hammer striker, and twin dome bells */}
+      <g
+        className={isRinging ? 'animate-clock-ring-bell' : undefined}
+        style={{ transformOrigin: `${cx}px ${cy}px` }}
+      >
+        {/* Arched chrome handle connecting bell finials */}
+        <path
+          d="M 18 11.5 C 21 3.5, 43 3.5, 46 11.5"
+          fill="none"
+          stroke="url(#alarmChromeGrad)"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+
+        {/* Center silver hammer peg */}
+        <line x1="32" y1="11.2" x2="32" y2="14.5" stroke="#94a3b8" strokeWidth="1.2" />
+        <rect x="29.8" y="9.8" width="4.4" height="1.8" rx="0.8" fill="url(#alarmChromeGrad)" stroke="#475569" strokeWidth="0.4" />
+
+        {/* Left Bell Dome + Post + Acorn Nut */}
+        <g transform="rotate(-28 19.2 17)">
+          <line x1="19.2" y1="15.8" x2="19.2" y2="21.2" stroke="#94a3b8" strokeWidth="1.6" />
+          <path
+            d="M 11.4 16.5 C 11.4 10.6, 27 10.6, 27 16.5 Z"
+            fill="url(#alarmRedBellGrad)"
+            stroke="#7f1d1d"
+            strokeWidth="0.7"
+          />
+          <path
+            d="M 13.8 13.8 C 15.6 11.8, 19.5 11.4, 21.8 12.2"
+            stroke="#fecaca"
+            strokeOpacity="0.65"
+            strokeWidth="1.1"
             strokeLinecap="round"
-            transform={`rotate(${idx * 30} 24 24)`}
+          />
+          <rect x="18.1" y="9.3" width="2.2" height="2" rx="0.7" fill="url(#alarmChromeGrad)" stroke="#475569" strokeWidth="0.4" />
+        </g>
+
+        {/* Right Bell Dome + Post + Acorn Nut */}
+        <g transform="rotate(28 44.8 17)">
+          <line x1="44.8" y1="15.8" x2="44.8" y2="21.2" stroke="#94a3b8" strokeWidth="1.6" />
+          <path
+            d="M 37 16.5 C 37 10.6, 52.6 10.6, 52.6 16.5 Z"
+            fill="url(#alarmRedBellGrad)"
+            stroke="#7f1d1d"
+            strokeWidth="0.7"
+          />
+          <path
+            d="M 39.4 13.8 C 41.2 11.8, 45.1 11.4, 47.4 12.2"
+            stroke="#fecaca"
+            strokeOpacity="0.65"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+          />
+          <rect x="43.7" y="9.3" width="2.2" height="2" rx="0.7" fill="url(#alarmChromeGrad)" stroke="#475569" strokeWidth="0.4" />
+        </g>
+      </g>
+
+      {/* Main Red Circular Case & Inner Rim */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r="20.6"
+        fill="url(#alarmRedCaseGrad)"
+        stroke={isOpen ? '#fbbf24' : '#7f1d1d'}
+        strokeWidth={isOpen ? '1.3' : '0.9'}
+      />
+      <circle
+        cx={cx}
+        cy={cy}
+        r="19.1"
+        fill="none"
+        stroke="#fca5a5"
+        strokeOpacity="0.45"
+        strokeWidth="0.8"
+      />
+
+      {/* Crisp Off-White Dial Face */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r="17.5"
+        fill="url(#alarmDialFaceGrad)"
+        stroke="#991b1b"
+        strokeWidth="0.75"
+      />
+
+      {/* 60 Minute Track Dots + Bold Red 5-Minute Dots */}
+      {Array.from({ length: 60 }, (_, idx) => {
+        const isFiveMin = idx % 5 === 0;
+        const angleRad = ((idx * 6 - 90) * Math.PI) / 180;
+        const rDot = 15.6;
+        const x = cx + rDot * Math.cos(angleRad);
+        const y = cy + rDot * Math.sin(angleRad);
+        return (
+          <circle
+            key={idx}
+            cx={x}
+            cy={y}
+            r={isFiveMin ? '0.92' : '0.38'}
+            fill={isFiveMin ? '#dc2626' : '#1e293b'}
           />
         );
       })}
 
-      {/* Hour hand */}
+      {/* Classic 1–12 Arabic Numerals */}
+      {DIAL_NUMERALS.map((num, idx) => {
+        const angleRad = ((idx * 30 - 90) * Math.PI) / 180;
+        const rNum = 12.1;
+        const x = cx + rNum * Math.cos(angleRad);
+        const y = cy + rNum * Math.sin(angleRad);
+        return (
+          <text
+            key={num}
+            x={x}
+            y={y}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="#111827"
+            fontSize="4.6"
+            fontWeight="700"
+            fontFamily="Georgia, 'Times New Roman', serif"
+          >
+            {num}
+          </text>
+        );
+      })}
+
+      {/* Bold Black Hour Hand */}
       <g
         style={{
           transform: `rotate(${hourDeg}deg)`,
-          transformOrigin: '24px 24px',
+          transformOrigin: `${cx}px ${cy}px`,
           transition: 'transform 450ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
         <line
-          x1="24"
-          y1="25.8"
-          x2="24"
-          y2="15.2"
-          stroke={isPearl ? '#78350f' : '#fef3c7'}
-          strokeWidth="2.3"
+          x1={cx}
+          y1={cy + 2.4}
+          x2={cx}
+          y2={cy - 8.8}
+          stroke="#111827"
+          strokeWidth="2.1"
           strokeLinecap="round"
         />
       </g>
 
-      {/* Minute hand */}
+      {/* Bold Black Minute Hand */}
       <g
         style={{
           transform: `rotate(${minuteDeg}deg)`,
-          transformOrigin: '24px 24px',
+          transformOrigin: `${cx}px ${cy}px`,
           transition: 'transform 450ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
         <line
-          x1="24"
-          y1="26.2"
-          x2="24"
-          y2="11.4"
-          stroke={isPearl ? '#b45309' : '#fde68a'}
-          strokeWidth="1.75"
+          x1={cx}
+          y1={cy + 2.8}
+          x2={cx}
+          y2={cy - 13.4}
+          stroke="#111827"
+          strokeWidth="1.5"
           strokeLinecap="round"
         />
       </g>
 
-      {/* Smooth sweeping gold second hand */}
+      {/* Slender Sweeping Second Hand */}
       <g
         style={{
           transform: `rotate(${secondDeg}deg)`,
-          transformOrigin: '24px 24px',
+          transformOrigin: `${cx}px ${cy}px`,
           transition: smoothSecond
             ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
             : 'none',
         }}
       >
         <line
-          x1="24"
-          y1="27.8"
-          x2="24"
-          y2="9.8"
-          stroke="#f59e0b"
-          strokeWidth="1.15"
+          x1={cx}
+          y1={cy + 4.4}
+          x2={cx}
+          y2={cy - 14.5}
+          stroke="#1e293b"
+          strokeWidth="0.75"
           strokeLinecap="round"
         />
       </g>
 
-      {/* Jewel center pin */}
-      <circle cx="24" cy="24" r="2.1" fill="#fbbf24" />
-      <circle cx="24" cy="24" r="0.9" fill={isPearl ? '#78350f' : '#18140c'} />
+      {/* Metallic Center Pin */}
+      <circle cx={cx} cy={cy} r="1.65" fill="#e2e8f0" stroke="#334155" strokeWidth="0.6" />
+      <circle cx={cx} cy={cy} r="0.65" fill="#1e293b" />
     </svg>
   );
 };
@@ -1113,20 +1233,32 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -6, scale: 0.97 }}
                   transition={{ duration: 0.18 }}
-                  className="rounded-xl border border-amber-400/60 bg-amber-500/10 p-3 space-y-2"
+                  className={`rounded-xl border p-3 space-y-2 ${
+                    isPearl
+                      ? 'border-rose-300 bg-rose-50 text-[#1f0e19]'
+                      : 'border-amber-400/60 bg-amber-500/10'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2">
-                      <AlarmClock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 animate-clock-ring-bell" />
+                      <AlarmClock
+                        className={`w-4 h-4 shrink-0 mt-0.5 animate-clock-ring-bell ${
+                          isPearl ? 'text-[#be123c]' : 'text-amber-400'
+                        }`}
+                      />
                       <div>
-                        <div className="text-xs font-bold text-amber-300">{ringingBanner.title}</div>
-                        <p className="text-[11px] text-zinc-300">{ringingBanner.subtitle}</p>
+                        <div className={`text-xs font-bold ${isPearl ? 'text-[#9f1239]' : 'text-amber-300'}`}>
+                          {ringingBanner.title}
+                        </div>
+                        <p className={`text-[11px] ${isPearl ? 'text-[#3b2031]' : 'text-zinc-300'}`}>
+                          {ringingBanner.subtitle}
+                        </p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setRingingBanner(null)}
-                      className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                      className={`p-1 cursor-pointer ${mutedTextCls} hover:text-current`}
                       aria-label="Dismiss alert"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -1137,7 +1269,11 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
                       <button
                         type="button"
                         onClick={() => snoozeRingingAlarm(5)}
-                        className="px-2.5 py-1 rounded-lg border border-zinc-700 bg-zinc-900 text-[11px] text-zinc-200 hover:text-white cursor-pointer"
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer ${
+                          isPearl
+                            ? 'border-[#d5b4c4] bg-white text-[#1f0e19] hover:bg-[#f5ebf0]'
+                            : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:text-white'
+                        }`}
                       >
                         Snooze 5m
                       </button>
@@ -1145,7 +1281,11 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
                     <button
                       type="button"
                       onClick={() => setRingingBanner(null)}
-                      className="px-3 py-1 rounded-lg bg-amber-400 text-zinc-950 text-[11px] font-bold hover:bg-amber-300 cursor-pointer"
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        isPearl
+                          ? 'bg-[#be123c] text-white hover:bg-[#9f1239]'
+                          : 'bg-amber-400 text-zinc-950 hover:bg-amber-300'
+                      }`}
                     >
                       Dismiss
                     </button>
@@ -1618,7 +1758,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Pure Animated Golden Analog Clock in Bottom-Right Corner (Consistent across every tab) */}
+      {/* Classic Twin-Bell Red Alarm Clock in Bottom-Right Corner (Consistent across every tab) */}
       <motion.button
         ref={launcherRef}
         type="button"
@@ -1632,24 +1772,24 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
         title={`${clockHHMM}${activeSummary ? ` · ${activeSummary}` : ''} — Open clock & timers`}
         aria-expanded={isOpen}
         aria-label={`Clock ${clockHHMM}${activeSummary ? `, active timer ${activeSummary}` : ''}. Open timer panel`}
-        className={`fixed bottom-4 right-4 z-[62] rounded-full p-0.5 flex items-center justify-center cursor-pointer transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+        className={`fixed bottom-4 right-4 z-[62] rounded-full p-0.5 flex items-center justify-center cursor-pointer transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
           isOpen
-            ? 'ring-2 ring-amber-400/80 shadow-[0_0_24px_rgba(245,158,11,0.45)]'
-            : 'hover:shadow-[0_0_22px_rgba(245,158,11,0.38)]'
+            ? 'drop-shadow-[0_0_16px_rgba(220,38,38,0.48)]'
+            : 'hover:drop-shadow-[0_0_14px_rgba(220,38,38,0.38)]'
         }`}
       >
-        <GoldenAnalogClockMedallion
+        <TwinBellAlarmClockMedallion
           hours={zoneTime.hours}
           minutes={zoneTime.minutes}
           seconds={zoneTime.seconds}
-          isPearl={isPearl}
           isOpen={isOpen}
+          isRinging={Boolean(ringingBanner)}
           hasRunningCountdown={state.countdown.status === 'running'}
           hasRunningStopwatch={state.stopwatch.status === 'running'}
           countdownRatio={countdownRatio}
         />
         {ringingBanner && (
-          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-amber-400 text-zinc-950 flex items-center justify-center shadow-md">
+          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow-md ring-2 ring-white/80">
             <AlarmClock className="w-2.5 h-2.5 animate-clock-ring-bell" />
           </span>
         )}

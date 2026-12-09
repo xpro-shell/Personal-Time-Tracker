@@ -18,10 +18,17 @@ export const DetachedTimerWindow: React.FC = () => {
   const electron = getElectronDesktop();
   const [snapshot, setSnapshot] = useState<DesktopTimerSyncSnapshot>(() => {
     const local = readClockToolsState();
+    let savedTheme: DesktopTimerSyncSnapshot['studioTheme'] = 'pearl';
+    try {
+      const t = localStorage.getItem('ptt_studio_theme_v1');
+      if (t) savedTheme = t as DesktopTimerSyncSnapshot['studioTheme'];
+    } catch {
+      // ignore storage read error
+    }
     return {
       updatedAtMs: Date.now(),
       activeTab: local.activeTab,
-      studioTheme: 'emerald',
+      studioTheme: savedTheme,
       countdown: local.countdown,
       stopwatch: local.stopwatch,
     };
@@ -96,23 +103,23 @@ export const DetachedTimerWindow: React.FC = () => {
       : 0;
 
   const containerCls = isPearl
-    ? 'bg-[#fbf7f9] text-[#2b1624]'
+    ? 'bg-[#faf5f7] text-[#1f0e19]'
     : isAmoled
     ? 'bg-[#000000] text-white'
     : 'bg-[#090b0f] text-zinc-100';
 
-  const mutedCls = isPearl ? 'text-[#73485c]' : 'text-zinc-400';
+  const mutedCls = isPearl ? 'text-[#523346]' : 'text-zinc-400';
   const primaryBtnCls = isPearl
-    ? 'bg-[#be123c] text-white hover:bg-[#9f1239]'
+    ? 'bg-[#9f1239] text-white hover:bg-[#881337]'
     : isAmoled
     ? 'bg-white text-black hover:bg-zinc-200'
     : 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300';
 
   const secondaryBtnCls = isPearl
-    ? 'border-[#e6d3dc] bg-white text-[#2b1624] hover:bg-[#f5ebf0]'
+    ? 'border-[#d2b1c1] bg-white text-[#1f0e19] hover:bg-[#efe1e9]'
     : 'border-zinc-800 bg-zinc-900/90 text-zinc-100 hover:bg-zinc-800';
 
-  const accentBarColor = isPearl ? '#be123c' : isAmoled ? '#ffffff' : '#34d399';
+  const accentBarColor = isPearl ? '#9f1239' : isAmoled ? '#ffffff' : '#34d399';
 
   return (
     <div
