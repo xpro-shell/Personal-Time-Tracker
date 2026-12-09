@@ -1,8 +1,11 @@
 {
-  "name": "react-example",
+  "name": "personal-time-tracker",
+  "description": "Personal Time Tracker — Desk time tracker, break bank, habits, reminders, and detached desktop timer.",
+  "author": "Personal Time Tracker Contributors",
   "private": true,
   "version": "2.13.1",
   "type": "module",
+  "main": "dist-electron/main.cjs",
   "engines": {
     "node": ">=20.19.0"
   },
@@ -11,9 +14,12 @@
     "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/__tests__/*.test.ts"
+    "clean": "rm -rf dist dist-electron release server.js",
+    "lint": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "test": "tsx --test src/lib/__tests__/*.test.ts",
+    "electron:compile": "node scripts/build-electron.mjs",
+    "electron:dev": "concurrently -k -n web,electron \"npm run dev\" \"wait-on http://127.0.0.1:3000/api/health && node scripts/dev-electron.mjs\"",
+    "electron:build:win": "npm run build && npm run electron:compile && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "@google/genai": "^3.5.0",
@@ -40,10 +46,14 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "concurrently": "^10.1.0",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wait-on": "^9.5.1"
   },
   "allowScripts": {
     "esbuild": true

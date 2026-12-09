@@ -18,6 +18,7 @@ import {
   subscribePopOutReminderAction,
   tryDispatchDesktopNotification,
 } from '../lib/desktopNotifications';
+import { isElectronRuntime } from '../lib/electronBridge';
 import {
   formatDurationCompact,
   getPeriodDurationMinutes,
@@ -260,14 +261,16 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         }
       });
 
-      void openOrUpdateReminderPopOut({
-        id: alert.id,
-        kind: alert.kind,
-        title: alert.title,
-        message: alert.message,
-        actionLabel: alert.actionLabel,
-        routeTarget,
-      });
+      if (!isElectronRuntime()) {
+        void openOrUpdateReminderPopOut({
+          id: alert.id,
+          kind: alert.kind,
+          title: alert.title,
+          message: alert.message,
+          actionLabel: alert.actionLabel,
+          routeTarget,
+        });
+      }
     }
 
     // Always keep in-app alert as visible fallback / interactive companion
@@ -680,7 +683,9 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
                       Turn on OS alerts
                     </button>
                   )}
-                  {settings.browserNotificationsEnabled && detectPopOutCapability().supportedAlwaysOnTop && (
+                  {!isElectronRuntime() &&
+                    settings.browserNotificationsEnabled &&
+                    detectPopOutCapability().supportedAlwaysOnTop && (
                     <button
                       type="button"
                       onClick={() => {

@@ -162,12 +162,47 @@ Most local tracking features do not require a `.env` file. Some AI Studio or Gem
 
 **🔒 Your Data Is Safe**
 - Updating never changes your logs, carried-forward balances, habits or XP. Vault entries are only summarized after you confirm.
+## Windows Desktop App (Electron)
+
+You can run Personal Time Tracker as a Windows desktop app alongside the web app. Both share the same core UI, offline-first storage, corner clock timer, and smart reminders.
+
+### Run Desktop App in Development
+
 ```sh
+npm install
+npm run electron:dev
+```
+
+This starts the local Express/Vite dev server on port 3000 and opens the context-isolated Electron desktop window.
+
+### Build the Windows NSIS Installer
+
+```sh
+npm run electron:build:win
+```
+
+This compiles the web bundle (`dist/`), compiles the Electron main and preload scripts (`dist-electron/`), generates `desktop-assets/icon.ico`, and writes the Windows setup wizard `.exe` into `release/` (for example, `release/Personal Time Tracker-Setup-2.13.1.exe`). Building the NSIS `.exe` works natively on Windows (cross-compiling the NSIS installer from Linux requires `wine` to run `makensis.exe`).
+
+> Note: The installer is **not code-signed** by default unless you configure a Windows code-signing certificate in your local `electron-builder` environment. Windows Defender SmartScreen may prompt for confirmation when running an unsigned installer ("More info" -> "Run anyway").
+
+### Installing & Using on Windows
+
+1. Run the generated `.exe` installer from `release/`. Choose your install folder and optional Desktop / Start Menu shortcuts.
+2. **Permissions & Notifications**: Native Windows alerts use Windows Toast Notifications. Windows controls notification banner style, sound, and Focus Assist / Do Not Disturb behavior via **Windows Settings -> System -> Notifications**.
+3. **Close vs. Tray Mode**: Closing the main window exits the app completely by default so no scheduled alerts fire after quit. You can opt into **Keep running in system tray on close** inside **Settings -> Reminders**.
+4. **Data Location**: Desktop preferences and detached timer restart snapshots are saved per Windows user in `%APPDATA%\Personal Time Tracker` alongside your existing local tracker storage.
+
 ## Developer commands
 
-npm run build   # Build for production
-npm run preview # Preview the production build locally
-npm run lint    # Check TypeScript
+```sh
+npm run dev               # Start web dev server (http://localhost:3000)
+npm run build             # Build web production bundle
+npm run preview           # Preview the web production build locally
+npm run lint              # Type-check web + Electron TypeScript
+npm test                  # Run automated unit tests
+npm run electron:compile  # Compile Electron main & preload scripts
+npm run electron:dev      # Run Electron against local dev server
+npm run electron:build:win # Build Windows NSIS installer (.exe) into release/
 ```
 
 This repository currently does not list a software license. Ask the owner before redistributing it.

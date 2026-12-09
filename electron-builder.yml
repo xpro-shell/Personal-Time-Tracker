@@ -1,0 +1,36 @@
+appId: com.personaltimetracker.desktop
+productName: Personal Time Tracker
+copyright: Personal Time Tracker Contributors
+asar: true
+directories:
+  buildResources: desktop-assets
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - desktop-assets/**/*
+  - package.json
+  - "!node_modules/**/*"
+  - "!server.ts"
+  - "!tests/**/*"
+  - "!**/*.map"
+  - "!**/.env*"
+  - "!firebase-*.json"
+  - "!firestore.rules"
+win:
+  icon: desktop-assets/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Personal Time Tracker
+  uninstallDisplayName: Personal Time Tracker
+  artifactName: "${productName}-Setup-${version}.${ext}"
+publish: null

@@ -1,3 +1,5 @@
+import { getElectronDesktop } from './electronBridge';
+
 export const CLOCK_TOOLS_STORAGE_KEY = 'ptt_clock_tools_v1';
 
 export type ClockToolTab = 'timer' | 'stopwatch' | 'alarms';
@@ -33,7 +35,7 @@ export interface ClockToolsState {
   alarms: ClockAlarmItem[];
 }
 
-export type PopOutMode = 'document_pip' | 'in_app_docked';
+export type PopOutMode = 'electron_always_on_top' | 'document_pip' | 'in_app_docked';
 
 export interface PopOutCapability {
   supportedAlwaysOnTop: boolean;
@@ -65,7 +67,15 @@ export function detectPopOutCapability(): PopOutCapability {
     return {
       supportedAlwaysOnTop: false,
       preferredMode: 'in_app_docked',
-      reason: 'Always-on-top pop-out requires a browser window.',
+      reason: 'Always-on-top pop-out requires a browser or desktop window.',
+    };
+  }
+
+  if (getElectronDesktop()) {
+    return {
+      supportedAlwaysOnTop: true,
+      preferredMode: 'electron_always_on_top',
+      reason: 'Supports native always-on-top desktop timer window.',
     };
   }
 

@@ -1,3 +1,4 @@
+import { getElectronDesktop } from './electronBridge';
 import { formatLocalYMD, isValidYmd } from './sessionRollover';
 import { parseHHMMToMinutes } from './timetableAndWorkspace';
 
@@ -227,7 +228,21 @@ export function getDesktopNotificationSupport(): DesktopNotificationSupport {
       permission: 'unsupported',
       inSecureContext: false,
       inIframe: false,
-      setupHelp: 'Desktop notifications require a browser environment.',
+      setupHelp: 'Desktop notifications require a browser or desktop environment.',
+    };
+  }
+
+  const electron = getElectronDesktop();
+  if (electron) {
+    return {
+      supported: true,
+      permission: 'granted',
+      inSecureContext: true,
+      inIframe: false,
+      setupHelp:
+        electron.platform === 'win32'
+          ? 'Active via Windows native notifications. Windows controls banner appearance and Focus Assist / Do Not Disturb settings.'
+          : 'Active via operating system native notifications. Your OS controls banner appearance and notification settings.',
     };
   }
 
@@ -294,7 +309,46 @@ export async function tryDispatchDesktopNotification(
   dedupRegistry?: Map<string, number>,
   nowMs = Date.now()
 ): Promise<DispatchNotificationResult> {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
+  if (typeof window === 'undefined') {
+    return { status: 'unavailable', reason: 'Desktop Notification API is unsupported in this environment.' };
+  }
+
+  const title = formatShortNotificationBody(`${APP_NOTIFICATION_TITLE} · ${input.title}`, 80);
+  const body = formatShortNotificationBody(input.body, 140);
+  const routeTarget = input.routeTarget || { tab: 'desk' };
+
+  const electron = getElectronDesktop();
+  if (electron) {
+    if (
+      dedupRegistry &&
+      !shouldDispatchReminderKey(dedupRegistry, input.dedupKey, nowMs, input.cooldownMs)
+    ) {
+      return { status: 'deduped' };
+    }
+    try {
+      const res = await electron.notify({
+        id: input.id,
+        title,
+        body,
+        kind: input.kind,
+        routeTarget,
+      });
+      if (res.dispatched) {
+        return { status: 'dispatched' };
+      }
+      return {
+        status: 'unavailable',
+        reason: res.reason || 'Native desktop notification could not be displayed.',
+      };
+    } catch {
+      return {
+        status: 'unavailable',
+        reason: 'Could not dispatch native desktop notification.',
+      };
+    }
+  }
+
+  if (!('Notification' in window)) {
     return { status: 'unavailable', reason: 'Desktop Notification API is unsupported in this browser.' };
   }
 
@@ -318,9 +372,6 @@ export async function tryDispatchDesktopNotification(
     return { status: 'deduped' };
   }
 
-  const title = formatShortNotificationBody(`${APP_NOTIFICATION_TITLE} · ${input.title}`, 80);
-  const body = formatShortNotificationBody(input.body, 140);
-  const routeTarget = input.routeTarget || { tab: 'desk' };
   const iconUrl = resolveNotificationIconUrl();
 
   const notifData = {

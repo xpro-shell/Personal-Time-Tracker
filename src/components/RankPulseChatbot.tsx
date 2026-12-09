@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { playDeskClick } from '../lib/audioAlert';
+import { getElectronDesktop, resolveAiServerEndpoints } from '../lib/electronBridge';
 import {
   answerGrowthQuestionLocally,
   buildGrowthAnalyticsSnapshot,
@@ -126,23 +127,45 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
     ]
   );
 
-  // Check whether Gemini API backend is active on first open
+  const [chatUrl, setChatUrl] = useState<string>('/api/growth-chat');
+
+  // Check whether Gemini API backend is active on first open (or use offline engine in Electron without server URL)
   useEffect(() => {
     if (!isOpen || aiAvailable !== null) return;
     let active = true;
-    fetch('/api/growth-status')
-      .then((r) => (r.ok ? r.json() : { aiAvailable: false }))
-      .then((data: { aiAvailable?: boolean }) => {
+    const electron = getElectronDesktop();
+
+    const checkStatus = async () => {
+      try {
+        const prefs = electron ? await electron.getPreferences() : null;
+        const resolved = resolveAiServerEndpoints({
+          isElectron: Boolean(electron),
+          originProtocol: typeof window !== 'undefined' ? window.location.protocol : undefined,
+          configuredServerUrl: prefs?.aiServerUrl,
+        });
+        if (!active) return;
+
+        if (!resolved.enabled || !resolved.statusUrl || !resolved.chatUrl) {
+          setAiAvailable(false);
+          setUseLocalEngine(true);
+          return;
+        }
+
+        setChatUrl(resolved.chatUrl);
+        const r = await fetch(resolved.statusUrl);
+        const data = r.ok ? ((await r.json()) as { aiAvailable?: boolean }) : { aiAvailable: false };
         if (!active) return;
         const avail = Boolean(data.aiAvailable);
         setAiAvailable(avail);
         if (!avail) setUseLocalEngine(true);
-      })
-      .catch(() => {
+      } catch {
         if (!active) return;
         setAiAvailable(false);
         setUseLocalEngine(true);
-      });
+      }
+    };
+
+    void checkStatus();
     return () => {
       active = false;
     };
@@ -218,7 +241,7 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
 
     setIsLoading(true);
     try {
-      const res = await fetch('/api/growth-chat', {
+      const res = await fetch(chatUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

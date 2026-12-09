@@ -47,6 +47,7 @@ import {
   setClockPipActive,
   subscribeOpenClockPopOut,
 } from '../lib/desktopNotifications';
+import { getElectronDesktop, isElectronRuntime } from '../lib/electronBridge';
 import { isValidHHMM, SmartReminderSettings } from '../lib/timetableAndWorkspace';
 import { StudioThemeId } from '../types/tracker';
 
@@ -354,6 +355,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [isDocked, setIsDocked] = useState(false);
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
+  const [electronDetachedOpen, setElectronDetachedOpen] = useState(false);
   const [popOutNotice, setPopOutNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [customMinutes, setCustomMinutes] = useState('15');
@@ -361,11 +363,13 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   const [newAlarmLabel, setNewAlarmLabel] = useState('');
   const [ringingBanner, setRingingBanner] = useState<RingingBanner | null>(null);
 
+  const electron = getElectronDesktop();
   const panelRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const stateRef = useRef(state);
   const dedupRef = useRef<Map<string, number>>(new Map());
   const openPopOutRef = useRef<() => void>(() => {});
+  const controlHandlerRef = useRef<(action: string) => void>(() => {});
   stateRef.current = state;
 
   useEffect(() => {
@@ -373,6 +377,46 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
       openPopOutRef.current();
     });
   }, []);
+
+  // Sync detached window open state, restart recovery, and remote pause/resume/stop controls in Electron
+  useEffect(() => {
+    if (!electron) return;
+    let active = true;
+
+    void electron.isDetachedTimerOpen().then((open) => {
+      if (active) setElectronDetachedOpen(open);
+    });
+
+    void electron.getPersistedTimerSnapshot().then((persisted) => {
+      if (!active || !persisted) return;
+      setState((prev) => {
+        const localBusy =
+          prev.countdown.status !== 'idle' || prev.stopwatch.status !== 'idle';
+        const persistedBusy =
+          persisted.countdown.status !== 'idle' || persisted.stopwatch.status !== 'idle';
+        if (localBusy || !persistedBusy) return prev;
+        return {
+          ...prev,
+          activeTab: persisted.activeTab,
+          countdown: persisted.countdown,
+          stopwatch: persisted.stopwatch,
+        };
+      });
+    });
+
+    const unsubState = electron.onDetachedWindowState((open) => {
+      setElectronDetachedOpen(open);
+    });
+    const unsubControl = electron.onTimerControl((action) => {
+      controlHandlerRef.current(action);
+    });
+
+    return () => {
+      active = false;
+      unsubState();
+      unsubControl();
+    };
+  }, [electron]);
 
   useEffect(() => {
     setClockPipActive(Boolean(pipWindow && !pipWindow.closed));
@@ -385,10 +429,20 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   const isAmoled = studioTheme === 'amoled';
   const popOutCapability = useMemo(() => detectPopOutCapability(), []);
 
-  // Persist clock/timer state immediately whenever it changes
+  // Persist clock/timer state immediately whenever it changes (localStorage + Electron userData)
   useEffect(() => {
     writeClockToolsState(state);
-  }, [state]);
+    if (electron) {
+      void electron.syncTimerSnapshot({
+        updatedAtMs: Date.now(),
+        activeTab: state.activeTab,
+        timeZone: reminderSettings.timeZone,
+        studioTheme,
+        countdown: state.countdown,
+        stopwatch: state.stopwatch,
+      });
+    }
+  }, [electron, state, studioTheme, reminderSettings.timeZone]);
 
   // Support clicking a desktop notification to open Clock Panel on specific tab
   useEffect(() => {
@@ -459,7 +513,12 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
       if (reminderSettings.soundEnabled && !quietActive) {
         playEarnedChime();
       }
-      if (reminderSettings.browserNotificationsEnabled && !quietActive && (!pipWindow || pipWindow.closed)) {
+      if (
+        !isElectronRuntime() &&
+        reminderSettings.browserNotificationsEnabled &&
+        !quietActive &&
+        (!pipWindow || pipWindow.closed)
+      ) {
         void openOrUpdateReminderPopOut({
           id: `clock_timer_${nowMs}`,
           kind: 'clock_timer',
@@ -514,7 +573,12 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
         if (reminderSettings.soundEnabled) {
           playTimetableAlertChime();
         }
-        if (reminderSettings.browserNotificationsEnabled && !quietActive && (!pipWindow || pipWindow.closed)) {
+        if (
+          !isElectronRuntime() &&
+          reminderSettings.browserNotificationsEnabled &&
+          !quietActive &&
+          (!pipWindow || pipWindow.closed)
+        ) {
           void openOrUpdateReminderPopOut({
             id: `clock_alarm_${first.id}`,
             kind: 'clock_alarm',
@@ -618,6 +682,13 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
     }));
   };
 
+  controlHandlerRef.current = (action: string) => {
+    if (action === 'toggle_countdown') toggleCountdownPauseResume();
+    else if (action === 'stop_countdown') stopCountdown();
+    else if (action === 'toggle_stopwatch') toggleStopwatchPauseResume();
+    else if (action === 'stop_stopwatch') stopStopwatch();
+  };
+
   // Document Picture-in-Picture live sync & controls when popped out (Timer / Stopwatch only)
   const syncPipDom = (win: Window) => {
     const doc = win.document;
@@ -667,6 +738,25 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   const handleOpenPopOut = async () => {
     playDeskClick();
     setPopOutNotice(null);
+
+    if (popOutCapability.preferredMode === 'electron_always_on_top' && electron) {
+      if (electronDetachedOpen) {
+        await electron.closeDetachedTimer();
+        setElectronDetachedOpen(false);
+        return;
+      }
+      await electron.openDetachedTimer({
+        updatedAtMs: Date.now(),
+        activeTab: state.activeTab,
+        timeZone: reminderSettings.timeZone,
+        studioTheme,
+        countdown: state.countdown,
+        stopwatch: state.stopwatch,
+      });
+      setElectronDetachedOpen(true);
+      setIsOpen(false);
+      return;
+    }
 
     if (pipWindow && !pipWindow.closed) {
       pipWindow.close();
@@ -979,7 +1069,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
                   type="button"
                   onClick={() => void handleOpenPopOut()}
                   title={
-                    pipWindow && !pipWindow.closed
+                    (pipWindow && !pipWindow.closed) || electronDetachedOpen
                       ? 'Close floating window'
                       : popOutCapability.supportedAlwaysOnTop
                       ? 'Pop out always-on-top mini window'
@@ -989,7 +1079,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
                     popOutCapability.supportedAlwaysOnTop ? 'Pop out always-on-top timer' : 'Dock mini-timer'
                   }
                   className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-all active:scale-95 whitespace-nowrap ${
-                    pipWindow && !pipWindow.closed
+                    (pipWindow && !pipWindow.closed) || electronDetachedOpen
                       ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
                       : `${subWellCls} hover:border-emerald-400/50`
                   }`}
@@ -999,7 +1089,9 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
                   ) : (
                     <Maximize2 className="w-3 h-3" />
                   )}
-                  <span>{pipWindow && !pipWindow.closed ? 'Popped' : 'Pop out'}</span>
+                  <span>
+                    {(pipWindow && !pipWindow.closed) || electronDetachedOpen ? 'Popped' : 'Pop out'}
+                  </span>
                 </button>
                 <button
                   type="button"

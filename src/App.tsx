@@ -64,6 +64,7 @@ import {
 } from './lib/badHabits';
 import { ClockToolTab } from './lib/clockTools';
 import { getTimePartsInZone, NotificationRouteTarget } from './lib/desktopNotifications';
+import { getElectronDesktop } from './lib/electronBridge';
 import {
   endGlobalPointerTapGesture,
   playDeskClick,
@@ -1242,6 +1243,24 @@ export default function App() {
     const intervalId = window.setInterval(tickPresence, 60000);
     return () => window.clearInterval(intervalId);
   }, [isHydrated, currentSystemDate]);
+
+  // Listen for Electron native notification clicks to focus and route to matching view/timer
+  useEffect(() => {
+    const electron = getElectronDesktop();
+    if (!electron) return;
+    return electron.onNavigate((target) => {
+      if (target.tab === 'clock') {
+        setClockOpenRequest({ nonce: Date.now(), tab: target.toolTab });
+      } else {
+        setCurrentTab(target.tab);
+        if (target.tab === 'desk' && target.sectionId) {
+          window.setTimeout(() => {
+            document.getElementById(target.sectionId!)?.scrollIntoView({ behavior: 'smooth' });
+          }, 60);
+        }
+      }
+    });
+  }, []);
 
   const pendingPiggybank = useMemo<PiggybankDayEstimate>(
     () =>

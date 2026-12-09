@@ -59,6 +59,10 @@ import {
   resolveEffectiveTimeZone,
   tryDispatchDesktopNotification,
 } from '../lib/desktopNotifications';
+import {
+  getElectronDesktop,
+  validateOptionalAiServerUrl,
+} from '../lib/electronBridge';
 import { exportAllLocalData, importAllLocalData } from '../lib/localDb';
 import {
   formatJoinedSince,
@@ -405,6 +409,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [notifExplanation, setNotifExplanation] = useState<string | null>(null);
   const [soundImportNotice, setSoundImportNotice] = useState<string | null>(null);
   const [soundImportError, setSoundImportError] = useState<string | null>(null);
+  const electron = getElectronDesktop();
+  const [desktopTrayEnabled, setDesktopTrayEnabled] = useState(false);
+  const [desktopAiServerUrl, setDesktopAiServerUrl] = useState('');
+  const [desktopPrefsStatus, setDesktopPrefsStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement>(null);
   const reminderFileRef = useRef<HTMLInputElement>(null);
   const tapFileRef = useRef<HTMLInputElement>(null);
@@ -412,6 +423,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const drawerRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !electron) return;
+    let active = true;
+    void electron.getPreferences().then((prefs) => {
+      if (!active) return;
+      setDesktopTrayEnabled(Boolean(prefs.trayEnabled));
+      setDesktopAiServerUrl(prefs.aiServerUrl || '');
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, electron]);
 
   useEffect(() => {
     if (isOpen && initialTab) {
@@ -524,6 +548,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       return;
     }
 
+    if (electron) {
+      onUpdateReminderSettings({
+        ...reminderSettings,
+        browserNotificationsEnabled: true,
+      });
+      await sendDesktopNotificationCheck(
+        'Desktop alerts active',
+        'Reminders will appear using your operating system native notifications.'
+      );
+      return;
+    }
+
     if (typeof window === 'undefined' || !('Notification' in window)) {
       onUpdateReminderSettings({
         ...reminderSettings,
@@ -569,6 +605,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     playDeskClick();
     setNotifExplanation(null);
 
+    if (electron) {
+      if (!reminderSettings.browserNotificationsEnabled) {
+        onUpdateReminderSettings({
+          ...reminderSettings,
+          browserNotificationsEnabled: true,
+        });
+      }
+      await sendDesktopNotificationCheck(
+        'Sample Desktop Reminder',
+        'Native desktop notifications are active for Personal Time Tracker.'
+      );
+      return;
+    }
+
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setNotifExplanation(getDesktopNotificationSupport().setupHelp);
       return;
@@ -604,6 +654,40 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     } catch {
       setNotifExplanation(getDesktopNotificationSupport().setupHelp);
     }
+  };
+
+  const handleToggleDesktopTray = async () => {
+    if (!electron) return;
+    playDeskClick();
+    setDesktopPrefsStatus(null);
+    const nextTray = !desktopTrayEnabled;
+    const saved = await electron.updatePreferences({ trayEnabled: nextTray });
+    setDesktopTrayEnabled(Boolean(saved.trayEnabled));
+    setDesktopPrefsStatus({
+      type: 'success',
+      message: saved.trayEnabled
+        ? 'Tray Mode enabled: closing the main window hides it in your system tray.'
+        : 'Tray Mode disabled: closing the main window quits the app completely.',
+    });
+  };
+
+  const handleSaveDesktopAiUrl = async () => {
+    if (!electron) return;
+    playDeskClick();
+    setDesktopPrefsStatus(null);
+    const check = validateOptionalAiServerUrl(desktopAiServerUrl);
+    if (!check.ok) {
+      setDesktopPrefsStatus({ type: 'error', message: check.error });
+      return;
+    }
+    const saved = await electron.updatePreferences({ aiServerUrl: check.url });
+    setDesktopAiServerUrl(saved.aiServerUrl || '');
+    setDesktopPrefsStatus({
+      type: 'success',
+      message: saved.aiServerUrl
+        ? `Saved hosted AI server URL (${saved.aiServerUrl}).`
+        : 'Cleared hosted AI server URL. RankPulse uses its built-in offline engine.',
+    });
   };
 
   // Manage focus entry/restore and Escape key closing
@@ -1805,7 +1889,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                             >
                               Send test desktop popup
                             </button>
-                            {reminderSettings.browserNotificationsEnabled &&
+                            {!electron &&
+                              reminderSettings.browserNotificationsEnabled &&
                               detectPopOutCapability().supportedAlwaysOnTop && (
                                 <button
                                   type="button"
@@ -1832,6 +1917,93 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         </div>
                       </div>
                     </div>
+
+                    {electron && (
+                      <div className="pt-3 mt-3 border-t border-zinc-800/80 space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-zinc-100">
+                              Keep running in system tray on close
+                            </div>
+                            <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
+                              Off by default so closing the window quits completely. Enable to keep timers and reminders running in the Windows tray.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={desktopTrayEnabled}
+                            aria-label="Keep running in system tray on close"
+                            onClick={() => void handleToggleDesktopTray()}
+                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                              desktopTrayEnabled
+                                ? isPearl
+                                  ? 'bg-[#be123c] border-[#be123c]'
+                                  : isAmoled
+                                  ? 'bg-white border-white'
+                                  : 'bg-emerald-500 border-emerald-400'
+                                : isPearl
+                                ? 'bg-[#e6d3dc] border-[#d6bcc8]'
+                                : 'bg-zinc-800 border-zinc-700'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                                desktopTrayEnabled
+                                  ? isPearl
+                                    ? 'translate-x-5 bg-[#ffffff] shadow-xs'
+                                    : isAmoled
+                                    ? 'translate-x-5 bg-black'
+                                    : 'translate-x-5 bg-zinc-950'
+                                  : isPearl
+                                  ? 'translate-x-1 bg-[#ffffff] shadow-xs'
+                                  : 'translate-x-1 bg-zinc-400'
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="desktop-ai-server-url"
+                            className="block text-xs font-semibold text-zinc-100"
+                          >
+                            Optional AI Server URL (Offline by default)
+                          </label>
+                          <p className="text-[11px] font-sans text-zinc-400">
+                            Desktop installers never bundle API keys. Leave blank for offline stats, or point to your hosted server.
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <input
+                              id="desktop-ai-server-url"
+                              type="url"
+                              value={desktopAiServerUrl}
+                              onChange={(e) => setDesktopAiServerUrl(e.target.value)}
+                              placeholder="https://your-tracker-server.example.com"
+                              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-950 text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-400"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveDesktopAiUrl()}
+                              className="px-2.5 py-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-emerald-400/60 text-xs font-semibold text-zinc-100 cursor-pointer shrink-0"
+                            >
+                              Save
+                            </button>
+                          </div>
+                          {desktopPrefsStatus && (
+                            <p
+                              className={`text-[11px] font-sans ${
+                                desktopPrefsStatus.type === 'error'
+                                  ? 'text-rose-400'
+                                  : 'text-emerald-400'
+                              }`}
+                            >
+                              {desktopPrefsStatus.message}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </SettingsDropdownCard>
                 );
               })()}
