@@ -18,6 +18,7 @@ export const STORAGE_KEYS = {
   APP_STATE: 'appState',
   TUTORIAL_PREFS: 'tutorialPrefs',
   BAD_HABITS: 'badHabits',
+  STUDY_MODES: 'studyModes',
 } as const;
 
 export const UI_PREF_KEYS = [

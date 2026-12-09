@@ -25,6 +25,7 @@ interface TopBarProps {
   onReplayIntro?: () => void;
   onOpenWhatsNew?: () => void;
   isPearlTheme?: boolean;
+  activeModeTitle?: string;
 }
 
 function getInitials(name: string): string {
@@ -52,6 +53,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onReplayIntro,
   onOpenWhatsNew,
   isPearlTheme = false,
+  activeModeTitle = 'Bank Mode',
 }) => {
   const { profile } = useLocalProfile();
   const [avatarUrl, setAvatarUrl] = useState<string | null>(() => readAccountAvatar());
@@ -102,7 +104,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onReplayIntro?.();
             }}
             className="font-display text-base sm:text-lg font-semibold tracking-tight text-zinc-100 hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer text-left"
-            title="BANKgame · Personal Time Tracker · Click to replay intro"
+            title={`${activeModeTitle} · Personal Time Tracker · Click to replay intro`}
           >
             Personal Time Tracker
           </button>

@@ -188,6 +188,7 @@ export interface DailyRolloverInput {
   forceCloseOpenDesk?: boolean;
   deskEnabled?: boolean;
   breakBankEnabled?: boolean;
+  studyQuotaCarryForwardEnabled?: boolean;
   now?: Date;
 }
 
@@ -229,6 +230,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
     forceCloseOpenDesk = false,
     deskEnabled = true,
     breakBankEnabled = true,
+    studyQuotaCarryForwardEnabled = true,
   } = input;
 
   // Never interrupt or roll over while an active session is running
@@ -381,7 +383,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
   const nextCarriedDates = [...carriedDates];
   let nextPendingStudyDecisions = [...pendingStudyDecisions];
 
-  if (!alreadyManuallyReconciled) {
+  if (studyQuotaCarryForwardEnabled && !alreadyManuallyReconciled) {
     let studyCompleted = 0;
 
     for (const e of nextEntries) {
@@ -418,7 +420,7 @@ export function processDailyRollover(input: DailyRolloverInput): DailyRolloverRe
 
   return {
     didRollover: true,
-    balancesModified: !alreadyManuallyReconciled,
+    balancesModified: studyQuotaCarryForwardEnabled && !alreadyManuallyReconciled,
     nextActiveDate: toDate,
     nextLastRolloverDate: fromDate,
     nextStudyDeficitCarryForwardMinutes: nextStudyDeficit,

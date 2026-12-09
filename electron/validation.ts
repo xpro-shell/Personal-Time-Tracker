@@ -48,7 +48,10 @@ export type DesktopNotifyKind =
   | 'timetable_period'
   | 'idle_desk'
   | 'clock_timer'
-  | 'clock_alarm';
+  | 'clock_alarm'
+  | 'game_interval'
+  | 'spaced_review'
+  | 'hansei_reflection';
 
 const VALID_NOTIFY_KINDS = new Set<DesktopNotifyKind>([
   'study_motivation',
@@ -57,6 +60,9 @@ const VALID_NOTIFY_KINDS = new Set<DesktopNotifyKind>([
   'idle_desk',
   'clock_timer',
   'clock_alarm',
+  'game_interval',
+  'spaced_review',
+  'hansei_reflection',
 ]);
 
 export type DesktopRouteTarget =

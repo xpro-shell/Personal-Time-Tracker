@@ -34,7 +34,16 @@ export interface DispatchNotificationInput {
   dedupKey: string;
   title: string;
   body: string;
-  kind: 'study_motivation' | 'break_return' | 'timetable_period' | 'idle_desk' | 'clock_timer' | 'clock_alarm';
+  kind:
+    | 'study_motivation'
+    | 'break_return'
+    | 'timetable_period'
+    | 'idle_desk'
+    | 'clock_timer'
+    | 'clock_alarm'
+    | 'game_interval'
+    | 'spaced_review'
+    | 'hansei_reflection';
   periodId?: string;
   routeTarget?: NotificationRouteTarget;
   cooldownMs?: number;
@@ -563,6 +572,30 @@ function getAccentColorsForKind(kind: DispatchNotificationInput['kind']): {
       bgTint: 'rgba(6, 182, 212, 0.10)',
       borderTint: 'rgba(34, 211, 238, 0.45)',
       tagLabel: 'Timetable Alert',
+    };
+  }
+  if (kind === 'spaced_review') {
+    return {
+      accent: '#38bdf8',
+      bgTint: 'rgba(14, 165, 233, 0.12)',
+      borderTint: 'rgba(56, 189, 248, 0.45)',
+      tagLabel: 'Review Due',
+    };
+  }
+  if (kind === 'hansei_reflection') {
+    return {
+      accent: '#c084fc',
+      bgTint: 'rgba(168, 85, 247, 0.12)',
+      borderTint: 'rgba(192, 132, 252, 0.45)',
+      tagLabel: 'Reflection Cue',
+    };
+  }
+  if (kind === 'game_interval') {
+    return {
+      accent: '#34d399',
+      bgTint: 'rgba(16, 185, 129, 0.12)',
+      borderTint: 'rgba(52, 211, 153, 0.48)',
+      tagLabel: 'Study Block',
     };
   }
   return {

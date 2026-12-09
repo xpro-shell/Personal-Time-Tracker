@@ -75,6 +75,20 @@ import {
   SmartReminderSettings,
   TapSoundPreset,
 } from '../lib/timetableAndWorkspace';
+import {
+  ALL_STUDY_GAME_MODE_IDS,
+  DEFAULT_POMODORO_CLASSIC,
+  DEFAULT_POMODORO_EXAM_ROUTINE,
+  DEFAULT_POMODORO_STUDY_SPRINT,
+  getActiveModeDisplayMeta,
+  getCustomDailyTargetMinutes,
+  parseIntervalsInput,
+  PomodoroPresetId,
+  resolveActivePomodoroProfile,
+  STUDY_MODE_META,
+  StudyGameModeId,
+  StudyGameModesState,
+} from '../lib/studyGameModes';
 import { StudioTextStyleId, StudioThemeId } from '../types/tracker';
 import { ReminderPreviewKind } from './SmartReminderOverlay';
 import { StudioDesignPicker } from './StudioDesignPicker';
@@ -100,6 +114,12 @@ interface SettingsPanelProps {
   reminderSettings: SmartReminderSettings;
   onUpdateReminderSettings: (next: SmartReminderSettings) => void;
   onPreviewReminder: (kind: ReminderPreviewKind) => void;
+  studyGameState: StudyGameModesState;
+  onSelectStudyGameMode: (modeId: StudyGameModeId) => void;
+  onUpdateStudyGameState: (
+    updater: (prev: StudyGameModesState) => StudyGameModesState
+  ) => void;
+  onOpenStudyModeGuide?: (modeId: StudyGameModeId) => void;
   isBlockingModalOpen?: boolean;
 }
 
@@ -388,10 +408,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   reminderSettings,
   onUpdateReminderSettings,
   onPreviewReminder,
+  studyGameState,
+  onSelectStudyGameMode,
+  onUpdateStudyGameState,
+  onOpenStudyModeGuide,
   isBlockingModalOpen = false,
 }) => {
   const { profile } = useLocalProfile();
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab || 'layout');
+  const [spacedIntervalsDraft, setSpacedIntervalsDraft] = useState<string>(() =>
+    studyGameState.spacedRepetition.defaultIntervalsDays.join(', ')
+  );
+  useEffect(() => {
+    setSpacedIntervalsDraft(studyGameState.spacedRepetition.defaultIntervalsDays.join(', '));
+  }, [studyGameState.spacedRepetition.defaultIntervalsDays]);
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
     reminderChannels: true,
   });
@@ -763,7 +793,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-panel-title"
-        className={`w-full sm:w-[440px] max-h-[88vh] sm:max-h-none sm:h-full flex flex-col border-t sm:border-t-0 sm:border-l rounded-t-2xl sm:rounded-none shadow-2xl overflow-hidden ${surfaceCls}`}
+        className={`w-full ${
+          activeTab === 'games' ? 'sm:w-[580px] md:w-[640px]' : 'sm:w-[440px]'
+        } max-h-[88vh] sm:max-h-none sm:h-full flex flex-col border-t sm:border-t-0 sm:border-l rounded-t-2xl sm:rounded-none shadow-2xl overflow-hidden transition-[width] duration-200 ${surfaceCls}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Sheet Grab Indicator */}
@@ -2579,79 +2611,1210 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
           )}
 
-          {activeTab === 'games' && (
-            <div className="space-y-4">
-              {/* Active Bank Game Card */}
+          {activeTab === 'games' && (() => {
+            const activeDisplay = getActiveModeDisplayMeta(studyGameState);
+            const activeMeta = STUDY_MODE_META[studyGameState.activeMode];
+            const activePomoProfile = resolveActivePomodoroProfile(studyGameState.pomodoro);
+            const customTarget = getCustomDailyTargetMinutes(studyGameState);
+
+            const updatePomodoroProfile = (
+              preset: PomodoroPresetId,
+              patch: Partial<typeof studyGameState.pomodoro.classic>
+            ) => {
+              const key =
+                preset === 'exam_routine'
+                  ? 'examRoutine'
+                  : preset === 'study_sprint'
+                  ? 'studySprint'
+                  : 'classic';
+              onUpdateStudyGameState((prev) => ({
+                ...prev,
+                pomodoro: {
+                  ...prev.pomodoro,
+                  [key]: {
+                    ...prev.pomodoro[key],
+                    ...patch,
+                  },
+                },
+              }));
+            };
+
+            const setCustomTarget = (mins: number | null) => {
+              onUpdateStudyGameState((prev) => {
+                if (prev.activeMode === 'active_recall') {
+                  return {
+                    ...prev,
+                    activeRecall: { ...prev.activeRecall, customDailyTargetMinutes: mins },
+                  };
+                }
+                if (prev.activeMode === 'spaced_repetition') {
+                  return {
+                    ...prev,
+                    spacedRepetition: {
+                      ...prev.spacedRepetition,
+                      customDailyTargetMinutes: mins,
+                    },
+                  };
+                }
+                if (prev.activeMode === 'pomodoro') {
+                  return {
+                    ...prev,
+                    pomodoro: { ...prev.pomodoro, customDailyTargetMinutes: mins },
+                  };
+                }
+                if (prev.activeMode === 'hansei') {
+                  return {
+                    ...prev,
+                    hansei: { ...prev.hansei, customDailyTargetMinutes: mins },
+                  };
+                }
+                return prev;
+              });
+            };
+
+            // Theme-calibrated crisp surfaces (explicit hex on Pearl to avoid --color-white inversion)
+            const eyebrowCls = isPearl
+              ? 'text-[#be123c]'
+              : isAmoled
+              ? 'text-white'
+              : 'text-emerald-400';
+            const headlineCls = isPearl ? 'text-[#1f0e19]' : 'text-white';
+            const mutedCls = isPearl ? 'text-[#523346]' : 'text-zinc-400';
+            const outerSetupCardCls = isPearl
+              ? 'bg-[#ffffff] border-[#e6d3dc] shadow-xs'
+              : isAmoled
+              ? 'bg-black border-white/25'
+              : 'bg-zinc-950/80 border-zinc-800';
+            const presetCardIdleCls = isPearl
+              ? 'bg-[#fdfafb] border-[#e6d3dc] text-[#1f0e19] hover:border-[#be123c]/60'
+              : isAmoled
+              ? 'bg-black border-white/20 text-zinc-200 hover:border-white/50'
+              : 'bg-zinc-900/55 border-zinc-800 text-zinc-200 hover:border-zinc-600';
+            const presetCardActiveCls = isPearl
+              ? 'bg-[#ffffff] border-[#be123c] ring-1 ring-[#be123c]/25 text-[#1f0e19]'
+              : isAmoled
+              ? 'bg-black border-white ring-1 ring-white/30 text-white'
+              : 'bg-emerald-500/10 border-emerald-400 ring-1 ring-emerald-400/25 text-white';
+            const inputBoxCls = isPearl
+              ? 'rounded-xl border border-[#e2c6d4] bg-[#ffffff] px-3 py-2 flex items-baseline gap-1.5 focus-within:border-[#be123c]'
+              : isAmoled
+              ? 'rounded-xl border border-white/25 bg-black px-3 py-2 flex items-baseline gap-1.5 focus-within:border-white'
+              : 'rounded-xl border border-zinc-800 bg-zinc-900/75 px-3 py-2 flex items-baseline gap-1.5 focus-within:border-emerald-400';
+            const numberInputCls = isPearl
+              ? 'w-14 bg-transparent text-lg font-bold font-sans text-[#1f0e19] focus:outline-none tabular-nums'
+              : 'w-14 bg-transparent text-lg font-bold font-sans text-white focus:outline-none tabular-nums';
+            const dividerCls = isPearl
+              ? 'border-[#eedce5]'
+              : isAmoled
+              ? 'border-white/15'
+              : 'border-zinc-800/80';
+            const bottomBarCls = isPearl
+              ? 'bg-[#fdeef2] border-[#f9d3dd] text-[#be123c]'
+              : isAmoled
+              ? 'bg-white/10 border-white/25 text-white'
+              : 'bg-emerald-500/12 border-emerald-500/30 text-emerald-200';
+            const pillTag = (tone: 'easy' | 'medium' | 'hard') => {
+              if (tone === 'easy') {
+                return isPearl
+                  ? 'bg-[#fce7f3] text-[#be123c]'
+                  : 'bg-rose-500/20 text-rose-200';
+              }
+              if (tone === 'medium') {
+                return isPearl
+                  ? 'bg-[#eef2ff] text-[#4338ca]'
+                  : 'bg-indigo-500/20 text-indigo-200';
+              }
+              return isPearl
+                ? 'bg-[#fef3c7] text-[#b45309]'
+                : 'bg-amber-500/20 text-amber-200';
+            };
+
+            const renderOptionalDailyTargetRow = () => (
               <div
-                className={`p-4 rounded-xl border space-y-2 ${
+                className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
                   isPearl
-                    ? 'bg-[#fff1f2] border-[#fecdd3]'
+                    ? 'bg-[#fbf7f9] border-[#e6d3dc]'
                     : isAmoled
-                    ? 'bg-black border-white/30'
-                    : 'bg-emerald-500/10 border-emerald-500/35'
+                    ? 'bg-black border-white/20'
+                    : 'bg-zinc-900/50 border-zinc-800'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Gamepad2
-                      className={`w-4 h-4 shrink-0 ${
-                        isPearl ? 'text-[#be123c]' : 'text-emerald-400'
-                      }`}
-                    />
-                    <span className="text-xs font-mono uppercase tracking-wider text-emerald-400 font-semibold">
-                      Active Mode
-                    </span>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
-                      isPearl
-                        ? 'bg-[#ffffff] border-[#fda4af] text-[#be123c]'
-                        : isAmoled
-                        ? 'bg-white text-black border-white'
-                        : 'bg-emerald-400/20 border-emerald-400/50 text-emerald-200'
-                    }`}
-                  >
-                    Active
-                  </span>
-                </div>
-                <div className="text-sm font-semibold text-white">
-                  Bank Game - 6h study, 2h break
-                </div>
-                <p className="text-xs font-sans text-zinc-400 leading-relaxed">
-                  Daily 6-hour Study Quota paired with your 2-hour Break Bank and Vault reconciliation.
-                </p>
-              </div>
-
-              {/* Large Locked Game Modes Button */}
-              <button
-                type="button"
-                disabled
-                aria-disabled="true"
-                title="Available in the next update"
-                className={`w-full p-5 rounded-xl border border-dashed flex items-center gap-3.5 text-left opacity-75 cursor-not-allowed ${subCardCls}`}
-              >
-                <div
-                  className={`p-2.5 rounded-xl border shrink-0 ${
-                    isPearl
-                      ? 'bg-[#f5ebf0] border-[#e6d3dc] text-[#5b3f50]'
-                      : isAmoled
-                      ? 'bg-black border-white/25 text-white'
-                      : 'bg-zinc-900 border-zinc-700 text-zinc-400'
-                  }`}
-                >
-                  <Lock className="w-5 h-5" />
-                </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-zinc-100">
-                    Game Modes &amp; Custom Games - Available in the next update
+                  <div className={`text-xs font-semibold ${headlineCls}`}>
+                    Optional daily goal
                   </div>
-                  <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
-                    Locked until the next release.
+                  <div className={`text-[11px] font-sans ${mutedCls}`}>
+                    {customTarget !== null
+                      ? `Tracking ${customTarget}m daily target (only if you want one)`
+                      : 'Off — no fixed daily hour quota is enforced in this mode'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {customTarget !== null ? (
+                    <>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={15}
+                          max={720}
+                          step={15}
+                          value={customTarget}
+                          onChange={(e) => {
+                            const val = Math.max(
+                              15,
+                              Math.min(720, parseInt(e.target.value, 10) || 60)
+                            );
+                            setCustomTarget(val);
+                          }}
+                          className={`w-16 px-2 py-1 rounded-lg border text-xs font-mono font-bold text-right ${
+                            isPearl
+                              ? 'bg-[#ffffff] border-[#cfaec0] text-[#1f0e19]'
+                              : 'bg-zinc-950 border-zinc-700 text-white'
+                          }`}
+                        />
+                        <span className={`text-[11px] ${mutedCls}`}>min</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playDeskClick();
+                          setCustomTarget(null);
+                        }}
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                          isPearl
+                            ? 'bg-[#ffffff] border-[#d8b8c8] text-[#523346] hover:border-[#be123c] hover:text-[#be123c]'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        Turn off
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        setCustomTarget(120);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        isPearl
+                          ? 'bg-[#ffffff] border-[#cfaec0] text-[#be123c] hover:bg-[#fff1f2]'
+                          : 'bg-zinc-900 border-zinc-700 text-emerald-300 hover:border-emerald-400'
+                      }`}
+                    >
+                      + Set custom goal
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+
+            // Summary text for bottom footer
+            let selectedSummaryText = activeDisplay.title;
+            if (studyGameState.activeMode === 'pomodoro') {
+              selectedSummaryText = `Selected: ${activePomoProfile.difficultyLabel} · ${activePomoProfile.label}`;
+            } else if (studyGameState.activeMode === 'active_recall') {
+              selectedSummaryText = `Selected: ${studyGameState.activeRecall.focusMinutes}m study · ${studyGameState.activeRecall.breakMinutes}m break`;
+            } else if (studyGameState.activeMode === 'spaced_repetition') {
+              selectedSummaryText = `Selected: ${studyGameState.spacedRepetition.defaultSessionMinutes}m review · ${studyGameState.spacedRepetition.defaultIntervalsDays.join('/')}d`;
+            } else if (studyGameState.activeMode === 'kaizen') {
+              selectedSummaryText = `Selected: ${studyGameState.kaizen.dailyTargetMinutes}m goal (+${studyGameState.kaizen.stepMinutes}m step)`;
+            } else if (studyGameState.activeMode === 'hansei') {
+              selectedSummaryText = `Selected: ${studyGameState.hansei.reflectionTimerMinutes}m private reflection`;
+            } else {
+              selectedSummaryText = 'Selected: 6h Study Quota · 2h Break Bank';
+            }
+
+            return (
+              <div className="space-y-4">
+                {/* Clean Page Title Header (matches sample layout) */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[11px] font-mono uppercase tracking-[0.08em] font-bold ${eyebrowCls}`}>
+                      STUDY GAMES / {activeDisplay.shortLabel.toUpperCase()}
+                    </span>
+                    {onOpenStudyModeGuide && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playDeskClick();
+                          onOpenStudyModeGuide(studyGameState.activeMode);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                          isPearl
+                            ? 'bg-[#ffffff] border-[#e2c6d4] text-[#523346] hover:border-[#be123c] hover:text-[#be123c]'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-emerald-400 hover:text-white'
+                        }`}
+                      >
+                        How to play
+                      </button>
+                    )}
+                  </div>
+                  <h3 className={`font-display text-2xl font-bold tracking-tight leading-tight ${headlineCls}`}>
+                    Choose your focus challenge
+                  </h3>
+                  <p className={`text-xs font-sans ${mutedCls}`}>
+                    Pick a pace. You can adjust the timings any time.
                   </p>
                 </div>
-              </button>
-            </div>
-          )}
+
+                {/* Clean 6-Game Selector */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {ALL_STUDY_GAME_MODE_IDS.map((modeId) => {
+                    const meta = STUDY_MODE_META[modeId];
+                    const isSelected = studyGameState.activeMode === modeId;
+                    return (
+                      <button
+                        key={modeId}
+                        type="button"
+                        onClick={() => {
+                          playDeskClick();
+                          onSelectStudyGameMode(modeId);
+                        }}
+                        aria-pressed={isSelected}
+                        className={`px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? isPearl
+                              ? 'bg-[#be123c] border-[#be123c] text-[#ffffff] shadow-xs'
+                              : isAmoled
+                              ? 'bg-white border-white text-black'
+                              : 'bg-emerald-500/15 border-emerald-400 text-white'
+                            : presetCardIdleCls
+                        }`}
+                      >
+                        <div className="text-xs font-bold leading-snug truncate">
+                          {meta.shortLabel}
+                        </div>
+                        <div
+                          className={`text-[10.5px] mt-0.5 truncate ${
+                            isSelected
+                              ? isPearl
+                                ? 'text-[#ffe4e6]'
+                                : isAmoled
+                                ? 'text-zinc-800'
+                                : 'text-emerald-200/90'
+                              : mutedCls
+                          }`}
+                        >
+                          {modeId === 'bank'
+                            ? '6h quota · 2h bank'
+                            : modeId === 'active_recall'
+                            ? 'Hide notes · recall'
+                            : modeId === 'spaced_repetition'
+                            ? '1, 3, 7d review deck'
+                            : modeId === 'pomodoro'
+                            ? 'Presets & rounds'
+                            : modeId === 'kaizen'
+                            ? 'Gradual daily goal'
+                            : 'Private reflection'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Main Mode Setup Card (matches sample card-in-card structure) */}
+                <div className={`rounded-2xl border p-4 sm:p-5 space-y-5 ${outerSetupCardCls}`}>
+                  {/* 1. POMODORO SETUP */}
+                  {studyGameState.activeMode === 'pomodoro' && (
+                    <>
+                      <div className="space-y-3">
+                        <div>
+                          <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-semibold ${mutedCls}`}>
+                            POMODORO SETUP
+                          </div>
+                          <h4 className={`text-base font-bold mt-0.5 ${headlineCls}`}>
+                            Choose a preset
+                          </h4>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          {(
+                            [
+                              {
+                                id: 'classic' as const,
+                                badge: 'EASY',
+                                tone: 'easy' as const,
+                                title: 'Classic Pomodoro',
+                                summary: `${studyGameState.pomodoro.classic.focusMinutes} focus · ${studyGameState.pomodoro.classic.shortBreakMinutes} break · ${studyGameState.pomodoro.classic.cyclesBeforeLongBreak} rounds`,
+                              },
+                              {
+                                id: 'study_sprint' as const,
+                                badge: 'DIFFICULT',
+                                tone: 'medium' as const,
+                                title: 'Study Sprint',
+                                summary: `${studyGameState.pomodoro.studySprint.focusMinutes} focus · ${studyGameState.pomodoro.studySprint.shortBreakMinutes} break · ${studyGameState.pomodoro.studySprint.cyclesBeforeLongBreak} rounds`,
+                              },
+                              {
+                                id: 'exam_routine' as const,
+                                badge: 'SUPER HARD',
+                                tone: 'hard' as const,
+                                title: 'Exam Routine',
+                                summary: `${studyGameState.pomodoro.examRoutine.focusMinutes} focus · ${studyGameState.pomodoro.examRoutine.shortBreakMinutes} break · ${studyGameState.pomodoro.examRoutine.cyclesBeforeLongBreak} rounds`,
+                              },
+                            ] as const
+                          ).map((presetItem) => {
+                            const selected = studyGameState.pomodoro.preset === presetItem.id;
+                            return (
+                              <button
+                                key={presetItem.id}
+                                type="button"
+                                onClick={() => {
+                                  playDeskClick();
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    pomodoro: { ...prev.pomodoro, preset: presetItem.id },
+                                  }));
+                                }}
+                                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                                  selected ? presetCardActiveCls : presetCardIdleCls
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider uppercase ${pillTag(
+                                    presetItem.tone
+                                  )}`}
+                                >
+                                  {presetItem.badge}
+                                </span>
+                                <div>
+                                  <div className={`text-sm font-bold leading-snug ${headlineCls}`}>
+                                    {presetItem.title}
+                                  </div>
+                                  <div className={`text-[11px] font-sans mt-0.5 ${mutedCls}`}>
+                                    {presetItem.summary}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* YOUR ROUTINE — 4 clean numeric boxes */}
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-bold ${eyebrowCls}`}>
+                              YOUR {activePomoProfile.difficultyLabel.toUpperCase()} ROUTINE
+                            </div>
+                            <p className={`text-xs font-sans mt-0.5 ${mutedCls}`}>
+                              Change any value to make this routine yours.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playDeskClick();
+                              const p = studyGameState.pomodoro.preset;
+                              updatePomodoroProfile(
+                                p,
+                                p === 'exam_routine'
+                                  ? DEFAULT_POMODORO_EXAM_ROUTINE
+                                  : p === 'study_sprint'
+                                  ? DEFAULT_POMODORO_STUDY_SPRINT
+                                  : DEFAULT_POMODORO_CLASSIC
+                              );
+                            }}
+                            className={`text-[11px] font-medium underline-offset-2 hover:underline cursor-pointer shrink-0 ${mutedCls}`}
+                          >
+                            Reset defaults
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Focus</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={5}
+                                max={180}
+                                value={activePomoProfile.focusMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(5, Math.min(180, parseInt(e.target.value, 10) || 25));
+                                  updatePomodoroProfile(studyGameState.pomodoro.preset, { focusMinutes: val });
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>minutes</span>
+                            </div>
+                          </label>
+
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Short break</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={1}
+                                max={45}
+                                value={activePomoProfile.shortBreakMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(1, Math.min(45, parseInt(e.target.value, 10) || 5));
+                                  updatePomodoroProfile(studyGameState.pomodoro.preset, { shortBreakMinutes: val });
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>minutes</span>
+                            </div>
+                          </label>
+
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Long break</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={10}
+                                max={60}
+                                value={activePomoProfile.longBreakMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(10, Math.min(60, parseInt(e.target.value, 10) || 20));
+                                  updatePomodoroProfile(studyGameState.pomodoro.preset, { longBreakMinutes: val });
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>minutes</span>
+                            </div>
+                          </label>
+
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Rounds</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={1}
+                                max={8}
+                                value={activePomoProfile.cyclesBeforeLongBreak}
+                                onChange={(e) => {
+                                  const val = Math.max(1, Math.min(8, parseInt(e.target.value, 10) || 4));
+                                  updatePomodoroProfile(studyGameState.pomodoro.preset, {
+                                    cyclesBeforeLongBreak: val,
+                                  });
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>rounds</span>
+                            </div>
+                          </label>
+                        </div>
+
+                        {renderOptionalDailyTargetRow()}
+                      </div>
+                    </>
+                  )}
+
+                  {/* 2. ACTIVE RECALL SETUP */}
+                  {studyGameState.activeMode === 'active_recall' && (
+                    <>
+                      <div className="space-y-3">
+                        <div>
+                          <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-semibold ${mutedCls}`}>
+                            ACTIVE RECALL SETUP
+                          </div>
+                          <h4 className={`text-base font-bold mt-0.5 ${headlineCls}`}>
+                            Choose a recall pace
+                          </h4>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          {(
+                            [
+                              {
+                                id: 'light',
+                                badge: 'EASY',
+                                tone: 'easy' as const,
+                                title: 'Quick Recall',
+                                focus: 25,
+                                brk: 5,
+                              },
+                              {
+                                id: 'steady',
+                                badge: 'BALANCED',
+                                tone: 'medium' as const,
+                                title: 'Standard Recall',
+                                focus: 35,
+                                brk: 8,
+                              },
+                              {
+                                id: 'deep',
+                                badge: 'DEEP',
+                                tone: 'hard' as const,
+                                title: 'Deep Retrieval',
+                                focus: 50,
+                                brk: 10,
+                              },
+                            ] as const
+                          ).map((item) => {
+                            const selected =
+                              studyGameState.activeRecall.focusMinutes === item.focus &&
+                              studyGameState.activeRecall.breakMinutes === item.brk;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  playDeskClick();
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    activeRecall: {
+                                      ...prev.activeRecall,
+                                      focusMinutes: item.focus,
+                                      breakMinutes: item.brk,
+                                    },
+                                  }));
+                                }}
+                                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                                  selected ? presetCardActiveCls : presetCardIdleCls
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider uppercase ${pillTag(
+                                    item.tone
+                                  )}`}
+                                >
+                                  {item.badge}
+                                </span>
+                                <div>
+                                  <div className={`text-sm font-bold ${headlineCls}`}>{item.title}</div>
+                                  <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
+                                    {item.focus}m study · {item.brk}m break
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div>
+                          <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-bold ${eyebrowCls}`}>
+                            YOUR RECALL ROUTINE
+                          </div>
+                          <p className={`text-xs font-sans mt-0.5 ${mutedCls}`}>
+                            Adjust study and recovery break lengths anytime (25–50m focus, 5–10m break).
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Focus block</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={25}
+                                max={50}
+                                value={studyGameState.activeRecall.focusMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(25, Math.min(50, parseInt(e.target.value, 10) || 25));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    activeRecall: { ...prev.activeRecall, focusMinutes: val },
+                                  }));
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>minutes</span>
+                            </div>
+                          </label>
+
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Recovery break</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={5}
+                                max={10}
+                                value={studyGameState.activeRecall.breakMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(5, Math.min(10, parseInt(e.target.value, 10) || 5));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    activeRecall: { ...prev.activeRecall, breakMinutes: val },
+                                  }));
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>minutes</span>
+                            </div>
+                          </label>
+                        </div>
+
+                        {renderOptionalDailyTargetRow()}
+                      </div>
+                    </>
+                  )}
+
+                  {/* 3. SPACED REPETITION SETUP */}
+                  {studyGameState.activeMode === 'spaced_repetition' && (
+                    <>
+                      <div className="space-y-3">
+                        <div>
+                          <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-semibold ${mutedCls}`}>
+                            SPACED REPETITION SETUP
+                          </div>
+                          <h4 className={`text-base font-bold mt-0.5 ${headlineCls}`}>
+                            Choose review cadence
+                          </h4>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          {(
+                            [
+                              {
+                                id: 'light',
+                                badge: 'QUICK',
+                                tone: 'easy' as const,
+                                title: 'Short Check',
+                                mins: 20,
+                                intervals: [1, 3, 7],
+                              },
+                              {
+                                id: 'standard',
+                                badge: 'STANDARD',
+                                tone: 'medium' as const,
+                                title: 'Core Deck',
+                                mins: 25,
+                                intervals: [1, 3, 7, 14],
+                              },
+                              {
+                                id: 'deep',
+                                badge: 'EXTENDED',
+                                tone: 'hard' as const,
+                                title: 'Deep Retention',
+                                mins: 40,
+                                intervals: [1, 2, 5, 14, 30],
+                              },
+                            ] as const
+                          ).map((item) => {
+                            const selected =
+                              studyGameState.spacedRepetition.defaultSessionMinutes === item.mins &&
+                              studyGameState.spacedRepetition.defaultIntervalsDays.join(',') ===
+                                item.intervals.join(',');
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  playDeskClick();
+                                  setSpacedIntervalsDraft(item.intervals.join(', '));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    spacedRepetition: {
+                                      ...prev.spacedRepetition,
+                                      defaultSessionMinutes: item.mins,
+                                      defaultIntervalsDays: [...item.intervals],
+                                    },
+                                  }));
+                                }}
+                                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                                  selected ? presetCardActiveCls : presetCardIdleCls
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider uppercase ${pillTag(
+                                    item.tone
+                                  )}`}
+                                >
+                                  {item.badge}
+                                </span>
+                                <div>
+                                  <div className={`text-sm font-bold ${headlineCls}`}>{item.title}</div>
+                                  <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
+                                    {item.mins}m · {item.intervals.join(', ')}d
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div>
+                          <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-bold ${eyebrowCls}`}>
+                            YOUR REVIEW SCHEDULE
+                          </div>
+                          <p className={`text-xs font-sans mt-0.5 ${mutedCls}`}>
+                            Add or reschedule review topics directly on the main desk card ({studyGameState.spacedRepetition.topics.length} saved).
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>
+                              Review duration (20–40m)
+                            </span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={20}
+                                max={40}
+                                value={studyGameState.spacedRepetition.defaultSessionMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(20, Math.min(40, parseInt(e.target.value, 10) || 25));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    spacedRepetition: {
+                                      ...prev.spacedRepetition,
+                                      defaultSessionMinutes: val,
+                                    },
+                                  }));
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>minutes</span>
+                            </div>
+                          </label>
+
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>
+                              Review intervals (days)
+                            </span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="text"
+                                value={spacedIntervalsDraft}
+                                onChange={(e) => setSpacedIntervalsDraft(e.target.value)}
+                                onBlur={() => {
+                                  const parsed = parseIntervalsInput(spacedIntervalsDraft);
+                                  setSpacedIntervalsDraft(parsed.join(', '));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    spacedRepetition: {
+                                      ...prev.spacedRepetition,
+                                      defaultIntervalsDays: parsed,
+                                    },
+                                  }));
+                                }}
+                                placeholder="1, 3, 7, 14"
+                                className={`flex-1 bg-transparent text-sm font-mono font-semibold focus:outline-none ${headlineCls}`}
+                              />
+                            </div>
+                          </label>
+                        </div>
+
+                        {renderOptionalDailyTargetRow()}
+                      </div>
+                    </>
+                  )}
+
+                  {/* 4. KAIZEN SETUP */}
+                  {studyGameState.activeMode === 'kaizen' && (
+                    <>
+                      <div className="space-y-3">
+                        <div>
+                          <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-semibold ${mutedCls}`}>
+                            KAIZEN SETUP
+                          </div>
+                          <h4 className={`text-base font-bold mt-0.5 ${headlineCls}`}>
+                            Choose your starting milestone
+                          </h4>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          {(
+                            [
+                              {
+                                id: 'gentle',
+                                badge: 'GENTLE',
+                                tone: 'easy' as const,
+                                title: 'Small Spark',
+                                target: 30,
+                                step: 5,
+                                block: 30,
+                              },
+                              {
+                                id: 'steady',
+                                badge: 'STEADY',
+                                tone: 'medium' as const,
+                                title: 'Daily Climb',
+                                target: 45,
+                                step: 10,
+                                block: 35,
+                              },
+                              {
+                                id: 'ambitious',
+                                badge: 'BOLD',
+                                tone: 'hard' as const,
+                                title: 'Deep Builder',
+                                target: 90,
+                                step: 15,
+                                block: 50,
+                              },
+                            ] as const
+                          ).map((item) => {
+                            const selected =
+                              studyGameState.kaizen.dailyTargetMinutes === item.target &&
+                              studyGameState.kaizen.stepMinutes === item.step;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  playDeskClick();
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    kaizen: {
+                                      ...prev.kaizen,
+                                      dailyTargetMinutes: item.target,
+                                      stepMinutes: item.step,
+                                      sessionMinutes: item.block,
+                                      pendingIncrease: null,
+                                    },
+                                  }));
+                                }}
+                                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                                  selected ? presetCardActiveCls : presetCardIdleCls
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider uppercase ${pillTag(
+                                    item.tone
+                                  )}`}
+                                >
+                                  {item.badge}
+                                </span>
+                                <div>
+                                  <div className={`text-sm font-bold ${headlineCls}`}>{item.title}</div>
+                                  <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
+                                    {item.target}m goal · +{item.step}m step
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-bold ${eyebrowCls}`}>
+                              YOUR KAIZEN PACE
+                            </div>
+                            <p className={`text-xs font-sans mt-0.5 ${mutedCls}`}>
+                              Targets grow only when you hit today&apos;s goal and confirm the prompt.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playDeskClick();
+                              onUpdateStudyGameState((prev) => ({
+                                ...prev,
+                                kaizen: {
+                                  ...prev.kaizen,
+                                  isPacePaused: !prev.kaizen.isPacePaused,
+                                  pendingIncrease: !prev.kaizen.isPacePaused
+                                    ? null
+                                    : prev.kaizen.pendingIncrease,
+                                },
+                              }));
+                            }}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer shrink-0 ${
+                              studyGameState.kaizen.isPacePaused
+                                ? isPearl
+                                  ? 'bg-[#fef3c7] border-[#f59e0b] text-[#92400e]'
+                                  : 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                : isPearl
+                                ? 'bg-[#ffffff] border-[#e2c6d4] text-[#523346] hover:border-[#be123c]'
+                                : 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-amber-400'
+                            }`}
+                          >
+                            {studyGameState.kaizen.isPacePaused ? 'Resume step-ups' : 'Pause step-ups'}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Daily goal</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={15}
+                                max={720}
+                                value={studyGameState.kaizen.dailyTargetMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(15, Math.min(720, parseInt(e.target.value, 10) || 45));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    kaizen: {
+                                      ...prev.kaizen,
+                                      dailyTargetMinutes: val,
+                                      pendingIncrease: null,
+                                    },
+                                  }));
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>min</span>
+                            </div>
+                          </label>
+
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Step-up</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={5}
+                                max={45}
+                                value={studyGameState.kaizen.stepMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(5, Math.min(45, parseInt(e.target.value, 10) || 10));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    kaizen: { ...prev.kaizen, stepMinutes: val },
+                                  }));
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>min</span>
+                            </div>
+                          </label>
+
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Focus block</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={30}
+                                max={60}
+                                value={studyGameState.kaizen.sessionMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(30, Math.min(60, parseInt(e.target.value, 10) || 35));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    kaizen: { ...prev.kaizen, sessionMinutes: val },
+                                  }));
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>min</span>
+                            </div>
+                          </label>
+
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Break</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={5}
+                                max={10}
+                                value={studyGameState.kaizen.breakMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(5, Math.min(10, parseInt(e.target.value, 10) || 5));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    kaizen: { ...prev.kaizen, breakMinutes: val },
+                                  }));
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>min</span>
+                            </div>
+                          </label>
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {/* 5. HANSEI REFLECTION SETUP */}
+                  {studyGameState.activeMode === 'hansei' && (
+                    <>
+                      <div className="space-y-3">
+                        <div>
+                          <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-semibold ${mutedCls}`}>
+                            HANSEI REFLECTION SETUP
+                          </div>
+                          <h4 className={`text-base font-bold mt-0.5 ${headlineCls}`}>
+                            Choose reflection length
+                          </h4>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          {(
+                            [
+                              { id: 'quick', badge: 'QUICK', tone: 'easy' as const, title: '3m Note', mins: 3 },
+                              { id: 'classic', badge: 'CLASSIC', tone: 'medium' as const, title: '5m Reset', mins: 5 },
+                              { id: 'deep', badge: 'DEEP', tone: 'hard' as const, title: '10m Journal', mins: 10 },
+                            ] as const
+                          ).map((item) => {
+                            const selected = studyGameState.hansei.reflectionTimerMinutes === item.mins;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  playDeskClick();
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    hansei: { ...prev.hansei, reflectionTimerMinutes: item.mins },
+                                  }));
+                                }}
+                                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                                  selected ? presetCardActiveCls : presetCardIdleCls
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider uppercase ${pillTag(
+                                    item.tone
+                                  )}`}
+                                >
+                                  {item.badge}
+                                </span>
+                                <div>
+                                  <div className={`text-sm font-bold ${headlineCls}`}>{item.title}</div>
+                                  <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
+                                    {item.mins}m private timer
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div>
+                          <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-bold ${eyebrowCls}`}>
+                            YOUR REFLECTION PREFERENCES
+                          </div>
+                          <p className={`text-xs font-sans mt-0.5 ${mutedCls}`}>
+                            Reflections stay strictly private and editable ({studyGameState.hansei.entries.length} saved).
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                          <label className="space-y-1 block">
+                            <span className={`text-xs font-semibold block ${mutedCls}`}>Reflection timer</span>
+                            <div className={inputBoxCls}>
+                              <input
+                                type="number"
+                                min={2}
+                                max={15}
+                                value={studyGameState.hansei.reflectionTimerMinutes}
+                                onChange={(e) => {
+                                  const val = Math.max(2, Math.min(15, parseInt(e.target.value, 10) || 5));
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    hansei: { ...prev.hansei, reflectionTimerMinutes: val },
+                                  }));
+                                }}
+                                className={numberInputCls}
+                              />
+                              <span className={`text-xs ${mutedCls}`}>minutes</span>
+                            </div>
+                          </label>
+
+                          <div className="space-y-2 text-xs">
+                            <label className={`flex items-center justify-between gap-2 cursor-pointer ${headlineCls}`}>
+                              <span>Prompt after sessions</span>
+                              <input
+                                type="checkbox"
+                                checked={studyGameState.hansei.promptEndOfSession}
+                                onChange={(e) =>
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    hansei: { ...prev.hansei, promptEndOfSession: e.target.checked },
+                                  }))
+                                }
+                              />
+                            </label>
+                            <label className={`flex items-center justify-between gap-2 cursor-pointer ${headlineCls}`}>
+                              <span>Optional evening nudge</span>
+                              <input
+                                type="checkbox"
+                                checked={studyGameState.hansei.promptEndOfDay}
+                                onChange={(e) =>
+                                  onUpdateStudyGameState((prev) => ({
+                                    ...prev,
+                                    hansei: { ...prev.hansei, promptEndOfDay: e.target.checked },
+                                  }))
+                                }
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        {renderOptionalDailyTargetRow()}
+                      </div>
+                    </>
+                  )}
+
+                  {/* 6. BANK MODE SETUP */}
+                  {studyGameState.activeMode === 'bank' && (
+                    <div className="space-y-3">
+                      <div>
+                        <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-semibold ${mutedCls}`}>
+                          BANK MODE SETUP
+                        </div>
+                        <h4 className={`text-base font-bold mt-0.5 ${headlineCls}`}>
+                          6-Hour Quota &amp; 2-Hour Break Bank
+                        </h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div className={`p-3.5 rounded-xl border space-y-1.5 ${presetCardActiveCls}`}>
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${pillTag('easy')}`}>
+                            DAILY QUOTA
+                          </span>
+                          <div className={`text-sm font-bold ${headlineCls}`}>6 Hours Study</div>
+                          <div className={`text-[11px] ${mutedCls}`}>360m target every weekday</div>
+                        </div>
+                        <div className={`p-3.5 rounded-xl border space-y-1.5 ${presetCardIdleCls}`}>
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${pillTag('medium')}`}>
+                            BREAK BANK
+                          </span>
+                          <div className={`text-sm font-bold ${headlineCls}`}>2 Hours Allowance</div>
+                          <div className={`text-[11px] ${mutedCls}`}>Resets fresh daily at 00:00</div>
+                        </div>
+                        <div className={`p-3.5 rounded-xl border space-y-1.5 ${presetCardIdleCls}`}>
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${pillTag('hard')}`}>
+                            CATCH-UP
+                          </span>
+                          <div className={`text-sm font-bold ${headlineCls}`}>Carry-Forward</div>
+                          <div className={`text-[11px] ${mutedCls}`}>Vault &amp; weekend clearance</div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Divider + Plain-English HOW IT WORKS */}
+                  <div className={`pt-4 border-t space-y-1.5 ${dividerCls}`}>
+                    <div className={`text-[10.5px] font-mono uppercase tracking-[0.08em] font-bold ${mutedCls}`}>
+                      HOW IT WORKS
+                    </div>
+                    <p className={`text-xs sm:text-[13px] font-sans leading-relaxed ${headlineCls}`}>
+                      {activeMeta.description}
+                    </p>
+                    <p className={`text-xs font-sans leading-relaxed ${mutedCls}`}>
+                      {activeMeta.howToPlay.howProgressCounts}
+                    </p>
+                  </div>
+
+                  {/* Bottom Tinted Summary Footer (matches screenshot) */}
+                  <div
+                    className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 ${bottomBarCls}`}
+                  >
+                    <span className="text-xs font-bold">{selectedSummaryText}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        onClose();
+                      }}
+                      className={`text-xs font-bold underline-offset-2 hover:underline cursor-pointer ${
+                        isPearl ? 'text-[#be123c]' : isAmoled ? 'text-white' : 'text-emerald-300'
+                      }`}
+                    >
+                      Start this routine
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Bottom Corner Metadata Footer: Software Size & Joined Since */}

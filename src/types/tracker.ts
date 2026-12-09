@@ -164,6 +164,10 @@ export interface ActiveSession {
   isPaused?: boolean;
   pausedAt?: string | null;
   accumulatedPausedMs?: number;
+  plannedDurationMinutes?: number;
+  gameMode?: 'bank' | 'active_recall' | 'spaced_repetition' | 'pomodoro' | 'kaizen' | 'hansei';
+  gamePhase?: 'focus' | 'short_break' | 'long_break' | 'reflection';
+  reviewTopicId?: string;
 }
 
 export interface AchievementItem {

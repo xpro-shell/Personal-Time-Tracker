@@ -1,4 +1,4 @@
-import { AlarmClock, Bell, Coffee, Play, Sparkles, X } from 'lucide-react';
+import { AlarmClock, Bell, BookCheck, Coffee, Layers, Play, Sparkles, X } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   playDeskClick,
@@ -20,6 +20,12 @@ import {
 } from '../lib/desktopNotifications';
 import { isElectronRuntime } from '../lib/electronBridge';
 import {
+  buildSafeGameModeNotification,
+  getActiveModeDisplayMeta,
+  getSpacedTopicBuckets,
+  StudyGameModesState,
+} from '../lib/studyGameModes';
+import {
   formatDurationCompact,
   getPeriodDurationMinutes,
   getPeriodsForDate,
@@ -40,7 +46,14 @@ interface FocusContextMemory {
 
 export interface ActiveReminderAlert {
   id: string;
-  kind: 'study_motivation' | 'break_return' | 'timetable_period' | 'idle_desk';
+  kind:
+    | 'study_motivation'
+    | 'break_return'
+    | 'timetable_period'
+    | 'idle_desk'
+    | 'game_interval'
+    | 'spaced_review'
+    | 'hansei_reflection';
   title: string;
   message: string;
   actionLabel?: string;
@@ -61,6 +74,7 @@ interface SmartReminderOverlayProps {
   periods: TimetablePeriod[];
   completedOccurrenceKeys?: string[];
   settings: SmartReminderSettings;
+  studyGameState?: StudyGameModesState;
   onUpdateSettings?: (next: SmartReminderSettings) => void;
   onOpenReminderSettings?: () => void;
   onResumeFocusFromBreak: (ctx: { type: EntryType; topic: string; habitId?: string }) => void;
@@ -84,6 +98,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   periods,
   completedOccurrenceKeys = [],
   settings,
+  studyGameState,
   onUpdateSettings,
   onOpenReminderSettings,
   onResumeFocusFromBreak,
@@ -104,6 +119,9 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
   const idleSinceMsRef = useRef<number | null>(null);
   const lastIdleNudgeAtRef = useRef<number>(0);
   const firedTimetableKeysRef = useRef<Set<string>>(new Set());
+  const firedGameIntervalKeysRef = useRef<Set<string>>(new Set());
+  const lastSpacedReminderDateRef = useRef<string>('');
+  const lastHanseiReminderDateRef = useRef<string>('');
   const snoozedUntilRef = useRef<Record<string, number>>({});
   const dedupRegistryRef = useRef<Map<string, number>>(new Map());
   const alertsRef = useRef<ActiveReminderAlert[]>(alerts);
@@ -208,7 +226,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     if (alert.routeTarget) return alert.routeTarget;
     if (alert.kind === 'timetable_period') return { tab: 'timetable' };
     if (alert.kind === 'break_return') return { tab: 'desk', sectionId: 'section-break' };
-    return { tab: 'desk', sectionId: 'section-study' };
+    return { tab: 'desk', sectionId: 'section-focus' };
   };
 
   const pushAlert = (
@@ -291,7 +309,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
           kind: 'study_motivation',
           title: `Focus Check-In · ${settings.studyMotivationMinutes || 45}m`,
           message: `Focused on ${lastFocusRef.current.topic}. ${STUDY_MOTIVATION_LINES[0]}`,
-          routeTarget: { tab: 'desk', sectionId: 'section-study' },
+          routeTarget: { tab: 'desk', sectionId: 'section-focus' },
         },
         'motivation',
         { bypassQuietHours: true, cooldownMs: 1000 }
@@ -373,7 +391,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
             kind: 'study_motivation',
             title: `${formatDurationCompact(checkpoint)} on ${topic}`,
             message: line,
-            routeTarget: { tab: 'desk', sectionId: 'section-study' },
+            routeTarget: { tab: 'desk', sectionId: 'section-focus' },
           },
           'motivation'
         );
@@ -406,8 +424,53 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
         );
       }
     }
+
+    // 1b. Planned Game Mode Interval Complete (Focus or Break)
+    if (activeSession.plannedDurationMinutes && activeSession.plannedDurationMinutes > 0) {
+      const plannedSecs = activeSession.plannedDurationMinutes * 60;
+      const intervalKey = `${activeSession.startTime}:${activeSession.plannedDurationMinutes}`;
+      const snoozeUntil = snoozedUntilRef.current.game_interval || 0;
+      if (
+        activeSeconds >= plannedSecs &&
+        !firedGameIntervalKeysRef.current.has(intervalKey) &&
+        nowMs >= snoozeUntil
+      ) {
+        firedGameIntervalKeysRef.current.add(intervalKey);
+        const modeTitle = studyGameState
+          ? getActiveModeDisplayMeta(studyGameState).shortLabel
+          : 'Focus Mode';
+        const isBreak = activeSession.type === 'break';
+        const copy = buildSafeGameModeNotification({
+          kind: isBreak ? 'break_complete' : 'focus_complete',
+          modeTitle,
+          topic: activeSession.topic,
+          plannedMinutes: activeSession.plannedDurationMinutes,
+        });
+        const prevCtx = lastFocusRef.current;
+        pushAlert(
+          {
+            id: `game_interval_${activeSession.startTime}`,
+            dedupKey: `game_int:${intervalKey}`,
+            kind: 'game_interval',
+            title: copy.title,
+            message: copy.body,
+            ...(isBreak
+              ? {
+                  actionLabel: `Resume ${prevCtx.topic}`,
+                  onAction: () => onResumeFocusFromBreak(prevCtx),
+                }
+              : {}),
+            routeTarget: {
+              tab: 'desk',
+              sectionId: isBreak ? 'section-break' : 'section-focus',
+            },
+          },
+          'timetable'
+        );
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSeconds, activeSession, settings]);
+  }, [activeSeconds, activeSession, settings, studyGameState]);
 
   const currentZoneParts = getTimePartsInZone(Date.now(), settings.timeZone);
   const todaysPeriods = useMemo(
@@ -530,13 +593,73 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
               message: upcoming
                 ? `Next up: ${upcoming.title} at ${upcoming.startTime}.`
                 : 'Start a Focus block or Break to track your time.',
-              routeTarget: { tab: 'desk', sectionId: 'section-study' },
+              routeTarget: { tab: 'desk', sectionId: 'section-focus' },
             },
             'motivation'
           );
         }
       } else {
         idleSinceMsRef.current = null;
+      }
+
+      // 4. Spaced Repetition due-today reminder (once per calendar day unless snoozed)
+      if (studyGameState?.activeMode === 'spaced_repetition') {
+        const { dueToday } = getSpacedTopicBuckets(studyGameState.spacedRepetition.topics, ymd);
+        const snoozeUntil = snoozedUntilRef.current.spaced_review || 0;
+        if (
+          dueToday.length > 0 &&
+          lastSpacedReminderDateRef.current !== ymd &&
+          nowMs >= snoozeUntil
+        ) {
+          lastSpacedReminderDateRef.current = ymd;
+          const copy = buildSafeGameModeNotification({
+            kind: 'spaced_due',
+            modeTitle: 'Spaced Repetition',
+            dueCount: dueToday.length,
+          });
+          pushAlert(
+            {
+              id: `sr_due_${ymd}`,
+              dedupKey: `sr_due:${ymd}`,
+              kind: 'spaced_review',
+              title: copy.title,
+              message: copy.body,
+              routeTarget: { tab: 'desk', sectionId: 'section-focus' },
+            },
+            'timetable',
+            { cooldownMs: 120_000 }
+          );
+        }
+      }
+
+      // 5. Optional Hansei end-of-day generic prompt (strictly private, never exposes notes)
+      if (
+        studyGameState?.activeMode === 'hansei' &&
+        studyGameState.hansei.promptEndOfDay &&
+        nowMins >= 19 * 60 &&
+        !activeSession
+      ) {
+        const hasTodayEntry = studyGameState.hansei.entries.some((e) => e.date === ymd);
+        const snoozeUntil = snoozedUntilRef.current.hansei_reflection || 0;
+        if (!hasTodayEntry && lastHanseiReminderDateRef.current !== ymd && nowMs >= snoozeUntil) {
+          lastHanseiReminderDateRef.current = ymd;
+          const copy = buildSafeGameModeNotification({
+            kind: 'hansei_prompt',
+            modeTitle: 'Hansei Reflection',
+          });
+          pushAlert(
+            {
+              id: `hansei_eod_${ymd}`,
+              dedupKey: `hansei_eod:${ymd}`,
+              kind: 'hansei_reflection',
+              title: copy.title,
+              message: copy.body,
+              routeTarget: { tab: 'desk', sectionId: 'section-focus' },
+            },
+            'motivation',
+            { cooldownMs: 120_000 }
+          );
+        }
       }
     };
 
@@ -553,6 +676,7 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     isDeskTimerPaused,
     activeSession,
     todaysPeriods,
+    studyGameState,
   ]);
 
   const dismissAlert = (id: string) => {
@@ -618,16 +742,34 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
       {alerts.map((alert) => {
         const isBreakReturn = alert.kind === 'break_return';
         const isTimetable = alert.kind === 'timetable_period';
+        const isSpaced = alert.kind === 'spaced_review';
+        const isHansei = alert.kind === 'hansei_reflection';
         const borderAccent = isBreakReturn
           ? 'border-amber-400/65'
           : isTimetable
           ? 'border-cyan-400/65'
+          : isSpaced
+          ? 'border-teal-400/65'
+          : isHansei
+          ? 'border-indigo-400/65'
           : 'border-emerald-400/65';
-        const Icon = isBreakReturn ? Coffee : isTimetable ? Bell : Sparkles;
+        const Icon = isBreakReturn
+          ? Coffee
+          : isTimetable
+          ? Bell
+          : isSpaced
+          ? Layers
+          : isHansei
+          ? BookCheck
+          : Sparkles;
         const iconColor = isBreakReturn
           ? 'text-amber-300'
           : isTimetable
           ? 'text-cyan-300'
+          : isSpaced
+          ? 'text-teal-300'
+          : isHansei
+          ? 'text-indigo-300'
           : 'text-emerald-300';
 
         return (

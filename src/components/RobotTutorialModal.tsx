@@ -16,6 +16,13 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
+import {
+  getActiveModeDisplayMeta,
+  getCustomDailyTargetMinutes,
+  getModeBreakRuleInfo,
+  STUDY_MODE_META,
+  StudyGameModesState,
+} from '../lib/studyGameModes';
 
 interface RobotTutorialModalProps {
   isOpen: boolean;
@@ -23,6 +30,7 @@ interface RobotTutorialModalProps {
   onDoNotShowAgain: () => void;
   onCompleteLesson: () => void;
   onNavigateTab: (tab: 'desk' | 'timeline' | 'achievements' | 'vault') => void;
+  studyGameState?: StudyGameModesState;
 }
 
 interface WalkthroughStep {
@@ -179,6 +187,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
   onDoNotShowAgain,
   onCompleteLesson,
   onNavigateTab,
+  studyGameState,
 }) => {
   const [stepIndex, setStepIndex] = useState(0);
   const [isDancing, setIsDancing] = useState(true);
@@ -224,7 +233,43 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
 
   if (!isOpen) return null;
 
-  const step = WALKTHROUGH_STEPS[stepIndex];
+  const rawStep = WALKTHROUGH_STEPS[stepIndex];
+  const step = (() => {
+    if (!studyGameState || studyGameState.activeMode === 'bank') {
+      return rawStep;
+    }
+    const modeDisplay = getActiveModeDisplayMeta(studyGameState);
+    const modeMeta = STUDY_MODE_META[studyGameState.activeMode];
+    if (rawStep.id === 'focus') {
+      const customTarget = getCustomDailyTargetMinutes(studyGameState);
+      return {
+        ...rawStep,
+        title: modeDisplay.title,
+        whatItIsFor: `${modeMeta.description}${
+          customTarget
+            ? ` Tracks against your ${customTarget}m daily target.`
+            : ' Runs on its own rules with no forced 6-hour quota or carry-forward debt.'
+        }`,
+        howToUse: [
+          ...modeMeta.howToPlay.sessionRules.slice(0, 2),
+          'Switch study games or adjust timings anytime in Settings -> Games.',
+        ],
+      };
+    }
+    if (rawStep.id === 'break') {
+      const breakInfo = getModeBreakRuleInfo(studyGameState);
+      return {
+        ...rawStep,
+        title: breakInfo.cardTitle,
+        whatItIsFor: `${breakInfo.subtitle}. No 2-hour Break Bank ceiling is enforced in ${modeDisplay.shortLabel}.`,
+        howToUse: [
+          `Tap "${breakInfo.primaryLabel}" whenever taking a recovery break.`,
+          modeMeta.howToPlay.breakRules[0] || 'Click "End Break" when you return to study.',
+        ],
+      };
+    }
+    return rawStep;
+  })();
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === WALKTHROUGH_STEPS.length - 1;
   const progressPct = Math.round(((stepIndex + 1) / WALKTHROUGH_STEPS.length) * 100);

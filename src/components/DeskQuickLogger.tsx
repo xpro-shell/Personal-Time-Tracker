@@ -32,6 +32,7 @@ interface DeskQuickLoggerProps {
   onPauseSession: () => void;
   onResumeSession: () => void;
   onStopSession: () => void;
+  onDiscardSession?: () => void;
   onAddSessionNote?: (noteText: string) => void;
   onDayBoundary: (action: 'start' | 'stop') => void;
   isDeskLoggedIn: boolean;
@@ -90,6 +91,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   onPauseSession,
   onResumeSession,
   onStopSession,
+  onDiscardSession,
   onAddSessionNote,
   onDayBoundary,
   isDeskLoggedIn,
@@ -936,7 +938,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -969,11 +971,27 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
                   playDeskClick();
                   onStopSession();
                 }}
+                title="Stop and save actual elapsed minutes"
                 className="interactive-press flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-red-600 to-rose-600 rounded-lg hover:brightness-110 transition-all shadow-[0_0_18px_-4px_rgba(220,38,38,0.6)] cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
-                <span>Stop Session</span>
+                <span>Stop &amp; Save</span>
               </button>
+
+              {onDiscardSession && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    onDiscardSession();
+                  }}
+                  title="Cancel and discard active session (logs 0 minutes)"
+                  className="interactive-press flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-zinc-700 bg-zinc-900/85 text-zinc-300 hover:text-rose-200 hover:border-rose-400/50 transition-all cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Discard (0m)</span>
+                </button>
+              )}
             </div>
           </div>
 

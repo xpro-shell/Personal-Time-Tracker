@@ -6,6 +6,7 @@ interface DateNavigatorProps {
   selectedDate: string; // YYYY-MM-DD
   onSelectDate: (date: string) => void;
   unreconciledCount?: number;
+  goalLabel?: string;
   isCosmicTheme?: boolean;
   isAmoledTheme?: boolean;
   isPearlTheme?: boolean;
@@ -40,6 +41,7 @@ function parseLocalDateSafe(dStr: string): Date {
 export const DateNavigator: React.FC<DateNavigatorProps> = ({
   selectedDate,
   onSelectDate,
+  goalLabel,
   isCosmicTheme = false,
   isAmoledTheme = false,
   isPearlTheme = false,
@@ -315,7 +317,7 @@ export const DateNavigator: React.FC<DateNavigatorProps> = ({
           >
             ✦
           </span>
-          <span>{isWeekend ? 'Weekend rest' : '6h daily goal'}</span>
+          <span>{goalLabel || (isWeekend ? 'Weekend rest' : '6h daily goal')}</span>
         </span>
 
         {/* Compact Segmented Control: Yesterday / Today / Pick Date */}

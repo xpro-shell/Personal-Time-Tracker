@@ -57,7 +57,10 @@ export interface ElectronDesktopBridge {
       | 'timetable_period'
       | 'idle_desk'
       | 'clock_timer'
-      | 'clock_alarm';
+      | 'clock_alarm'
+      | 'game_interval'
+      | 'spaced_review'
+      | 'hansei_reflection';
     routeTarget?:
       | { tab: 'desk'; sectionId?: string }
       | { tab: 'timetable' }

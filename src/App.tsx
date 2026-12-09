@@ -26,6 +26,7 @@ import { SleepTrackerCard } from './components/SleepTrackerCard';
 import { WrapUpSummaryModal } from './components/WrapUpSummaryModal';
 import { ReminderPreviewKind, SmartReminderOverlay } from './components/SmartReminderOverlay';
 import { StudioDesignPicker, THEME_DEFAULT_TEXT_STYLE } from './components/StudioDesignPicker';
+import { StudyGameHowToModal } from './components/StudyGameHowToModal';
 import { StudyQuotaCard } from './components/StudyQuotaCard';
 import { TaskBoardTab } from './components/TaskBoardTab';
 import { TasksSection } from './components/TasksSection';
@@ -101,6 +102,19 @@ import {
   resolvePendingStudyDecision,
   StudyDecisionItem,
 } from './lib/studyDecisions';
+import {
+  evaluateKaizenProgression,
+  getActiveModeDisplayMeta,
+  getDateNavigatorGoalLabel,
+  markModeGuideSeen,
+  PomodoroPhase,
+  recordCompletedPomodoroPhase,
+  sanitizeStudyGameModesState,
+  selectStudyGameMode,
+  StudyGameModeId,
+  StudyGameModesState,
+  syncPomodoroCycleDate,
+} from './lib/studyGameModes';
 import { readTasks, Task, writeTasks } from './lib/tasks';
 import {
   pushTimetableHistory,
@@ -430,6 +444,26 @@ export default function App() {
       readLocalSync<BadHabitsState>(STORAGE_KEYS.BAD_HABITS, DEFAULT_BAD_HABITS_STATE)
     )
   );
+  const [studyGameState, setStudyGameState] = useState<StudyGameModesState>(() =>
+    sanitizeStudyGameModesState(
+      readLocalSync<unknown>(STORAGE_KEYS.STUDY_MODES, null),
+      formatLocalYMD(new Date())
+    )
+  );
+  const activeModeDisplay = useMemo(
+    () => getActiveModeDisplayMeta(studyGameState),
+    [studyGameState]
+  );
+  const [guideModalModeId, setGuideModalModeId] = useState<StudyGameModeId | null>(null);
+  const [recallPromptSignal, setRecallPromptSignal] = useState<{
+    nonce: number;
+    topic: string;
+    elapsedMinutes: number;
+  } | null>(null);
+  const [hanseiPromptSignal, setHanseiPromptSignal] = useState<{
+    nonce: number;
+    topic: string;
+  } | null>(null);
   const [habitsSubTab, setHabitsSubTab] = useState<'daily' | 'bad'>('daily');
   const [clockOpenRequest, setClockOpenRequest] = useState<{
     nonce: number;
@@ -841,6 +875,7 @@ export default function App() {
         readLocalAsync<PersistedAppState>(STORAGE_KEYS.APP_STATE, getDefaultAppState()),
         readLocalAsync<Partial<TutorialPrefs>>(STORAGE_KEYS.TUTORIAL_PREFS, DEFAULT_TUTORIAL_PREFS),
         readLocalAsync<BadHabitsState>(STORAGE_KEYS.BAD_HABITS, DEFAULT_BAD_HABITS_STATE),
+        readLocalAsync<unknown>(STORAGE_KEYS.STUDY_MODES, null),
       ]).then(
         ([
           loadedEntries,
@@ -852,6 +887,7 @@ export default function App() {
           loadedAppState,
           loadedTutorialPrefs,
           loadedBadHabits,
+          loadedStudyModes,
         ]) => {
           if (!active) return;
 
@@ -883,6 +919,13 @@ export default function App() {
             }
             if (forceImportSync || loadedBadHabits) {
               setBadHabitsState(sanitizeBadHabitsState(loadedBadHabits));
+            }
+            const hydratedStudyModes =
+              forceImportSync || loadedStudyModes
+                ? sanitizeStudyGameModesState(loadedStudyModes, formatLocalYMD(new Date()))
+                : studyGameState;
+            if (forceImportSync || loadedStudyModes) {
+              setStudyGameState(hydratedStudyModes);
             }
             if (loadedAppState) {
               const normalizedSession = normalizeActiveSession(loadedAppState.activeSession);
@@ -996,6 +1039,7 @@ export default function App() {
                       deskAccumulatedPausedMs: loadedDeskAccumulatedPausedMs,
                       deskEnabled: activeLayoutPrefs.deskTimer,
                       breakBankEnabled: activeLayoutPrefs.breakBank,
+                      studyQuotaCarryForwardEnabled: hydratedStudyModes.activeMode === 'bank',
                     });
 
                     setEntries(rollover.nextEntries);
@@ -1164,6 +1208,11 @@ export default function App() {
 
   useEffect(() => {
     if (!shouldPersist()) return;
+    void writeLocalData(STORAGE_KEYS.STUDY_MODES, studyGameState);
+  }, [studyGameState]);
+
+  useEffect(() => {
+    if (!shouldPersist()) return;
     void writeLocalData(STORAGE_KEYS.ACHIEVEMENTS, achievements);
   }, [achievements]);
 
@@ -1256,8 +1305,10 @@ export default function App() {
       } else {
         setCurrentTab(target.tab);
         if (target.tab === 'desk' && target.sectionId) {
+          const domId =
+            target.sectionId === 'section-study' ? 'section-focus' : target.sectionId;
           window.setTimeout(() => {
-            document.getElementById(target.sectionId!)?.scrollIntoView({ behavior: 'smooth' });
+            document.getElementById(domId)?.scrollIntoView({ behavior: 'smooth' });
           }, 60);
         }
       }
@@ -1426,12 +1477,42 @@ export default function App() {
     return { studyMinutesToday: study, breakMinutesToday: brk, sleepMinutesToday: sleep };
   }, [entries, selectedDate]);
 
-  // Deficit and Surplus for selected date
+  // Deficit and Surplus for selected date (6h / 2h rules apply only in Bank Mode)
+  const isBankMode = studyGameState.activeMode === 'bank';
   const BASE_STUDY_TARGET = BASE_STUDY_TARGET_MINUTES; // 6h (360m)
   const BASE_BREAK_QUOTA = BASE_BREAK_QUOTA_MINUTES; // 2h (120m)
   const effectiveStudyTarget = BASE_STUDY_TARGET + studyDeficitCarryForwardMinutes;
-  const studyDeficitMinutes = Math.max(0, effectiveStudyTarget - studyMinutesToday);
-  const breakSurplusMinutes = Math.max(0, BASE_BREAK_QUOTA - breakMinutesToday);
+  const studyDeficitMinutes = isBankMode ? Math.max(0, effectiveStudyTarget - studyMinutesToday) : 0;
+  const breakSurplusMinutes = isBankMode ? Math.max(0, BASE_BREAK_QUOTA - breakMinutesToday) : 0;
+  const dateNavigatorGoalLabel = useMemo(
+    () =>
+      getDateNavigatorGoalLabel(
+        studyGameState,
+        isFreeDay(selectedDate, dayOffDates),
+        selectedDate
+      ),
+    [studyGameState, selectedDate, dayOffDates]
+  );
+
+  // Sync Pomodoro cycle date & Kaizen confirmation prompt cleanly on calendar date / study change
+  useEffect(() => {
+    if (!isHydrated) return;
+    setStudyGameState((prev) => syncPomodoroCycleDate(prev, currentSystemDate));
+  }, [isHydrated, currentSystemDate]);
+
+  useEffect(() => {
+    if (!isHydrated || studyGameState.activeMode !== 'kaizen') return;
+    const todayCompletedMins = entries.reduce((sum, e) => {
+      if (!isEntryOnLocalDate(e, currentSystemDate)) return sum;
+      if (e.type === 'study' || e.type === 'content') {
+        return sum + (e.durationMinutes || 0);
+      }
+      return sum;
+    }, 0);
+    setStudyGameState((prev) =>
+      evaluateKaizenProgression(prev, currentSystemDate, todayCompletedMins)
+    );
+  }, [isHydrated, studyGameState.activeMode, currentSystemDate, entries]);
 
   // Track current system local calendar date (00:00 detection & window focus)
   useEffect(() => {
@@ -1508,6 +1589,7 @@ export default function App() {
       deskAccumulatedPausedMs,
       deskEnabled: layoutPrefs.deskTimer,
       breakBankEnabled: layoutPrefs.breakBank,
+      studyQuotaCarryForwardEnabled: isBankMode,
     });
 
     if (!rollover.didRollover) return;
@@ -1556,6 +1638,7 @@ export default function App() {
     openDeskOriginDate,
     layoutPrefs.deskTimer,
     layoutPrefs.breakBank,
+    isBankMode,
   ]);
 
   // Guarded Vault Compaction: never deletes anything until user confirms once
@@ -1671,8 +1754,9 @@ export default function App() {
     });
   }, [isHydrated, currentSystemDate]);
 
-  // Dynamic audit of previous weekdays over a 7-day lookback window (so Friday shows on Monday)
+  // Dynamic audit of previous weekdays over a 7-day lookback window (Bank Mode only)
   const unreconciledDays = useMemo<UnreconciledPastDay[]>(() => {
+    if (!isBankMode) return [];
     const todayAnchor = parseLocalYmd(currentSystemDate);
     const pendingDateSet = new Set(pendingStudyDecisions.map((d) => d.date));
 
@@ -1745,6 +1829,7 @@ export default function App() {
 
     return results;
   }, [
+    isBankMode,
     entries,
     vaultEntries,
     carriedDates,
@@ -1755,8 +1840,9 @@ export default function App() {
     profile.createdAt,
   ]);
 
-  // Unified pending + derived next-day study decision items for Yesterday check, banner & Vault
+  // Unified pending + derived next-day study decision items for Yesterday check, banner & Vault (Bank Mode only)
   const decisionItems = useMemo<StudyDecisionItem[]>(() => {
+    if (!isBankMode) return [];
     const items: StudyDecisionItem[] = [];
     const seenDates = new Set<string>();
 
@@ -1801,7 +1887,7 @@ export default function App() {
     }
 
     return items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  }, [pendingStudyDecisions, unreconciledDays, entries, dayOffDates, currentSystemDate]);
+  }, [isBankMode, pendingStudyDecisions, unreconciledDays, entries, dayOffDates, currentSystemDate]);
 
   // Next-day automatic quota check: opens ONCE per calendar day (including after midnight rollover)
   useEffect(() => {
@@ -2018,8 +2104,33 @@ export default function App() {
   // Stop Session XP is settled deterministically via reconcileXpLedger (no direct addXp mutation)
   const awardXpForSession = (_session: ActiveSession, _elapsedMins: number) => {};
 
+  const handleSelectStudyGameMode = (modeId: StudyGameModeId) => {
+    const res = selectStudyGameMode(studyGameState, modeId);
+    setStudyGameState(res.nextState);
+    if (res.shouldShowGuide) {
+      setGuideModalModeId(modeId);
+    }
+  };
+
+  const handleCloseStudyModeGuide = (markSeen = true) => {
+    if (markSeen && guideModalModeId) {
+      setStudyGameState((prev) => markModeGuideSeen(prev, guideModalModeId));
+    }
+    setGuideModalModeId(null);
+  };
+
   // Start Session (safely finalizes any previous running session & processes pending rollover first)
-  const handleStartSession = (type: EntryType, topic?: string, habitId?: string) => {
+  const handleStartSession = (
+    type: EntryType,
+    topic?: string,
+    habitId?: string,
+    modeOptions?: {
+      plannedDurationMinutes?: number;
+      gameMode?: StudyGameModeId;
+      gamePhase?: 'focus' | 'short_break' | 'long_break' | 'reflection';
+      reviewTopicId?: string;
+    }
+  ) => {
     if (type === 'break' && !layoutPrefsRef.current.breakBank) return;
     if (type === 'desk' && !layoutPrefsRef.current.deskTimer) return;
     const now = new Date();
@@ -2066,6 +2177,7 @@ export default function App() {
         deskAccumulatedPausedMs: workingDeskPausedMs,
         deskEnabled: layoutPrefsRef.current.deskTimer,
         breakBankEnabled: layoutPrefsRef.current.breakBank,
+        studyQuotaCarryForwardEnabled: studyGameState.activeMode === 'bank',
         now,
       });
 
@@ -2122,7 +2234,20 @@ export default function App() {
       isPaused: false,
       pausedAt: null,
       accumulatedPausedMs: 0,
+      ...(modeOptions?.plannedDurationMinutes
+        ? { plannedDurationMinutes: modeOptions.plannedDurationMinutes }
+        : {}),
+      ...(modeOptions?.gameMode ? { gameMode: modeOptions.gameMode } : {}),
+      ...(modeOptions?.gamePhase ? { gamePhase: modeOptions.gamePhase } : {}),
+      ...(modeOptions?.reviewTopicId ? { reviewTopicId: modeOptions.reviewTopicId } : {}),
     });
+    setActiveSeconds(0);
+  };
+
+  // Explicit Cancel / Discard active session (logs 0 minutes toward entries, quota, XP, or cycles)
+  const handleDiscardSession = () => {
+    if (!activeSession) return;
+    setActiveSession(null);
     setActiveSeconds(0);
   };
 
@@ -2346,6 +2471,7 @@ export default function App() {
         forceCloseOpenDesk: true,
         deskEnabled: layoutPrefsRef.current.deskTimer,
         breakBankEnabled: layoutPrefsRef.current.breakBank,
+        studyQuotaCarryForwardEnabled: studyGameState.activeMode === 'bank',
         now,
       });
 
@@ -2401,19 +2527,21 @@ export default function App() {
     }
   };
 
-  // Stop Session: saves complete duration & notes against original assignedDate, then processes daily rollover if past midnight
+  // Stop Session: saves actual elapsed duration & notes against original assignedDate, triggers mode hooks, then processes daily rollover if past midnight
   const handleStopSession = () => {
     if (!activeSession) return;
+    const stoppedSession = activeSession;
     const now = new Date();
     const todayYmd = formatLocalYMD(now);
-    const sessionAssignedDate = getSessionAssignedDate(activeSession);
-    const completedEntry = buildCompletedEntryFromSession(activeSession, now);
+    const sessionAssignedDate = getSessionAssignedDate(stoppedSession);
+    const elapsedSecs = getSessionElapsedMs(stoppedSession, now.getTime()) / 1000;
+    const completedEntry = buildCompletedEntryFromSession(stoppedSession, now);
 
     const updatedEntries = [...entries, completedEntry].sort(
       (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
     );
 
-    awardXpForSession(activeSession, completedEntry.durationMinutes || 0);
+    awardXpForSession(stoppedSession, completedEntry.durationMinutes || 0);
     setActiveSession(null);
     setActiveSeconds(0);
 
@@ -2450,6 +2578,7 @@ export default function App() {
         deskAccumulatedPausedMs,
         deskEnabled: layoutPrefsRef.current.deskTimer,
         breakBankEnabled: layoutPrefsRef.current.breakBank,
+        studyQuotaCarryForwardEnabled: studyGameState.activeMode === 'bank',
         now,
       });
 
@@ -2477,7 +2606,10 @@ export default function App() {
       setEntries(updatedEntries);
     }
 
-    if (completedEntry.type === 'study' || completedEntry.type === 'content') {
+    if (
+      isBankMode &&
+      (completedEntry.type === 'study' || completedEntry.type === 'content')
+    ) {
       const debtUpdate = reconcileStudyDebtForDate({
         targetDate: sessionAssignedDate,
         prevEntries: entries,
@@ -2498,6 +2630,41 @@ export default function App() {
       if (debtUpdate.nextStudyDeficitCarryForwardMinutes !== nextStudyDeficitForDebt) {
         setStudyDeficitCarryForwardMinutes(debtUpdate.nextStudyDeficitCarryForwardMinutes);
       }
+    }
+
+    // Mode-specific post-session hooks (preserve actual elapsed minutes above; early stop never increments full Pomodoro cycle)
+    const effectiveMode = stoppedSession.gameMode || studyGameState.activeMode;
+    if (
+      effectiveMode === 'pomodoro' &&
+      (stoppedSession.type === 'study' || stoppedSession.type === 'break')
+    ) {
+      const phase: PomodoroPhase =
+        stoppedSession.type === 'break'
+          ? stoppedSession.gamePhase === 'long_break'
+            ? 'long_break'
+            : 'short_break'
+          : 'focus';
+      const completedFullBlock =
+        !stoppedSession.plannedDurationMinutes ||
+        elapsedSecs >= stoppedSession.plannedDurationMinutes * 60;
+      setStudyGameState((prev) =>
+        recordCompletedPomodoroPhase(prev, phase, sessionAssignedDate, completedFullBlock)
+      );
+    } else if (effectiveMode === 'active_recall' && stoppedSession.type === 'study') {
+      setRecallPromptSignal({
+        nonce: Date.now(),
+        topic: stoppedSession.topic || 'General Study',
+        elapsedMinutes: completedEntry.durationMinutes || 1,
+      });
+    } else if (
+      effectiveMode === 'hansei' &&
+      studyGameState.hansei.promptEndOfSession &&
+      stoppedSession.type === 'study'
+    ) {
+      setHanseiPromptSignal({
+        nonce: Date.now(),
+        topic: stoppedSession.topic || 'Focus Block',
+      });
     }
   };
 
@@ -3328,7 +3495,7 @@ export default function App() {
           secId: 'focus',
           href: '#section-focus',
           num: nums.focus,
-          label: 'Focus (6h)',
+          label: activeModeDisplay.isDefaultBank ? 'Focus (6h)' : activeModeDisplay.shortLabel,
           hoverCls: 'hover:bg-emerald-500/10 text-zinc-300 hover:text-emerald-200',
           numCls: 'text-emerald-400',
         });
@@ -3367,6 +3534,7 @@ export default function App() {
     layoutPrefs.breakBank,
     layoutPrefs.sleep,
     habits.length,
+    activeModeDisplay,
   ]);
 
   const visibleTriadCount = (1 +
@@ -3456,6 +3624,7 @@ export default function App() {
         autoShowOnMount={true}
         onComplete={handleIntroComplete}
         isPearlTheme={studioTheme === 'pearl'}
+        activeGameMode={studyGameState.activeMode}
       />
 
       {/* Offline Status Banner */}
@@ -3484,6 +3653,7 @@ export default function App() {
         onReplayIntro={handleReplayIntroBundle}
         onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
         isPearlTheme={studioTheme === 'pearl'}
+        activeModeTitle={activeModeDisplay.title}
       />
 
       {/* News-Channel Moving Achievement Ticker at the Top */}
@@ -3504,6 +3674,7 @@ export default function App() {
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
             unreconciledCount={decisionItems.length}
+            goalLabel={dateNavigatorGoalLabel}
             isCosmicTheme={studioTheme === 'cosmic'}
             isAmoledTheme={studioTheme === 'amoled'}
             isPearlTheme={studioTheme === 'pearl'}
@@ -3672,6 +3843,7 @@ export default function App() {
                       onPauseSession={handlePauseSession}
                       onResumeSession={handleResumeSession}
                       onStopSession={handleStopSession}
+                      onDiscardSession={handleDiscardSession}
                       onAddSessionNote={handleAddSessionNote}
                       onDayBoundary={handleDayBoundary}
                       isDeskLoggedIn={isDeskLoggedIn}
@@ -3821,7 +3993,7 @@ export default function App() {
                             {layoutNumbers.focus}.
                           </span>
                           <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-emerald-50 truncate">
-                            Focus Quota (6h Target)
+                            {activeModeDisplay.deskSectionHeading}
                           </h2>
                         </div>
                         {renderHeaderControls('Focus Quota, Break & Sleep')}
@@ -3831,11 +4003,15 @@ export default function App() {
                         isStudyActive={activeSession?.type === 'study'}
                         isSessionPaused={!!activeSession?.isPaused}
                         activeStudyDurationSeconds={activeSession?.type === 'study' ? activeSeconds : 0}
+                        activePlannedMinutes={
+                          activeSession?.type === 'study' ? activeSession.plannedDurationMinutes : undefined
+                        }
                         studyDeficitCarryForwardMinutes={studyDeficitCarryForwardMinutes}
                         currentStreak={derivedStreak}
                         level={profile.level || 1}
                         selectedDate={selectedDate}
                         catchUpMode={
+                          isBankMode &&
                           selectedDate === activeDate &&
                           studyDeficitCarryForwardMinutes > 0 &&
                           isFreeDay(selectedDate, dayOffDates)
@@ -3873,10 +4049,36 @@ export default function App() {
                         }}
                         isCosmicTheme={studioTheme === 'cosmic'}
                         isPearlTheme={studioTheme === 'pearl'}
+                        studyGameState={studyGameState}
+                        onUpdateStudyGameState={setStudyGameState}
+                        onOpenStudyModeGuide={(modeId) => setGuideModalModeId(modeId)}
+                        recallPromptSignal={recallPromptSignal}
+                        hanseiPromptSignal={hanseiPromptSignal}
                         onStartStudy={(topic) => handleStartSession('study', topic)}
+                        onStartModeStudy={(payload) =>
+                          handleStartSession('study', payload.topic, undefined, {
+                            plannedDurationMinutes: payload.plannedDurationMinutes,
+                            gameMode: payload.gameMode,
+                            gamePhase: payload.gamePhase,
+                            reviewTopicId: payload.reviewTopicId,
+                          })
+                        }
+                        onStartModeBreak={(mins, phase) =>
+                          handleStartSession(
+                            'break',
+                            phase === 'long_break' ? 'Long Break' : 'Short Break',
+                            undefined,
+                            {
+                              plannedDurationMinutes: mins,
+                              gameMode: studyGameState.activeMode,
+                              gamePhase: phase || 'short_break',
+                            }
+                          )
+                        }
                         onPauseSession={handlePauseSession}
                         onResumeSession={handleResumeSession}
                         onStopSession={handleStopSession}
+                        onDiscardSession={handleDiscardSession}
                         onLogPastStudy={(opts) => handleLogPastEntry(opts)}
                         onOpenProgress={() => setProgressModalActivity('study')}
                         onOpenGamesSettings={() => {
@@ -3886,7 +4088,7 @@ export default function App() {
                       />
                     </section>
 
-                    {/* 2-Hour Decrementing Break Bank Card */}
+                    {/* Mode-aware Break Card (2-Hour Break Bank strictly in Bank Mode) */}
                     {layoutPrefs.breakBank && (
                       <section id="section-break" className="scroll-mt-36 lg:scroll-mt-32 space-y-3">
                         <div className="flex items-baseline gap-2 pb-2 border-b border-amber-500/25">
@@ -3894,7 +4096,7 @@ export default function App() {
                             {layoutNumbers.break}.
                           </span>
                           <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-amber-50">
-                            Break Bank &amp; Alerts
+                            {activeModeDisplay.breakSectionHeading}
                           </h2>
                         </div>
                         <BreakBankCard
@@ -3902,12 +4104,30 @@ export default function App() {
                           isBreakActive={activeSession?.type === 'break'}
                           isSessionPaused={!!activeSession?.isPaused}
                           activeBreakDurationSeconds={activeSession?.type === 'break' ? activeSeconds : 0}
+                          activePlannedMinutes={
+                            activeSession?.type === 'break' ? activeSession.plannedDurationMinutes : undefined
+                          }
                           bankedCarryForwardMinutes={bankedCarryForwardMinutes}
                           selectedDate={selectedDate}
+                          studyGameState={studyGameState}
+                          isPearlTheme={studioTheme === 'pearl'}
                           onStartBreak={() => handleStartSession('break', 'Break')}
+                          onStartModeBreak={(mins, phase) =>
+                            handleStartSession(
+                              'break',
+                              phase === 'long_break' ? 'Long Break' : 'Short Break',
+                              undefined,
+                              {
+                                plannedDurationMinutes: mins,
+                                gameMode: studyGameState.activeMode,
+                                gamePhase: phase || 'short_break',
+                              }
+                            )
+                          }
                           onPauseSession={handlePauseSession}
                           onResumeSession={handleResumeSession}
                           onStopBreak={handleStopSession}
+                          onDiscardBreak={handleDiscardSession}
                           onLogPastBreak={(opts) =>
                             handleLogPastEntry({
                               type: 'break',
@@ -4354,10 +4574,27 @@ export default function App() {
         onPreviewReminder={(kind) =>
           setReminderPreviewSignal({ nonce: Date.now(), kind })
         }
+        studyGameState={studyGameState}
+        onSelectStudyGameMode={handleSelectStudyGameMode}
+        onUpdateStudyGameState={setStudyGameState}
+        onOpenStudyModeGuide={(modeId) => setGuideModalModeId(modeId)}
         isBlockingModalOpen={
           isAccountOpen || isDayCloseOpen || isWrapUpOpen || motivationModalState.isOpen || !!vaultCompactPrompt
         }
       />
+
+      {/* Study Game Mode First-Time / Reference Guide Modal */}
+      {guideModalModeId && (
+        <StudyGameHowToModal
+          isOpen={!!guideModalModeId}
+          modeId={guideModalModeId}
+          gameState={studyGameState}
+          isPearlTheme={studioTheme === 'pearl'}
+          isAmoledTheme={studioTheme === 'amoled'}
+          onSkip={() => handleCloseStudyModeGuide(true)}
+          onConfirm={() => handleCloseStudyModeGuide(true)}
+        />
+      )}
 
       {/* Account & Profile Modal */}
       <AccountModal
@@ -4394,6 +4631,7 @@ export default function App() {
         periods={timetableState.periods}
         completedOccurrenceKeys={timetableState.completedOccurrenceKeys}
         settings={smartReminderSettings}
+        studyGameState={studyGameState}
         onUpdateSettings={handleUpdateReminderSettings}
         onOpenReminderSettings={() => {
           setSettingsInitialTab('reminders');
@@ -4408,8 +4646,10 @@ export default function App() {
           } else {
             setCurrentTab(target.tab);
             if (target.tab === 'desk' && target.sectionId) {
+              const domId =
+                target.sectionId === 'section-study' ? 'section-focus' : target.sectionId;
               window.setTimeout(() => {
-                document.getElementById(target.sectionId!)?.scrollIntoView({ behavior: 'smooth' });
+                document.getElementById(domId)?.scrollIntoView({ behavior: 'smooth' });
               }, 60);
             }
           }
@@ -4454,6 +4694,7 @@ export default function App() {
         onDoNotShowAgain={handleDoNotShowTutorialAgain}
         onCompleteLesson={handleCompleteTutorialLesson}
         onNavigateTab={(tab) => setCurrentTab(tab)}
+        studyGameState={studyGameState}
       />
 
       {/* Left-Edge Hover / Mobile Swipe-Left Quick Life Activity Shortcode Drawer */}
