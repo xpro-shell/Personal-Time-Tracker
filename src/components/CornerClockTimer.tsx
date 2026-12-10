@@ -902,7 +902,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
 
       const win = await docPip.requestWindow({ width: 300, height: 185 });
       const doc = win.document;
-      doc.title = 'Time Tracker · Floating Timer';
+      doc.title = 'Day Flow · Floating Timer';
       doc.body.innerHTML = `
         <div style="margin:0;padding:14px 16px;font-family:ui-sans-serif,system-ui,sans-serif;background:#090b0f;color:#f4f4f5;height:100vh;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;">
           <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#a1a1aa;">

@@ -21,7 +21,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('Uncaught error in Personal Time Tracker:', error, errorInfo);
+    console.error('Uncaught error in Day Flow:', error, errorInfo);
   }
 
   public handleReload = () => {
@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 Application Interruption
               </h2>
               <p className="text-xs text-zinc-400 mt-1">
-                Personal Time Tracker encountered an unexpected issue while loading data.
+                Day Flow encountered an unexpected issue while loading data.
               </p>
             </div>
             {this.state.error && (

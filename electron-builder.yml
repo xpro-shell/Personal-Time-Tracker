@@ -1,6 +1,6 @@
 appId: com.personaltimetracker.desktop
-productName: Personal Time Tracker
-copyright: Personal Time Tracker Contributors
+productName: Day Flow
+copyright: Day Flow Contributors
 asar: true
 directories:
   buildResources: desktop-assets
@@ -30,7 +30,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Personal Time Tracker
-  uninstallDisplayName: Personal Time Tracker
+  shortcutName: Day Flow
+  uninstallDisplayName: Day Flow
   artifactName: "${productName}-Setup-${version}.${ext}"
 publish: null

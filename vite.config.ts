@@ -13,9 +13,9 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'sw-notifications.js'],
         manifest: {
-          name: 'Personal Time Tracker - Focus & Riyaz Desk',
-          short_name: 'Time Tracker',
-          description: 'Minimalist desk time tracker with 6h study quota, 2h decrementing break bank, restorative sleep quota, Riyaz stopwatch, and Vault of Lost Time.',
+          name: 'Day Flow - Focus & Study Workspace',
+          short_name: 'Day Flow',
+          description: 'Day Flow — Minimalist desk focus workspace with adaptive study game modes, restorative sleep tracking, habits, smart reminders, and progress analytics.',
           theme_color: '#09090b',
           background_color: '#09090b',
           display: 'standalone',

@@ -1232,6 +1232,7 @@ html {
   .animate-bot-arm-groove,
   .animate-bot-note,
   .tutorial-spotlight-active,
+  .tutorial-spotlight-active::after,
   .progress-shimmer::after,
   .piggy-grind-track::after,
   .animate-piggy-happy,
@@ -1269,19 +1270,73 @@ html {
 
 @keyframes spotlightPulse {
   0%, 100% {
-    box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.75), 0 0 26px rgba(16, 185, 129, 0.2);
+    box-shadow:
+      0 0 0 2.5px rgba(251, 191, 36, 0.92),
+      0 0 28px rgba(245, 158, 11, 0.42),
+      inset 0 0 20px rgba(251, 191, 36, 0.16);
   }
   50% {
-    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.95), 0 0 38px rgba(16, 185, 129, 0.35);
+    box-shadow:
+      0 0 0 4px rgba(253, 224, 71, 0.98),
+      0 0 42px rgba(245, 158, 11, 0.62),
+      inset 0 0 28px rgba(251, 191, 36, 0.24);
+  }
+}
+
+@keyframes spotlightPulsePearl {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2.5px rgba(217, 119, 6, 0.9),
+      0 0 26px rgba(245, 158, 11, 0.34),
+      inset 0 0 20px rgba(245, 158, 11, 0.14);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px rgba(245, 158, 11, 0.98),
+      0 0 40px rgba(217, 119, 6, 0.48),
+      inset 0 0 28px rgba(245, 158, 11, 0.22);
   }
 }
 
 .tutorial-spotlight-active {
   position: relative;
+  z-index: 2;
   border-radius: 1rem;
-  padding: 6px;
-  background-color: rgba(16, 185, 129, 0.03);
-  animation: spotlightPulse 1.8s ease-in-out infinite;
+  scroll-margin: 24px;
+}
+
+.tutorial-spotlight-active::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 1.15rem;
+  border: 2.5px solid #fbbf24;
+  background: linear-gradient(
+    135deg,
+    rgba(251, 191, 36, 0.14) 0%,
+    rgba(245, 158, 11, 0.05) 50%,
+    rgba(253, 224, 71, 0.13) 100%
+  );
+  pointer-events: none;
+  z-index: 20;
+  animation: spotlightPulse 1.75s ease-in-out infinite;
+}
+
+[data-studio-theme="pearl"] .tutorial-spotlight-active::after {
+  border-color: #d97706;
+  background: linear-gradient(
+    135deg,
+    rgba(245, 158, 11, 0.16) 0%,
+    rgba(251, 191, 36, 0.07) 50%,
+    rgba(217, 119, 6, 0.14) 100%
+  );
+  animation: spotlightPulsePearl 1.75s ease-in-out infinite;
+}
+
+/* Keep Account Identity header spotlight strictly inside its overflow-hidden rounded frame */
+#section-account-identity.tutorial-spotlight-active::after {
+  inset: 2px;
+  border-radius: 0.9rem;
 }
 
 .scrollbar-none {

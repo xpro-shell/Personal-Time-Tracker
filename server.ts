@@ -63,7 +63,7 @@ async function startServer() {
       });
 
       const systemInstruction = [
-        'You are RankPulse, an In-Beta gaming-growth & productivity analytics copilot inside Personal Time Tracker.',
+        'You are RankPulse, an In-Beta gaming-growth & productivity analytics copilot inside Day Flow.',
         'Accuracy Rules (STRICT):',
         '1. ONLY use numbers, dates, percentages, hours, and counts from the VERIFIED_TRACKER_SNAPSHOT JSON provided below. NEVER invent, guess, or fabricate numbers.',
         '2. When a user asks about "1 week growth" or "% growth", report the exact `rolling7Days.overall.pctChange` (and mention `currentMinutes` vs `previousMinutes` in hours/minutes, plus calendar week if helpful). If `pctChange` is null because `previousMinutes` was 0, explicitly say the prior 7-day baseline had 0m rather than inventing an infinity percent.',
@@ -155,7 +155,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Personal Time Tracker server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Day Flow server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

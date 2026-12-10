@@ -30,7 +30,7 @@ export const PWAInstallButton: React.FC = () => {
         onClick={handleInstallClick}
         disabled={installing}
         className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-100 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 rounded-lg transition-all shadow-sm hover:border-zinc-500 whitespace-nowrap cursor-pointer group"
-        title="Install Personal Time Tracker on Windows (Chrome / Edge) for offline desk use"
+        title="Install Day Flow on Windows (Chrome / Edge) for offline desk use"
       >
         <Monitor className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform" />
         <span className="font-semibold">Install App</span>
@@ -74,7 +74,7 @@ export const PWAInstallButton: React.FC = () => {
                 <span className="text-zinc-300">
                   1. Look for the <span className="text-white font-bold">[⊞ Install]</span> icon on the right side of the URL address bar.
                   <br />
-                  2. Or click the top-right <span className="text-white font-bold">⋮ Menu</span> → <span className="text-white font-bold">"Cast, save, and share"</span> → <span className="text-white font-bold">"Install Personal Time Tracker"</span>.
+                  2. Or click the top-right <span className="text-white font-bold">⋮ Menu</span> → <span className="text-white font-bold">"Cast, save, and share"</span> → <span className="text-white font-bold">"Install Day Flow"</span>.
                 </span>
               </div>
 

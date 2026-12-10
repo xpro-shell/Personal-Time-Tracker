@@ -120,6 +120,7 @@ interface SettingsPanelProps {
     updater: (prev: StudyGameModesState) => StudyGameModesState
   ) => void;
   onOpenStudyModeGuide?: (modeId: StudyGameModeId) => void;
+  onResetAppData?: () => Promise<void> | void;
   isBlockingModalOpen?: boolean;
 }
 
@@ -412,6 +413,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onSelectStudyGameMode,
   onUpdateStudyGameState,
   onOpenStudyModeGuide,
+  onResetAppData,
   isBlockingModalOpen = false,
 }) => {
   const { profile } = useLocalProfile();
@@ -436,6 +438,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     message: string;
   } | null>(null);
   const [isBackupBusy, setIsBackupBusy] = useState(false);
+  const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [isResetBusy, setIsResetBusy] = useState(false);
   const [notifExplanation, setNotifExplanation] = useState<string | null>(null);
   const [soundImportNotice, setSoundImportNotice] = useState<string | null>(null);
   const [soundImportError, setSoundImportError] = useState<string | null>(null);
@@ -451,8 +456,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const tapFileRef = useRef<HTMLInputElement>(null);
   const introFileRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
+  const drawerBodyRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const resetInputRef = useRef<HTMLInputElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const isBlockingModalOpenRef = useRef(isBlockingModalOpen);
+  isBlockingModalOpenRef.current = isBlockingModalOpen;
 
   useEffect(() => {
     if (!isOpen || !electron) return;
@@ -472,6 +483,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       setActiveTab(initialTab);
     }
   }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    drawerBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [isOpen, activeTab]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIsResetDialogOpen(false);
+      setResetConfirmText('');
+      return;
+    }
+    if (!isResetDialogOpen) return;
+    const focusResetTimer = window.setTimeout(() => {
+      resetInputRef.current?.scrollIntoView({ block: 'nearest' });
+      resetInputRef.current?.focus();
+    }, 30);
+    return () => window.clearTimeout(focusResetTimer);
+  }, [isOpen, isResetDialogOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -644,7 +674,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       }
       await sendDesktopNotificationCheck(
         'Sample Desktop Reminder',
-        'Native desktop notifications are active for Personal Time Tracker.'
+        'Native desktop notifications are active for Day Flow.'
       );
       return;
     }
@@ -676,7 +706,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         });
         await sendDesktopNotificationCheck(
           'Sample Desktop Reminder',
-          'Desktop notifications are working for your Personal Time Tracker.'
+          'Desktop notifications are working for Day Flow.'
         );
       } else {
         setNotifExplanation(getDesktopNotificationSupport().setupHelp);
@@ -720,19 +750,23 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     });
   };
 
-  // Manage focus entry/restore and Escape key closing
+  // Manage initial focus entry/restore (only when drawer opens/closes, never on 1s timer ticks)
   useEffect(() => {
     if (!isOpen) return;
     previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
     const focusTimer = window.setTimeout(() => {
-      closeBtnRef.current?.focus();
+      const activeEl = document.activeElement;
+      const focusAlreadyInsideDrawer = !!(activeEl && drawerRef.current?.contains(activeEl));
+      if (!isBlockingModalOpenRef.current && !focusAlreadyInsideDrawer) {
+        closeBtnRef.current?.focus();
+      }
     }, 20);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isBlockingModalOpen) return;
+      if (isBlockingModalOpenRef.current) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key === 'Tab' && drawerRef.current) {
@@ -758,7 +792,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       previouslyFocusedRef.current?.focus?.();
     };
-  }, [isOpen, onClose, isBlockingModalOpen]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -783,8 +817,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-xs flex items-end sm:items-stretch sm:justify-end animate-in fade-in duration-150"
       role="presentation"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
+        if (e.target === e.currentTarget && !isBlockingModalOpenRef.current) {
+          onCloseRef.current();
         }
       }}
     >
@@ -911,9 +945,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div ref={drawerBodyRef} className="flex-1 overflow-y-auto p-5 space-y-5">
           {activeTab === 'layout' && (
-            <div className="space-y-3">
+            <div id="section-settings-layout" className="space-y-3 rounded-xl">
               {/* Quick Presets */}
               <section className="space-y-2.5 pb-1" aria-label="Layout presets">
                 <div className="flex items-center justify-between gap-2">
@@ -1293,17 +1327,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           )}
 
           {activeTab === 'look' && (
-            <StudioDesignPicker
-              inline
-              currentTheme={studioTheme}
-              onSelectTheme={onSelectTheme}
-              currentTextStyle={studioTextStyle}
-              onSelectTextStyle={onSelectTextStyle}
-            />
+            <div id="section-settings-look" className="rounded-xl">
+              <StudioDesignPicker
+                inline
+                currentTheme={studioTheme}
+                onSelectTheme={onSelectTheme}
+                currentTextStyle={studioTextStyle}
+                onSelectTextStyle={onSelectTextStyle}
+              />
+            </div>
           )}
 
           {activeTab === 'data' && (
-            <div className="space-y-3">
+            <div id="section-settings-data" className="space-y-3 rounded-xl">
               {/* Primary Action: Local Backup & Restore */}
               <div className={`p-4 rounded-xl border space-y-3 ${subCardCls}`}>
                 <div className="flex items-center justify-between gap-2">
@@ -1333,7 +1369,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         const a = document.createElement('a');
                         const stamp = new Date().toISOString().slice(0, 10);
                         a.href = url;
-                        a.download = `personal-time-tracker-backup-${stamp}.json`;
+                        a.download = `day-flow-backup-${stamp}.json`;
                         document.body.appendChild(a);
                         a.click();
                         document.body.removeChild(a);
@@ -1414,6 +1450,38 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 )}
               </div>
 
+              {/* Interactive Guide & Tutorial (Settings -> Data only) */}
+              {onOpenTutorial && (
+                <div className={`p-4 rounded-xl border space-y-3 ${subCardCls}`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className={`flex items-center gap-2 text-sm font-semibold ${isPearl ? 'text-[#1f0e19]' : 'text-white'}`}>
+                        <Sparkles className={`w-4 h-4 shrink-0 ${isPearl ? 'text-[#be123c]' : 'text-emerald-400'}`} />
+                        <span>Interactive Feature Tutorial</span>
+                      </div>
+                      <p className={`text-xs font-sans mt-1 leading-relaxed ${isPearl ? 'text-[#523346]' : 'text-zinc-400'}`}>
+                        Have Aria walk you step-by-step through every desk card with live arrows and quick tips.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        onOpenTutorial();
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                        isPearl
+                          ? 'bg-[#be123c] hover:bg-[#9f1239] text-[#ffffff] shadow-xs'
+                          : 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>Start Tutorial</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Vault Archive Rules Dropdown */}
               {onToggleVaultAutoSummarize && (
                 <SettingsDropdownCard
@@ -1488,48 +1556,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 isAmoled={isAmoled}
               >
                 <p className="text-[11px] font-sans text-zinc-400 leading-relaxed">
-                  Every night at <strong>00:00</strong>, today&apos;s 6h Study, 2h Break, and Sleep meters refresh to 0 for the new day. Your history, XP, streaks, Tasks, and Vault entries stay safely saved.
+                  Every night at <strong>00:00</strong>, today&apos;s Bank Mode 6h Study, 2h Break, and Sleep meters refresh to 0 for the new day. Your history, XP, streaks, Tasks, and Vault entries stay safely saved.
                 </p>
                 <p className="text-[11px] font-sans text-zinc-500 leading-relaxed">
-                  If a weekday&apos;s 6h study quota isn&apos;t finished by midnight, the next day calculates what was left and asks whether to carry it forward or send it to the Vault.
+                  If a weekday&apos;s Bank Mode quota isn&apos;t finished by midnight, the next day calculates what was left and asks whether to carry it forward or send it to the Vault.
                 </p>
               </SettingsDropdownCard>
 
-              {/* Walkthrough & AI Preview Dropdown */}
+              {/* AI Assistant Preview Dropdown */}
               <SettingsDropdownCard
-                title="Walkthrough & AI Preview"
-                subtitle="Interactive guide & upcoming AI key slot"
-                badge={onOpenTutorial ? 'Guide' : 'Soon'}
-                icon={<Sparkles className="w-3.5 h-3.5" />}
+                title="AI Assistant Preview"
+                subtitle="Upcoming local API key integration"
+                badge="Soon"
+                icon={<Bot className="w-3.5 h-3.5" />}
                 isOpen={!!openMenus.dataExtras}
                 onToggle={() => toggleMenu('dataExtras')}
                 subCardCls={subCardCls}
                 isPearl={isPearl}
                 isAmoled={isAmoled}
               >
-                {onOpenTutorial && (
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-white">Interactive Guide</div>
-                      <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
-                        Step through the main tracker cards anytime.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playDeskClick();
-                        onOpenTutorial();
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-emerald-400/60 text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span>Replay tutorial</span>
-                    </button>
-                  </div>
-                )}
-
-                <div className="pt-2 border-t border-zinc-800/75 space-y-1.5">
+                <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Bot className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -1547,11 +1593,180 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   </p>
                 </div>
               </SettingsDropdownCard>
+
+              {/* Danger Zone: App Termination / Complete Local Reset */}
+              {onResetAppData && (
+                <div
+                  className={`p-4 rounded-xl border space-y-3 ${
+                    isPearl
+                      ? 'bg-[#fff5f6] border-[#f2c2cc]'
+                      : 'bg-red-950/20 border-red-500/30'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div
+                        className={`flex items-center gap-2 text-sm font-semibold ${
+                          isPearl ? 'text-[#9f1239]' : 'text-red-300'
+                        }`}
+                      >
+                        <Trash2 className="w-4 h-4 shrink-0" />
+                        <span>Terminate &amp; Reset App Data</span>
+                      </div>
+                      <p
+                        className={`text-xs font-sans mt-1 leading-relaxed ${
+                          isPearl ? 'text-[#523346]' : 'text-zinc-300'
+                        }`}
+                      >
+                        Permanently deletes all local logs, habits, XP, settings, and onboarding profile, then restarts fresh setup. Download a JSON backup above first if needed.
+                      </p>
+                    </div>
+                    {!isResetDialogOpen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playDeskClick();
+                          setResetConfirmText('');
+                          setIsResetDialogOpen(true);
+                        }}
+                        className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                          isPearl
+                            ? 'bg-[#ffffff] border-[#e11d48] text-[#be123c] hover:bg-[#be123c] hover:text-[#ffffff]'
+                            : 'bg-red-500/15 border-red-400/50 text-red-200 hover:bg-red-500 hover:text-white'
+                        }`}
+                      >
+                        Reset App
+                      </button>
+                    )}
+                  </div>
+
+                  {isResetDialogOpen && (
+                    <div
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                      className={`p-3.5 rounded-xl border space-y-3 ${
+                        isPearl
+                          ? 'bg-[#ffffff] border-[#f2c2cc]'
+                          : 'bg-zinc-950/85 border-red-500/35'
+                      }`}
+                    >
+                      <p
+                        className={`text-xs font-medium ${
+                          isPearl ? 'text-[#1f0e19]' : 'text-zinc-100'
+                        }`}
+                      >
+                        Type <span className="font-mono font-bold">RESET</span> below to erase all data on this device and relaunch first-time setup.
+                      </p>
+                      <input
+                        ref={resetInputRef}
+                        type="text"
+                        autoFocus
+                        readOnly={false}
+                        tabIndex={0}
+                        value={resetConfirmText}
+                        onChange={(e) => setResetConfirmText(e.target.value)}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.focus();
+                        }}
+                        onKeyDown={async (e) => {
+                          e.stopPropagation();
+                          if (
+                            e.key === 'Enter' &&
+                            !isResetBusy &&
+                            resetConfirmText.trim().toUpperCase() === 'RESET'
+                          ) {
+                            e.preventDefault();
+                            playDeskClick();
+                            setIsResetBusy(true);
+                            try {
+                              await onResetAppData();
+                            } finally {
+                              setIsResetBusy(false);
+                            }
+                          }
+                        }}
+                        onKeyUp={(e) => e.stopPropagation()}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        placeholder="Type RESET to confirm"
+                        aria-label="Type RESET to confirm deleting all app data"
+                        className={`w-full px-3 py-2 rounded-lg border text-xs font-mono outline-none select-text transition-colors ${
+                          isPearl
+                            ? 'bg-[#ffffff] border-[#c49ab0] text-[#1f0e19] caret-[#be123c] placeholder:text-[#8c697b] focus:border-[#be123c] focus:ring-2 focus:ring-[#be123c]/20'
+                            : 'bg-zinc-900 border-zinc-700 text-white caret-red-400 placeholder:text-zinc-500 focus:border-red-400 focus:ring-2 focus:ring-red-400/20'
+                        }`}
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`text-[11px] font-medium ${
+                            resetConfirmText.trim().toUpperCase() === 'RESET'
+                              ? isPearl
+                                ? 'text-emerald-700'
+                                : 'text-emerald-400'
+                              : isPearl
+                              ? 'text-[#7a5c6d]'
+                              : 'text-zinc-400'
+                          }`}
+                        >
+                          {resetConfirmText.trim().toUpperCase() === 'RESET'
+                            ? 'Confirmed — ready to reset'
+                            : 'Waiting for RESET'}
+                        </span>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            disabled={isResetBusy}
+                            onClick={() => {
+                              playDeskClick();
+                              setResetConfirmText('');
+                              setIsResetDialogOpen(false);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                              isPearl
+                                ? 'bg-[#ffffff] border-[#e2c6d4] text-[#523346] hover:border-[#be123c]'
+                                : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:text-white'
+                            }`}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              isResetBusy || resetConfirmText.trim().toUpperCase() !== 'RESET'
+                            }
+                            onClick={async () => {
+                              playDeskClick();
+                              setIsResetBusy(true);
+                              try {
+                                await onResetAppData();
+                              } finally {
+                                setIsResetBusy(false);
+                              }
+                            }}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                              isPearl
+                                ? 'bg-[#be123c] hover:bg-[#9f1239] text-[#ffffff]'
+                                : 'bg-red-500 hover:bg-red-400 text-white'
+                            }`}
+                          >
+                            {isResetBusy ? 'Resetting...' : 'Terminate & Relaunch'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
           {activeTab === 'reminders' && (
-            <div className="space-y-3">
+            <div id="section-settings-reminders" className="space-y-3 rounded-xl">
               {/* Master Switch */}
               <div className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 ${subCardCls}`}>
                 <div className="min-w-0">
@@ -2826,7 +3041,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             }
 
             return (
-              <div className="space-y-4">
+              <div id="section-settings-games" className="space-y-4 rounded-xl">
                 {/* Clean Page Title Header (matches sample layout) */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">

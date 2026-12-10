@@ -9,6 +9,7 @@ interface LocalProfileContextType {
   profile: UserProfile;
   loading: boolean;
   updateDisplayName: (newName: string) => void;
+  updateOnboardingIdentity: (newName: string, archetypeTag?: string) => void;
   addXp: (amount: number) => void;
   syncXpAndLevel: (totalXp: number, minLevel?: number) => void;
   updateStreak: (newStreak: number) => void;
@@ -39,6 +40,7 @@ const LocalProfileContext = createContext<LocalProfileContextType>({
   profile: createDefaultProfile(),
   loading: false,
   updateDisplayName: () => {},
+  updateOnboardingIdentity: () => {},
   addXp: () => {},
   syncXpAndLevel: () => {},
   updateStreak: () => {},
@@ -106,6 +108,20 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
     });
   };
 
+  const updateOnboardingIdentity = (newName: string, archetypeTag?: string) => {
+    const trimmed = newName.trim();
+    setProfile((prev) => {
+      const updated: UserProfile = {
+        ...prev,
+        ...(trimmed ? { displayName: trimmed } : {}),
+        ...(archetypeTag ? { archetypeTag } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      void writeLocalData(STORAGE_KEYS.PROFILE, updated);
+      return updated;
+    });
+  };
+
   const addXp = (amount: number) => {
     setProfile((prev) => {
       const newXp = clampTotalXp((prev.totalXp || 0) + amount);
@@ -157,7 +173,17 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   return (
-    <LocalProfileContext.Provider value={{ profile, loading, updateDisplayName, addXp, syncXpAndLevel, updateStreak }}>
+    <LocalProfileContext.Provider
+      value={{
+        profile,
+        loading,
+        updateDisplayName,
+        updateOnboardingIdentity,
+        addXp,
+        syncXpAndLevel,
+        updateStreak,
+      }}
+    >
       {children}
     </LocalProfileContext.Provider>
   );

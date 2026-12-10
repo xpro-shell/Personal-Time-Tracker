@@ -1,4 +1,4 @@
-# Personal Time Tracker
+# Day Flow
 
 A minimalistic, local-first productivity dashboard for tracking study sessions, breaks, sleep, habits, achievements, and daily progress. It includes a timeline, analytics, and a review queue for keeping activity records up to date.
 
@@ -164,7 +164,7 @@ Most local tracking features do not require a `.env` file. Some AI Studio or Gem
 - Updating never changes your logs, carried-forward balances, habits or XP. Vault entries are only summarized after you confirm.
 ## Windows Desktop App (Electron)
 
-You can run Personal Time Tracker as a Windows desktop app alongside the web app. Both share the same core UI, offline-first storage, corner clock timer, and smart reminders.
+You can run Day Flow as a Windows desktop app alongside the web app. Both share the same core UI, offline-first storage, corner clock timer, and smart reminders.
 
 ### Run Desktop App in Development
 
@@ -181,7 +181,7 @@ This starts the local Express/Vite dev server on port 3000 and opens the context
 npm run electron:build:win
 ```
 
-This compiles the web bundle (`dist/`), compiles the Electron main and preload scripts (`dist-electron/`), generates `desktop-assets/icon.ico`, and writes the Windows setup wizard `.exe` into `release/` (for example, `release/Personal Time Tracker-Setup-2.13.1.exe`). Building the NSIS `.exe` works natively on Windows (cross-compiling the NSIS installer from Linux requires `wine` to run `makensis.exe`).
+This compiles the web bundle (`dist/`), compiles the Electron main and preload scripts (`dist-electron/`), generates `desktop-assets/icon.ico`, and writes the Windows setup wizard `.exe` into `release/` (for example, `release/Day Flow-Setup-2.15.0.exe`). Building the NSIS `.exe` works natively on Windows (cross-compiling the NSIS installer from Linux requires `wine` to run `makensis.exe`).
 
 > Note: The installer is **not code-signed** by default unless you configure a Windows code-signing certificate in your local `electron-builder` environment. Windows Defender SmartScreen may prompt for confirmation when running an unsigned installer ("More info" -> "Run anyway").
 
@@ -190,7 +190,7 @@ This compiles the web bundle (`dist/`), compiles the Electron main and preload s
 1. Run the generated `.exe` installer from `release/`. Choose your install folder and optional Desktop / Start Menu shortcuts.
 2. **Permissions & Notifications**: Native Windows alerts use Windows Toast Notifications. Windows controls notification banner style, sound, and Focus Assist / Do Not Disturb behavior via **Windows Settings -> System -> Notifications**.
 3. **Close vs. Tray Mode**: Closing the main window exits the app completely by default so no scheduled alerts fire after quit. You can opt into **Keep running in system tray on close** inside **Settings -> Reminders**.
-4. **Data Location**: Desktop preferences and detached timer restart snapshots are saved per Windows user in `%APPDATA%\Personal Time Tracker` alongside your existing local tracker storage.
+4. **Data Location**: Desktop preferences and detached timer restart snapshots are saved per Windows user in `%APPDATA%\Day Flow` (preserving upgraded `%APPDATA%\Personal Time Tracker` data automatically) alongside your existing local tracker storage.
 
 ## Developer commands
 

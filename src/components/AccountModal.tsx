@@ -331,6 +331,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [anchorPos, setAnchorPos] = useState<{ top: number; right: number }>({
     top: 60,
     right: 16,
@@ -424,11 +426,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       if (!target) return;
       if (popoverRef.current?.contains(target)) return;
       if (target.closest('[data-account-trigger="true"]')) return;
-      onClose();
+      if (target.closest('[data-tutorial-overlay="true"]')) return;
+      onCloseRef.current();
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
 
     document.addEventListener('mousedown', handlePointerDown);
@@ -438,7 +441,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const joinedSinceLabel = useMemo(
     () => formatJoinedSince(profile.createdAt),
@@ -566,7 +569,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       className={`fixed z-[70] w-[calc(100vw-1rem)] sm:w-[496px] max-h-[calc(100vh-4.75rem)] overflow-y-auto border rounded-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150 ${panelCls}`}
     >
       {/* 1. HERO SECTION */}
-      <div className="relative overflow-hidden px-4 pt-3 pb-3.5">
+      <div id="section-account-identity" className="relative overflow-hidden px-4 pt-3 pb-3.5 rounded-t-2xl">
         <div
           aria-hidden="true"
           className={`pointer-events-none absolute -top-12 -right-8 w-64 h-44 rounded-full blur-2xl opacity-40 ${
@@ -769,6 +772,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <span>{rankTitle}</span>
               </span>
 
+              {profile.archetypeTag && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-sans font-medium whitespace-nowrap ${
+                    isPearl
+                      ? 'bg-[#fdf8fa] border-[#e2c6d4] text-[#523346]'
+                      : 'bg-zinc-900 border-zinc-700 text-zinc-200'
+                  }`}
+                >
+                  <span>{profile.archetypeTag}</span>
+                </span>
+              )}
+
               {focusTrait && (
                 <span
                   title={`Average ${focusTrait.avgPct}% of daily 6h focus goal over last ${focusTrait.countedDays} active weekdays`}
@@ -814,7 +829,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       {/* Main Stacked Content */}
       <div className="px-4 pb-4 space-y-3">
         {/* 2. LEVEL / XP + XP PIGGYBANK VAULT */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div id="section-account-xp" className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl">
           {/* Level / XP Card */}
           <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${sectionCardCls}`}>
             <div className="flex items-start justify-between gap-2">

@@ -3,8 +3,8 @@ import React from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { StudioThemeId } from '../types/tracker';
 
-export const CURRENT_APP_VERSION = '2.13.3';
-export const RELEASE_CODENAME = 'Bug Fixed & Modified';
+export const CURRENT_APP_VERSION = '2.15.0';
+export const RELEASE_CODENAME = 'Guided Studio & Personal Onboarding';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -21,8 +21,24 @@ interface ReleaseNoteItem {
 
 const RELEASE_ITEMS: ReleaseNoteItem[] = [
   {
-    id: 'fixes',
-    primary: 'Bug fixed & modified',
+    id: 'onboarding',
+    primary: 'Personalized First-Launch Setup & Archetype Mentor',
+    detail: 'Asks your name, goals, study rhythm, and hurdle—auto-selects your Study Game Mode and teaches a tailored daily plan.',
+  },
+  {
+    id: 'anime-tutorial',
+    primary: 'Anime Guide Feature Walkthrough with Live Arrows',
+    detail: 'Aria highlights every tracker section with a pointer arrow and slow typewriter guidance, plus Skip Step and Don’t Show Again.',
+  },
+  {
+    id: 'study-games',
+    primary: 'Six Independent Study Game Modes & Redesigned Setup',
+    detail: 'Bank Mode, Active Recall, Spaced Repetition, Pomodoro, Kaizen, and Hansei each keep distinct rules, goals, and intro screens.',
+  },
+  {
+    id: 'factory-reset',
+    primary: 'Safeguarded App Termination & Factory Reset',
+    detail: 'Replay the guided tutorial or reset all local data cleanly anytime from Settings → Data.',
   },
 ];
 

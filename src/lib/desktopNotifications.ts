@@ -2,7 +2,7 @@ import { getElectronDesktop } from './electronBridge';
 import { formatLocalYMD, isValidYmd } from './sessionRollover';
 import { parseHHMMToMinutes } from './timetableAndWorkspace';
 
-export const APP_NOTIFICATION_TITLE = 'Personal Time Tracker';
+export const APP_NOTIFICATION_TITLE = 'Day Flow';
 export const APP_NOTIFICATION_ICON = '/pwa-192x192.png';
 
 export type NotificationRouteTarget =

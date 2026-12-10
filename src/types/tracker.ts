@@ -52,6 +52,7 @@ export interface CustomHabit {
 export interface UserProfile {
   email: string;
   displayName: string;
+  archetypeTag?: string;
   totalXp: number;
   level: number;
   currentStreak: number;

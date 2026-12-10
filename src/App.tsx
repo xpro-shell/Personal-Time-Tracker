@@ -13,6 +13,7 @@ import { CustomHabitsManager, DEFAULT_HABITS } from './components/CustomHabitsMa
 import { DateNavigator } from './components/DateNavigator';
 import { DayCloseModal } from './components/DayCloseModal';
 import { DeskQuickLogger } from './components/DeskQuickLogger';
+import { FirstTimeOnboardingModal } from './components/FirstTimeOnboardingModal';
 import { HabitCard } from './components/HabitCard';
 import { IntroAnimation } from './components/IntroAnimation';
 import { LifeShortcodeDrawer } from './components/LifeShortcodeDrawer';
@@ -73,7 +74,20 @@ import {
   playGlobalPointerTap,
   syncAudioSoundPreferences,
 } from './lib/audioAlert';
-import { readLocalAsync, readLocalSync, STORAGE_KEYS, writeLocalData } from './lib/localDb';
+import {
+  readLocalAsync,
+  readLocalSync,
+  resetAllLocalAppData,
+  STORAGE_KEYS,
+  writeLocalData,
+} from './lib/localDb';
+import {
+  OnboardingAnswers,
+  OnboardingRecommendation,
+  OnboardingRecord,
+  sanitizeOnboardingRecord,
+  shouldLaunchFirstTimeOnboarding,
+} from './lib/onboarding';
 import {
   addNoteToActiveSession,
   BASE_BREAK_QUOTA_MINUTES,
@@ -262,7 +276,12 @@ const TRIAD_GRID_CLASSES: Record<1 | 2 | 3, string> = {
 };
 
 export default function App() {
-  const { profile, loading: profileLoading, syncXpAndLevel } = useLocalProfile();
+  const {
+    profile,
+    loading: profileLoading,
+    syncXpAndLevel,
+    updateOnboardingIdentity,
+  } = useLocalProfile();
 
   const [currentTab, setCurrentTab] = useState<AppTabId>('desk');
 
@@ -629,7 +648,20 @@ export default function App() {
   );
   const [tutorialPrefs, setTutorialPrefs] = useState<TutorialPrefs>(initialTutorialPrefs);
   const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
-  const pendingTutorialAfterIntroRef = useRef<boolean>(false);
+  const pendingTutorialAfterIntroRef = useRef<boolean>(!initialTutorialPrefs.doNotShowAgain);
+
+  const [onboardingRecord, setOnboardingRecord] = useState<OnboardingRecord>(() =>
+    sanitizeOnboardingRecord(readLocalSync<unknown>(STORAGE_KEYS.ONBOARDING, null))
+  );
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(false);
+
+  const hasSeenAnyVersionOnDevice = useMemo(() => {
+    try {
+      return !!localStorage.getItem(SEEN_VERSION_STORAGE_KEY);
+    } catch {
+      return false;
+    }
+  }, []);
 
   // Modals & Version Update Changelog
   const initialHasUnseenUpdate = useMemo(() => {
@@ -876,6 +908,7 @@ export default function App() {
         readLocalAsync<Partial<TutorialPrefs>>(STORAGE_KEYS.TUTORIAL_PREFS, DEFAULT_TUTORIAL_PREFS),
         readLocalAsync<BadHabitsState>(STORAGE_KEYS.BAD_HABITS, DEFAULT_BAD_HABITS_STATE),
         readLocalAsync<unknown>(STORAGE_KEYS.STUDY_MODES, null),
+        readLocalAsync<unknown>(STORAGE_KEYS.ONBOARDING, null),
       ]).then(
         ([
           loadedEntries,
@@ -888,6 +921,7 @@ export default function App() {
           loadedTutorialPrefs,
           loadedBadHabits,
           loadedStudyModes,
+          loadedOnboarding,
         ]) => {
           if (!active) return;
 
@@ -926,6 +960,9 @@ export default function App() {
                 : studyGameState;
             if (forceImportSync || loadedStudyModes) {
               setStudyGameState(hydratedStudyModes);
+            }
+            if (forceImportSync || loadedOnboarding) {
+              setOnboardingRecord(sanitizeOnboardingRecord(loadedOnboarding));
             }
             if (loadedAppState) {
               const normalizedSession = normalizeActiveSession(loadedAppState.activeSession);
@@ -3541,12 +3578,87 @@ export default function App() {
     (layoutPrefs.breakBank ? 1 : 0) +
     (layoutPrefs.sleep ? 1 : 0)) as 1 | 2 | 3;
 
-  // Intro + Version Update Changelog + Manual Robot Tutorial Handlers
+  const needsOnboarding = useMemo(
+    () =>
+      shouldLaunchFirstTimeOnboarding({
+        onboarding: onboardingRecord,
+        entriesCount: entries.length,
+        totalXp: profile.totalXp || 0,
+        tutorialDoNotShowAgain: !!tutorialPrefs.doNotShowAgain,
+        hasSeenAnyVersion: hasSeenAnyVersionOnDevice,
+      }),
+    [
+      onboardingRecord,
+      entries.length,
+      profile.totalXp,
+      tutorialPrefs.doNotShowAgain,
+      hasSeenAnyVersionOnDevice,
+    ]
+  );
+
+  // Intro + Onboarding + Version Update Changelog + Guided Tutorial Handlers
   const handleIntroComplete = () => {
     setForceShowIntro(false);
+    if (needsOnboarding) {
+      pendingWhatsNewAfterIntroRef.current = false;
+      setIsOnboardingOpen(true);
+      return;
+    }
     if (pendingWhatsNewAfterIntroRef.current) {
       pendingWhatsNewAfterIntroRef.current = false;
       setIsWhatsNewOpen(true);
+      return;
+    }
+    if (pendingTutorialAfterIntroRef.current && !tutorialPrefs.doNotShowAgain) {
+      pendingTutorialAfterIntroRef.current = false;
+      setIsTutorialOpen(true);
+    }
+  };
+
+  const handleCompleteOnboarding = (result: {
+    answers: OnboardingAnswers;
+    recommendation: OnboardingRecommendation;
+    selectedMode: StudyGameModeId;
+    startTutorial: boolean;
+  }) => {
+    preHydrationActionRef.current = true;
+    const completedRecord: OnboardingRecord = {
+      version: 1,
+      completed: true,
+      completedAt: new Date().toISOString(),
+      answers: result.answers,
+      recommendation: result.recommendation,
+    };
+    setOnboardingRecord(completedRecord);
+    void writeLocalData(STORAGE_KEYS.ONBOARDING, completedRecord);
+
+    updateOnboardingIdentity(result.answers.userName, result.recommendation.archetypeTag);
+
+    setStudyGameState((prev) => {
+      const switched = selectStudyGameMode(prev, result.selectedMode).nextState;
+      const marked = markModeGuideSeen(switched, result.selectedMode);
+      if (result.selectedMode === 'kaizen') {
+        return {
+          ...marked,
+          kaizen: {
+            ...marked.kaizen,
+            dailyTargetMinutes: Math.max(45, marked.kaizen.dailyTargetMinutes),
+          },
+        };
+      }
+      return marked;
+    });
+
+    try {
+      localStorage.setItem(SEEN_VERSION_STORAGE_KEY, CURRENT_APP_VERSION);
+    } catch {
+      // ignore storage write failure
+    }
+
+    setIsOnboardingOpen(false);
+    pendingTutorialAfterIntroRef.current = false;
+    if (result.startTutorial && !tutorialPrefs.doNotShowAgain) {
+      setIsTutorialOpen(true);
     }
   };
 
@@ -3556,6 +3668,10 @@ export default function App() {
       localStorage.setItem(SEEN_VERSION_STORAGE_KEY, CURRENT_APP_VERSION);
     } catch {
       // ignore storage write failure
+    }
+    if (pendingTutorialAfterIntroRef.current && !tutorialPrefs.doNotShowAgain) {
+      pendingTutorialAfterIntroRef.current = false;
+      setIsTutorialOpen(true);
     }
   };
 
@@ -3572,7 +3688,7 @@ export default function App() {
   const handleDoNotShowTutorialAgain = () => {
     const updated: TutorialPrefs = { ...tutorialPrefs, doNotShowAgain: true };
     setTutorialPrefs(updated);
-    writeLocalData(STORAGE_KEYS.TUTORIAL_PREFS, updated);
+    void writeLocalData(STORAGE_KEYS.TUTORIAL_PREFS, updated);
     setIsTutorialOpen(false);
   };
 
@@ -3580,9 +3696,16 @@ export default function App() {
     if (!tutorialPrefs.claimedBonus) {
       const updated: TutorialPrefs = { ...tutorialPrefs, claimedBonus: true };
       setTutorialPrefs(updated);
-      writeLocalData(STORAGE_KEYS.TUTORIAL_PREFS, updated);
+      void writeLocalData(STORAGE_KEYS.TUTORIAL_PREFS, updated);
     }
     setIsTutorialOpen(false);
+  };
+
+  const handleResetAppData = async () => {
+    await resetAllLocalAppData();
+    if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
   };
 
   return (
@@ -4578,8 +4701,9 @@ export default function App() {
         onSelectStudyGameMode={handleSelectStudyGameMode}
         onUpdateStudyGameState={setStudyGameState}
         onOpenStudyModeGuide={(modeId) => setGuideModalModeId(modeId)}
+        onResetAppData={handleResetAppData}
         isBlockingModalOpen={
-          isAccountOpen || isDayCloseOpen || isWrapUpOpen || motivationModalState.isOpen || !!vaultCompactPrompt
+          isAccountOpen || isDayCloseOpen || isWrapUpOpen || motivationModalState.isOpen || !!vaultCompactPrompt || isOnboardingOpen || isTutorialOpen
         }
       />
 
@@ -4687,14 +4811,31 @@ export default function App() {
         timestamp={motivationModalState.timestamp}
       />
 
-      {/* Interactive Gamified Dancing Robot Teacher Tutorial */}
+      {/* First-Time Premium Onboarding Wizard (after Splash on fresh install / reset) */}
+      <FirstTimeOnboardingModal
+        isOpen={isOnboardingOpen}
+        studioTheme={studioTheme}
+        onComplete={handleCompleteOnboarding}
+      />
+
+      {/* Interactive Anime Guide Feature Walkthrough with Live Arrows & Typewriter Text */}
       <RobotTutorialModal
         isOpen={isTutorialOpen}
         onSkipForNow={handleSkipTutorialForNow}
         onDoNotShowAgain={handleDoNotShowTutorialAgain}
         onCompleteLesson={handleCompleteTutorialLesson}
         onNavigateTab={(tab) => setCurrentTab(tab)}
+        onControlOverlays={({ accountOpen, settingsOpen, settingsTab }) => {
+          setIsAccountOpen(accountOpen);
+          setIsSettingsOpen(settingsOpen);
+          if (settingsTab) {
+            setSettingsInitialTab(settingsTab);
+          }
+        }}
         studyGameState={studyGameState}
+        studioTheme={studioTheme}
+        layoutPrefs={layoutPrefs}
+        userName={profile.displayName}
       />
 
       {/* Left-Edge Hover / Mobile Swipe-Left Quick Life Activity Shortcode Drawer */}

@@ -379,7 +379,7 @@ export const IntroAnimation: React.FC<IntroAnimationProps> = ({
         <div className={`absolute bottom-0 left-0 w-4 h-4 border-b border-l ${isPearlTheme ? 'border-[#e6d3dc]' : 'border-zinc-800/90'}`} />
         <div className={`absolute bottom-0 right-0 w-4 h-4 border-b border-r ${isPearlTheme ? 'border-[#e6d3dc]' : 'border-zinc-800/90'}`} />
         <div className={`hidden sm:flex items-center justify-between text-[10px] font-mono tracking-[0.22em] ${isPearlTheme ? 'text-[#7a5c6d]' : 'text-zinc-600'} px-3 pt-1`}>
-          <span>TIMECORE // MK-I</span>
+          <span>DAY FLOW</span>
           <span>ACTIVE: {activeMeta.shortLabel.toUpperCase()}</span>
         </div>
       </div>

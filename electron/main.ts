@@ -148,11 +148,11 @@ function ensureTray(): void {
     : nativeImage.createEmpty();
 
   tray = new Tray(trayImg);
-  tray.setToolTip('Personal Time Tracker');
+  tray.setToolTip('Day Flow');
 
   const menu = Menu.buildFromTemplate([
     {
-      label: 'Open Personal Time Tracker',
+      label: 'Open Day Flow',
       click: () => showAndFocusMainWindow(),
     },
     {
@@ -161,7 +161,7 @@ function ensureTray(): void {
     },
     { type: 'separator' },
     {
-      label: 'Quit Personal Time Tracker',
+      label: 'Quit Day Flow',
       click: () => {
         isQuitting = true;
         app.quit();
@@ -183,7 +183,7 @@ function createMainWindow(): void {
   const iconPath = resolveDesktopIconPath();
 
   mainWindow = new BrowserWindow({
-    title: 'Personal Time Tracker',
+    title: 'Day Flow',
     width: prefs.mainBounds?.width ?? 1240,
     height: prefs.mainBounds?.height ?? 820,
     ...(typeof prefs.mainBounds?.x === 'number' && typeof prefs.mainBounds?.y === 'number'
@@ -256,7 +256,7 @@ function createOrFocusDetachedTimerWindow(): void {
   const iconPath = resolveDesktopIconPath();
 
   detachedTimerWindow = new BrowserWindow({
-    title: 'Personal Time Tracker · Floating Timer',
+    title: 'Day Flow · Floating Timer',
     width: prefs.timerBounds?.width ?? 316,
     height: prefs.timerBounds?.height ?? 190,
     ...(typeof prefs.timerBounds?.x === 'number' && typeof prefs.timerBounds?.y === 'number'
@@ -431,6 +431,14 @@ function registerIpcHandlers(): void {
   });
 }
 
+const legacyUserDataDir = path.join(app.getPath('appData'), 'Personal Time Tracker');
+const dayFlowUserDataDir = path.join(app.getPath('appData'), 'Day Flow');
+if (fs.existsSync(legacyUserDataDir) && !fs.existsSync(dayFlowUserDataDir)) {
+  app.setPath('userData', legacyUserDataDir);
+} else {
+  app.setPath('userData', dayFlowUserDataDir);
+}
+
 const singleInstanceLock = app.requestSingleInstanceLock();
 if (!singleInstanceLock) {
   app.quit();
@@ -440,7 +448,7 @@ if (!singleInstanceLock) {
   });
 
   app.whenReady().then(() => {
-    app.setName('Personal Time Tracker');
+    app.setName('Day Flow');
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.personaltimetracker.desktop');
     }

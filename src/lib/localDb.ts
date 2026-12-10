@@ -19,6 +19,7 @@ export const STORAGE_KEYS = {
   TUTORIAL_PREFS: 'tutorialPrefs',
   BAD_HABITS: 'badHabits',
   STUDY_MODES: 'studyModes',
+  ONBOARDING: 'onboarding',
 } as const;
 
 export const UI_PREF_KEYS = [
@@ -317,7 +318,7 @@ export async function importAllLocalData(
   }
 
   if (keysRestored === 0) {
-    throw new Error('No recognized Personal Time Tracker records found in backup file.');
+    throw new Error('No recognized Day Flow records found in backup file.');
   }
 
   if (obj.uiPrefs && typeof obj.uiPrefs === 'object') {
@@ -339,4 +340,71 @@ export async function importAllLocalData(
   }
 
   return { keysRestored, entriesCount };
+}
+
+/**
+ * Factory-reset all local app data, study logs, preferences, and onboarding state
+ * across LocalStorage, IndexedDB, and session flags so the app relaunches fresh.
+ */
+export async function resetAllLocalAppData(): Promise<void> {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (
+        key &&
+        (key.startsWith('ptt_') ||
+          key === 'personal_desk_habits' ||
+          key === 'hasSeenDeskIntro')
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((key) => {
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        // ignore removal errors
+      }
+    });
+    UI_PREF_KEYS.forEach((prefKey) => {
+      try {
+        localStorage.removeItem(prefKey);
+      } catch {
+        // ignore removal errors
+      }
+    });
+    Object.values(STORAGE_KEYS).forEach((storageKey) => {
+      try {
+        localStorage.removeItem(`${LS_PREFIX}${storageKey}`);
+        localStorage.removeItem(`${LS_PREFIX}${TS_PREFIX}${storageKey}`);
+      } catch {
+        // ignore removal errors
+      }
+    });
+  } catch {
+    // ignore storage access issues (e.g. non-browser test env)
+  }
+
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('hasSeenDeskIntro');
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+    // ignore if IndexedDB is unavailable
+  }
 }
