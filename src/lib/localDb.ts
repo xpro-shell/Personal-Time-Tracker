@@ -20,6 +20,7 @@ export const STORAGE_KEYS = {
   BAD_HABITS: 'badHabits',
   STUDY_MODES: 'studyModes',
   ONBOARDING: 'onboarding',
+  WEEKLY_REVIEWS: 'weeklyReviews',
 } as const;
 
 export const UI_PREF_KEYS = [

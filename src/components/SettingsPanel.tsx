@@ -59,10 +59,7 @@ import {
   resolveEffectiveTimeZone,
   tryDispatchDesktopNotification,
 } from '../lib/desktopNotifications';
-import {
-  getElectronDesktop,
-  validateOptionalAiServerUrl,
-} from '../lib/electronBridge';
+import { getElectronDesktop } from '../lib/electronBridge';
 import { exportAllLocalData, importAllLocalData } from '../lib/localDb';
 import {
   formatJoinedSince,
@@ -181,8 +178,8 @@ const OPTIONAL_SWITCHES: Array<{
   },
   {
     key: 'rankPulse',
-    label: 'RankPulse AI (Coming soon)',
-    description: 'Future AI insights powered by your own API key in Settings > Data — Coming soon.',
+    label: 'Personal AI Insights (Locked · Coming soon)',
+    description: 'Locked preview for future Personal AI coaching. Disabled in v2.17.',
   },
 ];
 
@@ -446,7 +443,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [soundImportError, setSoundImportError] = useState<string | null>(null);
   const electron = getElectronDesktop();
   const [desktopTrayEnabled, setDesktopTrayEnabled] = useState(false);
-  const [desktopAiServerUrl, setDesktopAiServerUrl] = useState('');
   const [desktopPrefsStatus, setDesktopPrefsStatus] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -471,7 +467,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     void electron.getPreferences().then((prefs) => {
       if (!active) return;
       setDesktopTrayEnabled(Boolean(prefs.trayEnabled));
-      setDesktopAiServerUrl(prefs.aiServerUrl || '');
     });
     return () => {
       active = false;
@@ -728,25 +723,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       message: saved.trayEnabled
         ? 'Tray Mode enabled: closing the main window hides it in your system tray.'
         : 'Tray Mode disabled: closing the main window quits the app completely.',
-    });
-  };
-
-  const handleSaveDesktopAiUrl = async () => {
-    if (!electron) return;
-    playDeskClick();
-    setDesktopPrefsStatus(null);
-    const check = validateOptionalAiServerUrl(desktopAiServerUrl);
-    if (!check.ok) {
-      setDesktopPrefsStatus({ type: 'error', message: check.error });
-      return;
-    }
-    const saved = await electron.updatePreferences({ aiServerUrl: check.url });
-    setDesktopAiServerUrl(saved.aiServerUrl || '');
-    setDesktopPrefsStatus({
-      type: 'success',
-      message: saved.aiServerUrl
-        ? `Saved hosted AI server URL (${saved.aiServerUrl}).`
-        : 'Cleared hosted AI server URL. RankPulse uses its built-in offline engine.',
     });
   };
 
@@ -1135,6 +1111,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 const tabLabels: Record<AppTabId, string> = {
                   desk: 'Homepage',
                   timeline: 'Progress & Graphs',
+                  weekly_review: 'Weekly Review',
                   timetable: 'Timetable & Focus',
                   tasks: 'Tasks',
                   achievements: 'Achievements',
@@ -1563,36 +1540,75 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </p>
               </SettingsDropdownCard>
 
-              {/* AI Assistant Preview Dropdown */}
-              <SettingsDropdownCard
-                title="AI Assistant Preview"
-                subtitle="Upcoming local API key integration"
-                badge="Soon"
-                icon={<Bot className="w-3.5 h-3.5" />}
-                isOpen={!!openMenus.dataExtras}
-                onToggle={() => toggleMenu('dataExtras')}
-                subCardCls={subCardCls}
-                isPearl={isPearl}
-                isAmoled={isAmoled}
+              {/* Personal AI — Coming Soon (Strictly Locked & Disabled) */}
+              <div
+                aria-disabled="true"
+                className={`p-4 rounded-xl border space-y-3 opacity-85 ${
+                  isPearl
+                    ? 'bg-[#f8f3f5] border-[#decad4] text-[#2b1624]'
+                    : isAmoled
+                    ? 'bg-[#050505] border-white/15 text-zinc-200'
+                    : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-200'
+                }`}
               >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Bot className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span className="text-xs font-semibold text-white">
-                        AI Assistant &amp; API Key
-                      </span>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      className={`p-1.5 rounded-lg border shrink-0 ${
+                        isPearl
+                          ? 'bg-[#ffffff] border-[#e2c6d4] text-[#7a5c6d]'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                      }`}
+                    >
+                      <Lock className="w-3.5 h-3.5" />
                     </div>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                      <Lock className="w-3 h-3 text-emerald-400" />
-                      Coming Soon
-                    </span>
+                    <div className="min-w-0">
+                      <h3
+                        className={`text-sm font-semibold truncate ${
+                          isPearl ? 'text-[#1f0e19]' : 'text-zinc-100'
+                        }`}
+                      >
+                        Personal AI — Coming Soon
+                      </h3>
+                      <p className="text-[11px] font-sans text-zinc-400">
+                        Offline-only in this release
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-[11px] font-sans text-zinc-400 leading-relaxed">
-                    In a future update, you&apos;ll be able to paste your AI API key here so the built-in assistant can run directly inside your tracker.
-                  </p>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono uppercase tracking-wider shrink-0 ${
+                      isPearl
+                        ? 'bg-[#f2e6ec] border-[#d6bcc8] text-[#6d4558]'
+                        : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                    }`}
+                  >
+                    <Lock className="w-2.5 h-2.5" />
+                    <span>Locked</span>
+                  </span>
                 </div>
-              </SettingsDropdownCard>
+
+                <p
+                  className={`text-xs font-sans leading-relaxed ${
+                    isPearl ? 'text-[#523346]' : 'text-zinc-400'
+                  }`}
+                >
+                  Personal AI integration is not active yet. When enabled in a future release, AI suggestions will never change your logs, habits, or settings without your explicit approval, and API secrets will never be hard-coded or bundled in Day Flow.
+                </p>
+
+                <div
+                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border select-none cursor-not-allowed ${
+                    isPearl
+                      ? 'bg-[#efe6eb] border-[#dfd0d8] text-[#7a5c6d]'
+                      : 'bg-zinc-900/60 border-zinc-800 text-zinc-500'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-[11px] font-mono">
+                    <Bot className="w-3.5 h-3.5 shrink-0" />
+                    <span>AI assistant &amp; key controls disabled in v2.17</span>
+                  </span>
+                  <Lock className="w-3 h-3 shrink-0" />
+                </div>
+              </div>
 
               {/* Danger Zone: App Termination / Complete Local Reset */}
               {onResetAppData && (
@@ -2210,44 +2226,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                           </button>
                         </div>
 
-                        <div className="space-y-1.5">
-                          <label
-                            htmlFor="desktop-ai-server-url"
-                            className="block text-xs font-semibold text-zinc-100"
-                          >
-                            Optional AI Server URL (Offline by default)
-                          </label>
-                          <p className="text-[11px] font-sans text-zinc-400">
-                            Desktop installers never bundle API keys. Leave blank for offline stats, or point to your hosted server.
-                          </p>
-                          <div className="flex items-center gap-2">
-                            <input
-                              id="desktop-ai-server-url"
-                              type="url"
-                              value={desktopAiServerUrl}
-                              onChange={(e) => setDesktopAiServerUrl(e.target.value)}
-                              placeholder="https://your-tracker-server.example.com"
-                              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-950 text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-400"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleSaveDesktopAiUrl()}
-                              className="px-2.5 py-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-emerald-400/60 text-xs font-semibold text-zinc-100 cursor-pointer shrink-0"
-                            >
-                              Save
-                            </button>
+                        <div
+                          aria-disabled="true"
+                          className="space-y-1.5 p-2.5 rounded-lg border border-zinc-800/80 bg-zinc-950/60 opacity-80"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+                              <Lock className="w-3 h-3 text-zinc-400" />
+                              <span>Personal AI — Coming Soon</span>
+                            </span>
+                            <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                              Locked
+                            </span>
                           </div>
-                          {desktopPrefsStatus && (
-                            <p
-                              className={`text-[11px] font-sans ${
-                                desktopPrefsStatus.type === 'error'
-                                  ? 'text-rose-400'
-                                  : 'text-emerald-400'
-                              }`}
-                            >
-                              {desktopPrefsStatus.message}
-                            </p>
-                          )}
+                          <p className="text-[11px] font-sans text-zinc-400 leading-relaxed">
+                            AI connections and keys are disabled in this release. Desktop installers never bundle API secrets, and future AI actions will require your explicit approval.
+                          </p>
                         </div>
                       </div>
                     )}

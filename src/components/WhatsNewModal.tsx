@@ -3,8 +3,8 @@ import React from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { StudioThemeId } from '../types/tracker';
 
-export const CURRENT_APP_VERSION = '2.15.0';
-export const RELEASE_CODENAME = 'Guided Studio & Personal Onboarding';
+export const CURRENT_APP_VERSION = '2.17.0';
+export const RELEASE_CODENAME = "Kaira's Weekly Review";
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
@@ -21,24 +21,24 @@ interface ReleaseNoteItem {
 
 const RELEASE_ITEMS: ReleaseNoteItem[] = [
   {
-    id: 'onboarding',
-    primary: 'Personalized First-Launch Setup & Archetype Mentor',
-    detail: 'Asks your name, goals, study rhythm, and hurdle—auto-selects your Study Game Mode and teaches a tailored daily plan.',
+    id: 'kaira-weekly-review-tab',
+    primary: "Kaira's Weekly Review Tab & Guided Card Sequence",
+    detail: 'Completed Monday–Sunday weeks save one review card automatically (never duplicated on reload), plus a live preview of the active week with Back, Next, Skip, and Close controls.',
   },
   {
-    id: 'anime-tutorial',
-    primary: 'Anime Guide Feature Walkthrough with Live Arrows',
-    detail: 'Aria highlights every tracker section with a pointer arrow and slow typewriter guidance, plus Skip Step and Don’t Show Again.',
+    id: 'honest-weekly-metrics',
+    primary: 'Real Study, Sleep & Native Habit Metrics',
+    detail: 'Shows Study hours/avg, overnight-safe Sleep per night, Consistency goals, and Top 3 activities in their real units (minutes, days, counts, ml/pages, or routine steps).',
   },
   {
-    id: 'study-games',
-    primary: 'Six Independent Study Game Modes & Redesigned Setup',
-    detail: 'Bank Mode, Active Recall, Spaced Repetition, Pomodoro, Kaizen, and Hansei each keep distinct rules, goals, and intro screens.',
+    id: 'safe-delete-undo-backup',
+    primary: 'Delete & Undo Cards Without Touching Logs',
+    detail: 'Removing a review card never touches your logs, XP, streaks, or habits—supports quick Undo and full JSON backup export/import.',
   },
   {
-    id: 'factory-reset',
-    primary: 'Safeguarded App Termination & Factory Reset',
-    detail: 'Replay the guided tutorial or reset all local data cleanly anytime from Settings → Data.',
+    id: 'personal-ai-locked',
+    primary: 'Personal AI — Coming Soon (Locked in Settings)',
+    detail: 'Visible locked placeholder in Settings; inactive in v2.17 with zero API key input or external AI calls.',
   },
 ];
 

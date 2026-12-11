@@ -20,7 +20,7 @@ import {
   addBadHabitItem,
   BadHabitItem,
   BadHabitsState,
-  computeAvoidedStreakDays,
+  computeBadHabitStreakStats,
   getBadHabitOccurrenceCount,
   getBadHabitStatusOnDate,
   logBadHabitOccurrence,
@@ -30,6 +30,7 @@ import {
 } from '../lib/badHabits';
 import { shiftYmd } from '../lib/sessionRollover';
 import { StudioThemeId } from '../types/tracker';
+import { ActivityStreakButton } from './ActivityStreakButton';
 
 interface BadHabitsTabViewProps {
   state: BadHabitsState;
@@ -407,7 +408,7 @@ export const BadHabitsTabView: React.FC<BadHabitsTabViewProps> = ({
             const status = getBadHabitStatusOnDate(state, item.id, activeDate);
             const isAvoided = status === 'avoided';
             const count = getBadHabitOccurrenceCount(state, item.id, activeDate);
-            const avoidedStreak = computeAvoidedStreakDays(state, item, activeDate);
+            const badStreakStats = computeBadHabitStreakStats(state, item, activeDate);
             const isEditing = editingId === item.id;
             const sevenDayAvoidedCount = recentDates.filter(
               (d) => getBadHabitStatusOnDate(state, item.id, d) === 'avoided'
@@ -518,10 +519,7 @@ export const BadHabitsTabView: React.FC<BadHabitsTabViewProps> = ({
                           <span className={`label-scandi block mt-0.5 truncate ${mutedTextCls}`}>
                             {isAvoided ? (
                               <>
-                                Avoided ·{' '}
-                                <span className={emeraldInkCls}>
-                                  {avoidedStreak}d clear streak
-                                </span>
+                                Avoided today
                               </>
                             ) : (
                               <>
@@ -534,6 +532,15 @@ export const BadHabitsTabView: React.FC<BadHabitsTabViewProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        <ActivityStreakButton
+                          currentStreak={badStreakStats.currentStreak}
+                          highestStreak={badStreakStats.highestStreak}
+                          unit="d"
+                          labelSuffix="clear"
+                          activityName={`${item.name} Avoided`}
+                          isPearl={isPearl}
+                          compact
+                        />
                         <button
                           type="button"
                           onClick={() => handleStartEdit(item)}

@@ -17,6 +17,7 @@ interface TopBarProps {
   onReorderTabs?: (visibleOrder: AppTabId[]) => void;
   vaultCount?: number;
   achievementsCount?: number;
+  hasUnseenWeeklyReview?: boolean;
   showAchievementsTab?: boolean;
   showTasksTab?: boolean;
   onOpenSettings?: () => void;
@@ -45,6 +46,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onReorderTabs,
   vaultCount = 0,
   achievementsCount = 0,
+  hasUnseenWeeklyReview = false,
   showAchievementsTab = true,
   showTasksTab = true,
   onOpenSettings,
@@ -73,6 +75,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     const labelMap: Record<AppTabId, string> = {
       desk: 'Homepage',
       timeline: 'Progress & Graphs',
+      weekly_review: 'Weekly Review',
       timetable: 'Timetable & Focus',
       tasks: 'Tasks',
       achievements: `Achievements${achievementsCount > 0 ? ` (${achievementsCount})` : ''}`,
@@ -171,6 +174,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <MonitorSmartphone className="w-3 h-3 shrink-0" aria-hidden="true" />
                 )}
                 <span>{link.label}</span>
+                {link.id === 'weekly_review' && hasUnseenWeeklyReview && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      isPearlTheme ? 'bg-[#be123c]' : 'bg-emerald-400'
+                    }`}
+                    title="New weekly review ready"
+                    aria-label="New weekly review ready"
+                  />
+                )}
                 {link.id === 'screentime' && (
                   <span
                     className={`text-[9px] font-mono uppercase tracking-wider px-1 py-0.5 rounded leading-none ${
@@ -292,7 +304,16 @@ export const TopBar: React.FC<TopBarProps> = ({
                   }`
             }
           >
-            <span>{link.label}</span>
+            <span className="inline-flex items-center gap-1">
+              <span>{link.label}</span>
+              {link.id === 'weekly_review' && hasUnseenWeeklyReview && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    isPearlTheme ? 'bg-[#be123c]' : 'bg-emerald-400'
+                  }`}
+                />
+              )}
+            </span>
             {link.id === 'screentime' && (
               <span className="text-[8px] font-mono uppercase opacity-90">· Soon</span>
             )}

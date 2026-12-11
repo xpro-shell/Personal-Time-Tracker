@@ -23,7 +23,9 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { isEntryOnLocalDate } from '../lib/sessionRollover';
+import { computeCoreActivityStreakStats } from '../lib/streak';
 import { ActiveSession, TimeEntry } from '../types/tracker';
+import { ActivityStreakButton } from './ActivityStreakButton';
 
 const LIFE_HOVER_PREF_KEY = 'ptt_life_hover_open_v1';
 
@@ -31,6 +33,8 @@ interface LifeShortcodeDrawerProps {
   activeSession: ActiveSession | null;
   todayEntries: TimeEntry[];
   selectedDate: string;
+  anchorTodayYmd?: string;
+  isPearlTheme?: boolean;
   onStartLifeTimer: (topic: string) => void;
   onPauseSession?: () => void;
   onResumeSession?: () => void;
@@ -56,6 +60,8 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
   activeSession,
   todayEntries,
   selectedDate,
+  anchorTodayYmd,
+  isPearlTheme = false,
   onStartLifeTimer,
   onPauseSession,
   onResumeSession,
@@ -99,6 +105,12 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
   const totalLifeMinutesToday = useMemo(() => {
     return lifeEntriesToday.reduce((sum, e) => sum + (e.durationMinutes || 0), 0);
   }, [lifeEntriesToday]);
+
+  const lifeStreak = useMemo(
+    () =>
+      computeCoreActivityStreakStats('life', todayEntries, anchorTodayYmd || selectedDate),
+    [todayEntries, anchorTodayYmd, selectedDate]
+  );
 
   const toggleHoverSwipePref = () => {
     playDeskClick();
@@ -306,6 +318,14 @@ export const LifeShortcodeDrawer: React.FC<LifeShortcodeDrawerProps> = ({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            <ActivityStreakButton
+              currentStreak={lifeStreak.currentStreak}
+              highestStreak={lifeStreak.highestStreak}
+              unit="d"
+              activityName="Life & Leisure"
+              isPearl={isPearlTheme}
+              compact
+            />
             <button
               type="button"
               onClick={() => {

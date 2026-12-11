@@ -1,6 +1,15 @@
 import { formatLocalYMD } from '../components/DateNavigator';
-import { CustomHabit, TimeEntry } from '../types/tracker';
-import { entryMatchesHabit, getEffectiveEntryDurationMinutes } from './habitMatching';
+import { CustomHabit, HabitTrackingModeType, TimeEntry } from '../types/tracker';
+import {
+  entryMatchesHabit,
+  getEffectiveEntryDurationMinutes,
+  getEntryCounterAmount,
+  getEntryTrackingMode,
+  getHabitFrequency,
+  getHabitPeriodBounds,
+  isNonTimedHabitEntry,
+} from './habitMatching';
+import { getEffectiveHabitMode } from './habitModes';
 import { getEntryAssignedDate, isEntryOnLocalDate } from './sessionRollover';
 import {
   computePeriodActualMinutes,
@@ -41,6 +50,15 @@ export type ProgressTemplateId =
   | 'growth-cards'
   | 'studio-matrix';
 
+export type ProgressMetricKind =
+  | 'duration'
+  | 'tick'
+  | 'counter'
+  | 'subhabits'
+  | 'events';
+
+export type PeriodComparisonStatus = 'comparable' | 'new' | 'insufficient';
+
 export interface ActivityMeta {
   id: ActivityFilterId;
   label: string;
@@ -50,6 +68,13 @@ export interface ActivityMeta {
   textClass: string;
   borderClass: string;
   dailyTargetMinutes: number;
+  trackingMode?: HabitTrackingModeType;
+  metricKind?: ProgressMetricKind;
+  targetFrequency?: 'daily' | 'weekly';
+  dailyTargetCount?: number;
+  unitLabel?: string;
+  subHabitCount?: number;
+  weeklyTargetMinutes?: number;
 }
 
 export interface ProgressBucket {
@@ -60,10 +85,21 @@ export interface ProgressBucket {
   hours: number;
   targetMinutes: number;
   pctOfTarget: number;
+  value: number;
+  targetValue: number;
+  valueLabel: string;
+  eventCount: number;
+  nonTimedEventCount: number;
+  completedDays: number;
+  totalDays: number;
+  subHabitDone?: number;
+  subHabitTotal?: number;
+  subHabitPct?: number;
   isCurrent?: boolean;
   vsPrevDiffMins: number | null;
   vsPrevPct: number | null;
   vsPrevDirection: 'up' | 'down' | 'flat' | null;
+  comparisonStatus?: PeriodComparisonStatus;
   breakdown: {
     study: number;
     sleep: number;
@@ -81,6 +117,13 @@ export interface YesterdayComparison {
   pctChange: number | null;
   direction: 'up' | 'down' | 'flat';
   comparisonLabel: string;
+  currentValue?: number;
+  previousValue?: number;
+  diffValue?: number;
+  comparisonStatus?: PeriodComparisonStatus;
+  hasPriorHistory?: boolean;
+  metricKind?: ProgressMetricKind;
+  unitLabel?: string;
 }
 
 export interface ActivityGrowthCardData {
@@ -94,6 +137,17 @@ export interface ActivityGrowthCardData {
   direction: 'up' | 'down' | 'flat';
   daysHit: number;
   totalDays: number;
+  metricKind: ProgressMetricKind;
+  currentValue: number;
+  previousValue: number;
+  targetValue: number;
+  formattedCurrent: string;
+  formattedTarget: string;
+  eventCount: number;
+  comparisonStatus: PeriodComparisonStatus;
+  comparisonLabel: string;
+  subHabitDone?: number;
+  subHabitTotal?: number;
 }
 
 export interface ActivityMatrixColumn {
@@ -106,6 +160,10 @@ export interface ActivityMatrixColumn {
 export interface ActivityMatrixCell {
   key: string;
   minutes: number;
+  value: number;
+  targetValue: number;
+  formattedValue: string;
+  eventCount: number;
   pct: number;
   intensity: 0 | 1 | 2 | 3 | 4;
 }
@@ -114,7 +172,11 @@ export interface ActivityMatrixRow {
   activity: ActivityMeta;
   cells: ActivityMatrixCell[];
   totalMinutes: number;
+  totalValue: number;
+  totalFormatted: string;
+  metricKind: ProgressMetricKind;
   activeColumns: number;
+  totalEvents: number;
 }
 
 export interface ActivityMatrixData {
@@ -125,22 +187,52 @@ export interface ActivityMatrixData {
     label: string;
     pctChange: number | null;
     direction: 'up' | 'down' | 'flat';
+    status: PeriodComparisonStatus;
   };
+}
+
+export interface MixedActivityBreakdownItem {
+  activity: ActivityMeta;
+  metricKind: ProgressMetricKind;
+  formattedValue: string;
+  formattedTarget: string;
+  pct: number;
+  eventCount: number;
+  completedDays: number;
 }
 
 export interface ProgressSeriesResult {
   activity: ActivityMeta;
+  metricKind: ProgressMetricKind;
+  effectiveMetricKind: ProgressMetricKind;
+  targetFrequency: 'daily' | 'weekly';
+  unitLabel: string;
   buckets: ProgressBucket[];
   totalMinutes: number;
   totalHours: number;
+  totalValue: number;
+  targetValue: number;
+  totalLabel: string;
+  targetLabel: string;
+  totalEvents: number;
+  nonTimedEvents: number;
+  completedDays: number;
+  totalTargetDays: number;
+  subHabitDone: number;
+  subHabitTotal: number;
+  subHabitPct: number;
   averageMinutesPerActive: number;
   averageHoursPerBucket: number;
+  averageValuePerActive: number;
   peakBucket: ProgressBucket | null;
   targetHitCount: number;
   maxBucketMinutes: number;
+  maxBucketValue: number;
   yesterdayComparison: YesterdayComparison;
+  periodComparison: YesterdayComparison;
   activityCards: ActivityGrowthCardData[];
   activityMatrix: ActivityMatrixData;
+  mixedActivities: MixedActivityBreakdownItem[];
 }
 
 const HABIT_COLORS: Record<CustomHabit['colorTheme'], {
@@ -213,6 +305,8 @@ export function getActivityOptions(
       textClass: 'text-cyan-300',
       borderClass: 'border-cyan-400/45',
       dailyTargetMinutes: 480,
+      metricKind: 'duration',
+      targetFrequency: 'daily',
     },
     {
       id: 'study',
@@ -223,6 +317,8 @@ export function getActivityOptions(
       textClass: 'text-emerald-300',
       borderClass: 'border-emerald-400/45',
       dailyTargetMinutes: 360,
+      metricKind: 'duration',
+      targetFrequency: 'daily',
     },
   ];
 
@@ -236,6 +332,8 @@ export function getActivityOptions(
       textClass: 'text-indigo-300',
       borderClass: 'border-indigo-400/45',
       dailyTargetMinutes: 480,
+      metricKind: 'duration',
+      targetFrequency: 'daily',
     });
   }
 
@@ -249,20 +347,32 @@ export function getActivityOptions(
       textClass: 'text-amber-300',
       borderClass: 'border-amber-400/45',
       dailyTargetMinutes: 120,
+      metricKind: 'duration',
+      targetFrequency: 'daily',
     });
   }
 
   const habitItems: ActivityMeta[] = showHabits
     ? habits.map((habit) => {
         const c = HABIT_COLORS[habit.colorTheme] || HABIT_COLORS.purple;
-        const mode = habit.trackingMode || 'timed';
+        const mode = getEffectiveHabitMode(habit);
+        const freq = getHabitFrequency(habit);
         const rawTargetMinutes = Math.max(15, habit.dailyTargetMinutes || 60);
         const normalizedDailyTarget =
           mode === 'timed'
-            ? habit.targetFrequency === 'weekly'
+            ? freq === 'weekly'
               ? Math.max(15, Math.round(rawTargetMinutes / 7))
               : rawTargetMinutes
             : 0;
+        const metricKind: ProgressMetricKind =
+          mode === 'tick'
+            ? 'tick'
+            : mode === 'counter'
+            ? 'counter'
+            : mode === 'subhabits'
+            ? 'subhabits'
+            : 'duration';
+
         return {
           id: `habit:${habit.id}`,
           label: habit.name,
@@ -272,6 +382,16 @@ export function getActivityOptions(
           textClass: c.textClass,
           borderClass: c.borderClass,
           dailyTargetMinutes: normalizedDailyTarget,
+          trackingMode: mode,
+          metricKind,
+          targetFrequency: freq,
+          dailyTargetCount:
+            mode === 'counter' ? Math.max(1, Math.round(habit.dailyTargetCount || 1)) : undefined,
+          unitLabel:
+            mode === 'counter' ? (habit.unitLabel || 'times').trim() || 'times' : undefined,
+          subHabitCount: Array.isArray(habit.subHabits) ? habit.subHabits.length : 0,
+          weeklyTargetMinutes:
+            mode === 'timed' && freq === 'weekly' ? rawTargetMinutes : undefined,
         };
       })
     : [];
@@ -287,6 +407,8 @@ export function getActivityOptions(
       textClass: 'text-pink-300',
       borderClass: 'border-pink-400/45',
       dailyTargetMinutes: 120,
+      metricKind: 'duration',
+      targetFrequency: 'daily',
     });
   }
   if (showDesk) {
@@ -299,6 +421,8 @@ export function getActivityOptions(
       textClass: 'text-teal-300',
       borderClass: 'border-teal-400/45',
       dailyTargetMinutes: 480,
+      metricKind: 'duration',
+      targetFrequency: 'daily',
     });
   }
 
@@ -323,7 +447,6 @@ export function buildEffectiveEntriesWithDesk(
   const hasMatchingDesk = (startMs: number) =>
     explicitDeskStarts.some((t) => Math.abs(t - startMs) <= 120000);
 
-  // Pair legacy day_boundary start -> stop entries so historical Active Desk sessions appear too
   const boundaries = entries
     .filter((e) => e.type === 'day_boundary')
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
@@ -354,7 +477,6 @@ export function buildEffectiveEntriesWithDesk(
     }
   }
 
-  // Inject currently running live Active Desk session so today's Desk hours graph live
   if (activeDesk?.isDeskLoggedIn && activeDesk.deskLoginTimestamp) {
     const loginMs = new Date(activeDesk.deskLoginTimestamp).getTime();
     if (Number.isFinite(loginMs)) {
@@ -392,8 +514,6 @@ export function entryMatchesActivity(
   visibility?: ActivityVisibility
 ): boolean {
   if (entry.type === 'day_boundary') return false;
-  // Keep 'desk' separate from 'all' so sitting at desk doesn't double-count Study/Habits/Break hours.
-  // Also exclude 'break' from 'all' when Break Bank is disabled.
   if (filterId === 'all') {
     if (entry.type === 'desk') return false;
     if (visibility?.breakBank === false && entry.type === 'break') return false;
@@ -447,9 +567,113 @@ export function formatHoursDecimal(totalMinutes: number): string {
   return `${hrs}h`;
 }
 
+export function formatNumberCompact(num: number): string {
+  const rounded = Math.round(num);
+  if (Math.abs(rounded) >= 10000) {
+    return `${Math.round((rounded / 1000) * 10) / 10}k`;
+  }
+  return rounded.toLocaleString('en-US');
+}
+
+export function formatMetricValue(
+  value: number,
+  metricKind: ProgressMetricKind,
+  unitLabel = '',
+  opts?: { timeframe?: ProgressTimeframe; frequency?: 'daily' | 'weekly' }
+): string {
+  if (metricKind === 'duration') {
+    return formatMinutesHm(value);
+  }
+  if (metricKind === 'counter') {
+    return `${Math.round(value).toLocaleString('en-US')} ${unitLabel || 'units'}`.trim();
+  }
+  if (metricKind === 'tick') {
+    const n = Math.round(value);
+    if (opts?.timeframe === 'hours') {
+      return n === 1 ? '1 check-off' : `${n} check-offs`;
+    }
+    if (opts?.frequency === 'weekly' && opts?.timeframe !== 'week') {
+      return n === 1 ? '1 week' : `${n} weeks`;
+    }
+    return n === 1 ? '1 day' : `${n} days`;
+  }
+  if (metricKind === 'subhabits') {
+    return `${Math.round(value)}%`;
+  }
+  const n = Math.round(value);
+  return n === 1 ? '1 log' : `${n} logs`;
+}
+
+export function formatMetricDelta(
+  diffValue: number,
+  metricKind: ProgressMetricKind,
+  unitLabel = '',
+  frequency: 'daily' | 'weekly' = 'daily'
+): string {
+  if (diffValue === 0) return 'Same';
+  const sign = diffValue > 0 ? '+' : '-';
+  const abs = Math.abs(Math.round(diffValue));
+  if (metricKind === 'duration') {
+    return `${sign}${formatMinutesHm(abs)}`;
+  }
+  if (metricKind === 'counter') {
+    return `${sign}${abs.toLocaleString('en-US')} ${unitLabel || 'units'}`.trim();
+  }
+  if (metricKind === 'tick') {
+    const unit = frequency === 'weekly' ? 'wk' : 'd';
+    return `${sign}${abs}${unit}`;
+  }
+  if (metricKind === 'subhabits') {
+    return `${sign}${abs}% pts`;
+  }
+  return `${sign}${abs} ${abs === 1 ? 'log' : 'logs'}`;
+}
+
+export function formatComparisonBadgeText(cmp: {
+  status?: PeriodComparisonStatus;
+  pctChange: number | null;
+  direction?: 'up' | 'down' | 'flat';
+}): string {
+  if (cmp.status === 'new' || (cmp.pctChange === null && cmp.direction === 'up')) {
+    return 'New';
+  }
+  if (cmp.status === 'insufficient' || cmp.pctChange === null) {
+    return 'Not enough data';
+  }
+  if (cmp.pctChange > 0) return `+${cmp.pctChange}%`;
+  return `${cmp.pctChange}%`;
+}
+
 function parseLocalYMD(ymd: string): Date {
   const [y, m, d] = ymd.split('-').map(Number);
   return new Date(y, m - 1, d, 0, 0, 0, 0);
+}
+
+function parseUtcYmdMs(ymd: string): number {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return Date.UTC(y || 1970, (m || 1) - 1, d || 1);
+}
+
+function shiftLocalYmd(ymd: string, deltaDays: number): string {
+  const dt = parseLocalYMD(ymd);
+  dt.setDate(dt.getDate() + deltaDays);
+  return formatLocalYMD(dt);
+}
+
+function countCalendarDaysInclusive(startYmd: string, endYmd: string): number {
+  if (endYmd < startYmd) return 0;
+  return Math.max(1, Math.floor((parseUtcYmdMs(endYmd) - parseUtcYmdMs(startYmd)) / 86400000) + 1);
+}
+
+function countIsoWeeksTouchingRange(startYmd: string, endYmd: string): number {
+  if (endYmd < startYmd) return 0;
+  const weeks = new Set<string>();
+  const totalDays = countCalendarDaysInclusive(startYmd, endYmd);
+  for (let i = 0; i < totalDays; i++) {
+    const ymd = shiftLocalYmd(startYmd, i);
+    weeks.add(getHabitPeriodBounds(ymd, 'weekly').startYmd);
+  }
+  return Math.max(1, weeks.size);
 }
 
 function createEmptyBreakdown() {
@@ -457,31 +681,54 @@ function createEmptyBreakdown() {
 }
 
 function computeDelta(
-  currentMins: number,
-  previousMins: number,
-  _fallbackTargetMins: number
+  currentValue: number,
+  previousValue: number
 ): {
   diffMinutes: number;
   pctChange: number | null;
   direction: 'up' | 'down' | 'flat';
+  status: PeriodComparisonStatus;
 } {
-  const diffMinutes = Math.round(currentMins - previousMins);
-  if (diffMinutes === 0) {
-    return { diffMinutes: 0, pctChange: 0, direction: 'flat' };
+  const diff = Math.round(currentValue - previousValue);
+  if (previousValue <= 0 && currentValue <= 0) {
+    return { diffMinutes: 0, pctChange: null, direction: 'flat', status: 'insufficient' };
   }
-  if (previousMins <= 0) {
+  if (previousValue <= 0 && currentValue > 0) {
     return {
-      diffMinutes,
+      diffMinutes: diff,
       pctChange: null,
-      direction: diffMinutes > 0 ? 'up' : 'down',
+      direction: 'up',
+      status: 'new',
     };
   }
-  const pctChange = Math.round((diffMinutes / previousMins) * 100);
+  if (diff === 0) {
+    return { diffMinutes: 0, pctChange: 0, direction: 'flat', status: 'comparable' };
+  }
+  const pctChange = Math.round((diff / previousValue) * 100);
   return {
-    diffMinutes,
+    diffMinutes: diff,
     pctChange,
-    direction: diffMinutes > 0 ? 'up' : 'down',
+    direction: diff > 0 ? 'up' : 'down',
+    status: 'comparable',
   };
+}
+
+function resolveHourPlacementYmdAndHour(
+  entry: TimeEntry,
+  selectedDate: string
+): { onSelectedDay: boolean; hour: number } {
+  const entryYmd = getEntryAssignedDate(entry);
+  if (entryYmd && entryYmd !== selectedDate && (entry.assignedDate || entry.type !== 'sleep')) {
+    return { onSelectedDay: false, hour: -1 };
+  }
+  if (!entryYmd && !isEntryOnLocalDate(entry, selectedDate)) {
+    return { onSelectedDay: false, hour: -1 };
+  }
+  const d = new Date(entry.startTime);
+  if (isNaN(d.getTime())) {
+    return { onSelectedDay: entryYmd === selectedDate, hour: 0 };
+  }
+  return { onSelectedDay: true, hour: Math.max(0, Math.min(23, d.getHours())) };
 }
 
 function sumMinutesForRange(
@@ -535,7 +782,6 @@ function sumMinutesForDateUpToTimeOfDay(
       endMs = startMs + dur * 60000;
     }
 
-    // If session starts before cutoff, include elapsed overlap up to cutoff proportionally
     const wallMs = endMs - startMs;
     if (wallMs <= 0) return;
 
@@ -548,6 +794,415 @@ function sumMinutesForDateUpToTimeOfDay(
   });
 
   return total;
+}
+
+function getEntryTimestampMs(entry: TimeEntry): number {
+  const c = entry.createdAt ? Date.parse(entry.createdAt) : NaN;
+  if (Number.isFinite(c)) return c;
+  const s = entry.startTime ? Date.parse(entry.startTime) : NaN;
+  return Number.isFinite(s) ? s : 0;
+}
+
+function filterEntriesByYmdRange(
+  entries: TimeEntry[],
+  activityFilter: ActivityFilterId,
+  habits: CustomHabit[],
+  startYmd: string,
+  endYmd: string,
+  visibility?: ActivityVisibility,
+  cutoffMsOnEndDay?: number | null
+): TimeEntry[] {
+  const cutoffEndAbsoluteMs =
+    typeof cutoffMsOnEndDay === 'number'
+      ? parseLocalYMD(endYmd).getTime() + Math.max(0, cutoffMsOnEndDay)
+      : null;
+
+  return entries.filter((e) => {
+    if (!entryMatchesActivity(e, activityFilter, habits, visibility)) return false;
+    const ymd = getEntryAssignedDate(e);
+    if (!ymd || ymd < startYmd || ymd > endYmd) return false;
+    if (cutoffEndAbsoluteMs !== null && ymd === endYmd) {
+      const startMs = e.startTime ? Date.parse(e.startTime) : NaN;
+      if (Number.isFinite(startMs) && startMs > cutoffEndAbsoluteMs) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+function computeSubHabitRangeStats(
+  rangeEntries: TimeEntry[],
+  habit: CustomHabit,
+  startYmd: string,
+  endYmd: string
+): {
+  doneSteps: number;
+  totalSteps: number;
+  pct: number;
+  activeDays: number;
+  fullDays: number;
+  eventCount: number;
+} {
+  const frequency = getHabitFrequency(habit);
+  const defs = Array.isArray(habit.subHabits) ? habit.subHabits : [];
+  const validIds = new Set(defs.map((s) => s.id));
+  const subEntries = rangeEntries.filter(
+    (e) =>
+      getEntryTrackingMode(e, [habit]) === 'subhabits' ||
+      Array.isArray(e.completedSubHabitIds)
+  );
+
+  // Deduplicate to latest sub-habit state per sub-period (day for daily, Mon-Sun week for weekly)
+  const latestByPeriod = new Map<string, { ts: number; entry: TimeEntry }>();
+  const activeDateSet = new Set<string>();
+
+  for (const e of subEntries) {
+    const ymd = getEntryAssignedDate(e);
+    if (!ymd || ymd < startYmd || ymd > endYmd) continue;
+    const periodKey =
+      frequency === 'weekly' ? getHabitPeriodBounds(ymd, 'weekly').startYmd : ymd;
+    const ts = getEntryTimestampMs(e);
+    const prev = latestByPeriod.get(periodKey);
+    if (!prev || ts >= prev.ts) {
+      latestByPeriod.set(periodKey, { ts, entry: e });
+    }
+    if (Array.isArray(e.completedSubHabitIds) && e.completedSubHabitIds.length > 0) {
+      activeDateSet.add(ymd);
+    }
+  }
+
+  let doneSteps = 0;
+  let fullPeriods = 0;
+  let maxRawIds = 0;
+
+  for (const { entry } of latestByPeriod.values()) {
+    const rawIds = Array.isArray(entry.completedSubHabitIds) ? entry.completedSubHabitIds : [];
+    const filteredIds =
+      validIds.size > 0
+        ? Array.from(new Set(rawIds.filter((id) => validIds.has(id))))
+        : Array.from(new Set(rawIds.filter(Boolean)));
+    if (filteredIds.length > maxRawIds) maxRawIds = filteredIds.length;
+    doneSteps += filteredIds.length;
+    if (defs.length > 0 && filteredIds.length >= defs.length) {
+      fullPeriods += 1;
+    }
+  }
+
+  const slotCount =
+    frequency === 'weekly'
+      ? countIsoWeeksTouchingRange(startYmd, endYmd)
+      : countCalendarDaysInclusive(startYmd, endYmd);
+  const stepsPerSlot = defs.length > 0 ? defs.length : maxRawIds;
+  const totalSteps = stepsPerSlot * slotCount;
+  const pct =
+    totalSteps > 0 ? Math.min(100, Math.round((doneSteps / totalSteps) * 100)) : 0;
+
+  return {
+    doneSteps,
+    totalSteps,
+    pct,
+    activeDays: activeDateSet.size,
+    fullDays: fullPeriods,
+    eventCount: subEntries.length,
+  };
+}
+
+interface RangeMetricEvaluation {
+  metricKind: ProgressMetricKind;
+  value: number;
+  targetValue: number;
+  minutes: number;
+  eventCount: number;
+  nonTimedEventCount: number;
+  completedDays: number;
+  totalDays: number;
+  subHabitDone: number;
+  subHabitTotal: number;
+  subHabitPct: number;
+  formattedValue: string;
+  formattedTarget: string;
+  pct: number;
+}
+
+function evaluateActivityInRange(params: {
+  entries: TimeEntry[];
+  activity: ActivityMeta;
+  habits: CustomHabit[];
+  startYmd: string;
+  endYmd: string;
+  visibility?: ActivityVisibility;
+  timeframe?: ProgressTimeframe;
+  cutoffMsOnEndDay?: number | null;
+  includeTimeframeTargetOverride?: boolean;
+}): RangeMetricEvaluation {
+  const {
+    entries,
+    activity,
+    habits,
+    startYmd,
+    endYmd,
+    visibility,
+    timeframe,
+    cutoffMsOnEndDay,
+  } = params;
+
+  const matchedHabit = activity.id.startsWith('habit:')
+    ? habits.find((h) => h.id === activity.id.slice(6))
+    : undefined;
+  const metricKind: ProgressMetricKind = activity.metricKind || 'duration';
+  const freq = matchedHabit
+    ? getHabitFrequency(matchedHabit)
+    : activity.targetFrequency || 'daily';
+
+  const matchingEntries = filterEntriesByYmdRange(
+    entries,
+    activity.id,
+    habits,
+    startYmd,
+    endYmd,
+    visibility,
+    cutoffMsOnEndDay
+  );
+
+  const totalDays = countCalendarDaysInclusive(startYmd, endYmd);
+  const activeDates = new Set<string>();
+  let totalMinutes = 0;
+  let nonTimedEventCount = 0;
+
+  for (const e of matchingEntries) {
+    const ymd = getEntryAssignedDate(e);
+    if (isNonTimedHabitEntry(e, habits)) {
+      nonTimedEventCount += 1;
+      if (ymd) activeDates.add(ymd);
+    } else {
+      let mins = getEntryDurationMins(e, habits);
+      if (cutoffMsOnEndDay !== null && cutoffMsOnEndDay !== undefined && ymd === endYmd && mins > 0) {
+        const single = sumMinutesForDateUpToTimeOfDay(
+          [e],
+          activity.id,
+          habits,
+          endYmd,
+          cutoffMsOnEndDay,
+          visibility
+        );
+        mins = single;
+      }
+      totalMinutes += mins;
+      if (ymd && (mins > 0 || e.durationMinutes === 0)) {
+        activeDates.add(ymd);
+      }
+    }
+  }
+
+  if (metricKind === 'counter' && matchedHabit) {
+    const unit = matchedHabit.unitLabel || activity.unitLabel || 'times';
+    const rawTarget = Math.max(1, Math.round(matchedHabit.dailyTargetCount || 1));
+    const counterSum = matchingEntries
+      .filter((e) => getEntryTrackingMode(e, habits) === 'counter' || isNonTimedHabitEntry(e, habits))
+      .reduce((s, e) => s + getEntryCounterAmount(e), 0);
+
+    let targetValue = rawTarget * totalDays;
+    if (freq === 'weekly') {
+      if (totalDays <= 7) {
+        targetValue = rawTarget;
+      } else {
+        targetValue = Math.max(rawTarget, Math.round(rawTarget * (totalDays / 7)));
+      }
+    }
+
+    const doneDays = new Set<string>();
+    const perDayCounter = new Map<string, number>();
+    for (const e of matchingEntries) {
+      const ymd = getEntryAssignedDate(e);
+      if (!ymd) continue;
+      if (isNonTimedHabitEntry(e, habits)) {
+        perDayCounter.set(ymd, (perDayCounter.get(ymd) || 0) + getEntryCounterAmount(e));
+      }
+    }
+    for (const [ymd, val] of perDayCounter.entries()) {
+      if (freq === 'weekly' ? val > 0 : val >= Math.min(rawTarget, Math.max(1, Math.round(rawTarget * 0.5)))) {
+        doneDays.add(ymd);
+      }
+    }
+
+    const pct = targetValue > 0 ? Math.min(100, Math.round((counterSum / targetValue) * 100)) : 0;
+    return {
+      metricKind: 'counter',
+      value: counterSum,
+      targetValue,
+      minutes: 0,
+      eventCount: matchingEntries.length,
+      nonTimedEventCount,
+      completedDays: freq === 'weekly' && counterSum >= rawTarget ? doneDays.size : doneDays.size,
+      totalDays,
+      subHabitDone: 0,
+      subHabitTotal: 0,
+      subHabitPct: 0,
+      formattedValue: `${Math.round(counterSum).toLocaleString('en-US')} ${unit}`,
+      formattedTarget: `${Math.round(targetValue).toLocaleString('en-US')} ${unit}`,
+      pct,
+    };
+  }
+
+  if (metricKind === 'tick' && matchedHabit) {
+    const tickEntries = matchingEntries.filter((e) => isNonTimedHabitEntry(e, habits) || e.durationMinutes === 0);
+    const doneDaySet = new Set<string>();
+    const doneWeekSet = new Set<string>();
+    for (const e of tickEntries) {
+      const ymd = getEntryAssignedDate(e);
+      if (!ymd) continue;
+      doneDaySet.add(ymd);
+      doneWeekSet.add(getHabitPeriodBounds(ymd, 'weekly').startYmd);
+    }
+
+    const weekCount = countIsoWeeksTouchingRange(startYmd, endYmd);
+    const targetUnits =
+      timeframe === 'hours'
+        ? 1
+        : freq === 'weekly'
+        ? weekCount
+        : totalDays;
+    const completedUnits =
+      timeframe === 'hours'
+        ? doneDaySet.size > 0
+          ? 1
+          : 0
+        : freq === 'weekly'
+        ? doneWeekSet.size
+        : doneDaySet.size;
+
+    const pct = targetUnits > 0 ? Math.min(100, Math.round((completedUnits / targetUnits) * 100)) : 0;
+    const formattedValue =
+      timeframe === 'hours'
+        ? completedUnits > 0
+          ? tickEntries.length > 1
+            ? `Done (${tickEntries.length} logs)`
+            : 'Done'
+          : '0 check-offs'
+        : freq === 'weekly'
+        ? `${completedUnits} of ${targetUnits} ${targetUnits === 1 ? 'week' : 'weeks'}`
+        : `${completedUnits} of ${targetUnits} days`;
+    const formattedTarget =
+      timeframe === 'hours'
+        ? freq === 'weekly'
+          ? '1 / wk'
+          : '1 / day'
+        : freq === 'weekly'
+        ? `${targetUnits} ${targetUnits === 1 ? 'week' : 'weeks'}`
+        : `${targetUnits} days`;
+
+    return {
+      metricKind: 'tick',
+      value: completedUnits,
+      targetValue: targetUnits,
+      minutes: 0,
+      eventCount: tickEntries.length,
+      nonTimedEventCount: tickEntries.length,
+      completedDays: doneDaySet.size,
+      totalDays: targetUnits,
+      subHabitDone: 0,
+      subHabitTotal: 0,
+      subHabitPct: 0,
+      formattedValue,
+      formattedTarget,
+      pct,
+    };
+  }
+
+  if (metricKind === 'subhabits' && matchedHabit) {
+    const stats = computeSubHabitRangeStats(matchingEntries, matchedHabit, startYmd, endYmd);
+    const targetPct = 100;
+    return {
+      metricKind: 'subhabits',
+      value: stats.pct,
+      targetValue: targetPct,
+      minutes: 0,
+      eventCount: stats.eventCount,
+      nonTimedEventCount: stats.eventCount,
+      completedDays: stats.activeDays,
+      totalDays:
+        freq === 'weekly'
+          ? countIsoWeeksTouchingRange(startYmd, endYmd)
+          : totalDays,
+      subHabitDone: stats.doneSteps,
+      subHabitTotal: stats.totalSteps,
+      subHabitPct: stats.pct,
+      formattedValue:
+        stats.totalSteps > 0
+          ? `${stats.doneSteps}/${stats.totalSteps} steps (${stats.pct}%)`
+          : `${stats.doneSteps} steps`,
+      formattedTarget: `${stats.totalSteps} steps`,
+      pct: stats.pct,
+    };
+  }
+
+  // Timed duration (or fallback events if duration=0 across entries)
+  const dailyTargetMins = activity.dailyTargetMinutes;
+  const weeklyTargetMins = activity.weeklyTargetMinutes;
+  let targetMinutes = dailyTargetMins * totalDays;
+  if (weeklyTargetMins && freq === 'weekly') {
+    if (totalDays <= 7) {
+      targetMinutes = weeklyTargetMins;
+    } else {
+      targetMinutes = Math.round(weeklyTargetMins * (totalDays / 7));
+    }
+  }
+
+  // Count distinct days with meaningful duration (at least 50% of 30m/daily target)
+  const dayDurationMap = new Map<string, number>();
+  for (const e of matchingEntries) {
+    const ymd = getEntryAssignedDate(e);
+    if (!ymd) continue;
+    const mins = getEntryDurationMins(e, habits);
+    dayDurationMap.set(ymd, (dayDurationMap.get(ymd) || 0) + mins);
+  }
+  let completedDays = 0;
+  for (const mins of dayDurationMap.values()) {
+    if (dailyTargetMins > 0 && mins >= Math.min(30, dailyTargetMins * 0.5)) {
+      completedDays += 1;
+    }
+  }
+
+  const hasEventsOnly = totalMinutes === 0 && matchingEntries.length > 0;
+  if (hasEventsOnly && activity.id !== 'all') {
+    return {
+      metricKind: 'events',
+      value: matchingEntries.length,
+      targetValue: Math.max(1, totalDays),
+      minutes: 0,
+      eventCount: matchingEntries.length,
+      nonTimedEventCount,
+      completedDays: activeDates.size,
+      totalDays,
+      subHabitDone: 0,
+      subHabitTotal: 0,
+      subHabitPct: 0,
+      formattedValue: `${matchingEntries.length} ${matchingEntries.length === 1 ? 'log' : 'logs'}`,
+      formattedTarget: `${activeDates.size} active ${activeDates.size === 1 ? 'day' : 'days'}`,
+      pct: Math.min(100, Math.round((activeDates.size / Math.max(1, totalDays)) * 100)),
+    };
+  }
+
+  const pct =
+    targetMinutes > 0 ? Math.min(100, Math.round((totalMinutes / targetMinutes) * 100)) : 0;
+
+  return {
+    metricKind: 'duration',
+    value: totalMinutes,
+    targetValue: targetMinutes,
+    minutes: totalMinutes,
+    eventCount: matchingEntries.length,
+    nonTimedEventCount,
+    completedDays,
+    totalDays,
+    subHabitDone: 0,
+    subHabitTotal: 0,
+    subHabitPct: 0,
+    formattedValue: formatMinutesHm(totalMinutes),
+    formattedTarget: formatMinutesHm(targetMinutes),
+    pct,
+  };
 }
 
 export function isVirtualDeskEntry(entry: TimeEntry): boolean {
@@ -719,7 +1374,7 @@ export function computeVsUsual(options: {
     };
   }
 
-  const delta = computeDelta(currentMinutes, baselineMinutes, 60);
+  const delta = computeDelta(currentMinutes, baselineMinutes);
   return {
     hasHistory: true,
     currentMinutes,
@@ -789,6 +1444,23 @@ export function buildProgressSeries(options: {
   } = options;
   const activityOptions = getActivityOptions(habits, visibility);
   const activity = activityOptions.find((a) => a.id === activityFilter) || activityOptions[0];
+  const matchedHabit = activityFilter.startsWith('habit:')
+    ? habits.find((h) => h.id === activityFilter.slice(6))
+    : undefined;
+  const declaredMetricKind: ProgressMetricKind = activity.metricKind || 'duration';
+  const targetFrequency: 'daily' | 'weekly' = matchedHabit
+    ? getHabitFrequency(matchedHabit)
+    : activity.targetFrequency || 'daily';
+  const unitLabel =
+    declaredMetricKind === 'counter'
+      ? matchedHabit?.unitLabel || activity.unitLabel || 'times'
+      : declaredMetricKind === 'tick'
+      ? targetFrequency === 'weekly'
+        ? 'weeks'
+        : 'days'
+      : declaredMetricKind === 'subhabits'
+      ? 'steps'
+      : 'minutes';
 
   const filtered = entries.filter((e) => entryMatchesActivity(e, activityFilter, habits, visibility));
   const anchorDate = parseLocalYMD(selectedDate);
@@ -800,11 +1472,53 @@ export function buildProgressSeries(options: {
   const yesterdayYmd = formatLocalYMD(yesterdayDate);
   const todayYmd = formatLocalYMD(new Date(nowMs));
 
-  let rawBuckets: Omit<ProgressBucket, 'vsPrevDiffMins' | 'vsPrevPct' | 'vsPrevDirection'>[] = [];
+  const formatBucketValLabel = (
+    kind: ProgressMetricKind,
+    val: number,
+    targetVal: number,
+    eventCount: number,
+    subDone: number,
+    subTotal: number,
+    subPct: number,
+    freq: 'daily' | 'weekly'
+  ): string => {
+    if (kind === 'duration') return formatMinutesHm(val);
+    if (kind === 'counter') {
+      return `${Math.round(val).toLocaleString('en-US')} ${unitLabel}`;
+    }
+    if (kind === 'tick') {
+      if (timeframe === 'hours') {
+        return eventCount === 1 ? '1 check-off' : `${eventCount} check-offs`;
+      }
+      if (timeframe === 'week') {
+        if (val <= 0) return 'Not logged';
+        return eventCount > 1 ? `Done · ${eventCount} logs` : 'Done';
+      }
+      if (freq === 'weekly') {
+        return val > 0 ? (eventCount > 1 ? `Done (${eventCount} logs)` : 'Done') : 'Not logged';
+      }
+      return eventCount > val
+        ? `${val}/${targetVal} days (${eventCount} logs)`
+        : `${val}/${targetVal} days`;
+    }
+    if (kind === 'subhabits') {
+      return subTotal > 0 ? `${subDone}/${subTotal} (${subPct}%)` : `${subDone} steps`;
+    }
+    return eventCount === 1 ? '1 log' : `${eventCount} logs`;
+  };
+
+  let rawBuckets: Omit<
+    ProgressBucket,
+    'vsPrevDiffMins' | 'vsPrevPct' | 'vsPrevDirection' | 'comparisonStatus'
+  >[] = [];
+  let visibleStartYmd = selectedDate;
+  let visibleEndYmd = selectedDate;
 
   if (timeframe === 'hours') {
     const [y, m, d] = selectedDate.split('-').map(Number);
     const currentHour = selectedDate === todayYmd ? new Date(nowMs).getHours() : -1;
+    visibleStartYmd = selectedDate;
+    visibleEndYmd = selectedDate;
 
     rawBuckets = Array.from({ length: 24 }).map((_, h) => {
       const slotStartMs = new Date(y, m - 1, d, h, 0, 0, 0).getTime();
@@ -812,37 +1526,95 @@ export function buildProgressSeries(options: {
       const breakdown = createEmptyBreakdown();
       const slotEntries: TimeEntry[] = [];
       let totalMins = 0;
+      let nonTimedCount = 0;
+      let counterSum = 0;
 
       filtered.forEach((entry) => {
-        const entryYmd = getEntryAssignedDate(entry);
-        // Strictly respect explicit assignedDate so post-midnight spillover doesn't leak onto next day's bars
-        if (entryYmd && entryYmd !== selectedDate && (entry.assignedDate || entry.type !== 'sleep')) {
-          return;
-        }
-        const startMs = new Date(entry.startTime).getTime();
-        if (isNaN(startMs)) return;
+        const isNonTimed = isNonTimedHabitEntry(entry, habits);
         const dur = getEntryDurationMins(entry, habits);
-        if (dur <= 0) return;
-        const endMs = entry.endTime ? new Date(entry.endTime).getTime() : startMs + dur * 60000;
-        const overlapMs = Math.max(0, Math.min(endMs, slotEndMs) - Math.max(startMs, slotStartMs));
-        if (overlapMs > 0) {
-          const overlapMins = Math.round(overlapMs / 60000);
-          if (overlapMins <= 0) return;
-          totalMins += overlapMins;
-          breakdown[classifyBreakdownKey(entry)] += overlapMins;
-          slotEntries.push(entry);
+
+        if (dur > 0 && !isNonTimed) {
+          const entryYmd = getEntryAssignedDate(entry);
+          if (entryYmd && entryYmd !== selectedDate && (entry.assignedDate || entry.type !== 'sleep')) {
+            return;
+          }
+          const startMs = new Date(entry.startTime).getTime();
+          if (isNaN(startMs)) return;
+          const endMs = entry.endTime ? new Date(entry.endTime).getTime() : startMs + dur * 60000;
+          const overlapMs = Math.max(0, Math.min(endMs, slotEndMs) - Math.max(startMs, slotStartMs));
+          if (overlapMs > 0) {
+            const overlapMins = Math.round(overlapMs / 60000);
+            if (overlapMins <= 0) return;
+            totalMins += overlapMins;
+            breakdown[classifyBreakdownKey(entry)] += overlapMins;
+            slotEntries.push(entry);
+          }
+        } else {
+          const placement = resolveHourPlacementYmdAndHour(entry, selectedDate);
+          if (placement.onSelectedDay && placement.hour === h) {
+            slotEntries.push(entry);
+            if (isNonTimed) {
+              nonTimedCount += 1;
+              if (getEntryTrackingMode(entry, habits) === 'counter') {
+                counterSum += getEntryCounterAmount(entry);
+              }
+            }
+          }
         }
       });
 
       const capped = Math.min(60, totalMins);
+      let val = capped;
+      let targetVal = 60;
+      let subDone = 0;
+      let subTotal = matchedHabit?.subHabits?.length || 0;
+      let subPct = 0;
+
+      if (declaredMetricKind === 'counter') {
+        val = counterSum;
+        targetVal = Math.max(1, activity.dailyTargetCount || 1);
+      } else if (declaredMetricKind === 'tick') {
+        val = slotEntries.length;
+        targetVal = 1;
+      } else if (declaredMetricKind === 'subhabits' && matchedHabit) {
+        const subStats = computeSubHabitRangeStats(slotEntries, matchedHabit, selectedDate, selectedDate);
+        subDone = subStats.doneSteps;
+        subTotal = subStats.totalSteps;
+        subPct = subStats.pct;
+        val = subPct;
+        targetVal = 100;
+      }
+
+      const pctOfTarget =
+        targetVal > 0 ? Math.min(100, Math.round((val / targetVal) * 100)) : 0;
+
       return {
         key: `h_${h}`,
         label: `${h.toString().padStart(2, '0')}`,
         subLabel: `${h.toString().padStart(2, '0')}:00 – ${((h + 1) % 24).toString().padStart(2, '0')}:00`,
         minutes: capped,
         hours: Math.round((capped / 60) * 10) / 10,
-        targetMinutes: 60,
-        pctOfTarget: Math.min(100, Math.round((capped / 60) * 100)),
+        targetMinutes: declaredMetricKind === 'duration' ? 60 : 0,
+        pctOfTarget,
+        value: val,
+        targetValue: targetVal,
+        valueLabel: formatBucketValLabel(
+          declaredMetricKind,
+          val,
+          targetVal,
+          slotEntries.length,
+          subDone,
+          subTotal,
+          subPct,
+          targetFrequency
+        ),
+        eventCount: slotEntries.length,
+        nonTimedEventCount: nonTimedCount,
+        completedDays: slotEntries.length > 0 ? 1 : 0,
+        totalDays: 1,
+        ...(declaredMetricKind === 'subhabits'
+          ? { subHabitDone: subDone, subHabitTotal: subTotal, subHabitPct: subPct }
+          : {}),
         isCurrent: h === currentHour,
         breakdown,
         entries: slotEntries,
@@ -856,6 +1628,10 @@ export function buildProgressSeries(options: {
       anchorDate.getMonth(),
       anchorDate.getDate() + diffToMon
     );
+    visibleStartYmd = formatLocalYMD(monday);
+    visibleEndYmd = formatLocalYMD(
+      new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6)
+    );
 
     rawBuckets = Array.from({ length: 7 }).map((_, idx) => {
       const dayDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
@@ -863,12 +1639,47 @@ export function buildProgressSeries(options: {
       const dayEntries = filtered.filter((e) => isEntryOnLocalDate(e, ymd));
       const breakdown = createEmptyBreakdown();
       let mins = 0;
+      let nonTimedCount = 0;
 
       dayEntries.forEach((e) => {
-        const d = getEntryDurationMins(e, habits);
-        mins += d;
-        breakdown[classifyBreakdownKey(e)] += d;
+        if (isNonTimedHabitEntry(e, habits)) {
+          nonTimedCount += 1;
+        } else {
+          const d = getEntryDurationMins(e, habits);
+          mins += d;
+          breakdown[classifyBreakdownKey(e)] += d;
+        }
       });
+
+      const evalDay = evaluateActivityInRange({
+        entries: dayEntries,
+        activity,
+        habits,
+        startYmd: ymd,
+        endYmd: ymd,
+        visibility,
+        timeframe: 'week',
+      });
+
+      const val =
+        declaredMetricKind === 'duration'
+          ? mins
+          : declaredMetricKind === 'tick'
+          ? evalDay.completedDays > 0
+            ? 1
+            : 0
+          : evalDay.value;
+      const targetVal =
+        declaredMetricKind === 'duration'
+          ? activity.weeklyTargetMinutes
+            ? activity.weeklyTargetMinutes
+            : activity.dailyTargetMinutes
+          : declaredMetricKind === 'tick'
+          ? 1
+          : evalDay.targetValue;
+
+      const dayTargetMins =
+        declaredMetricKind === 'duration' ? activity.dailyTargetMinutes : 0;
 
       return {
         key: ymd,
@@ -876,11 +1687,32 @@ export function buildProgressSeries(options: {
         subLabel: dayDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
         minutes: mins,
         hours: Math.round((mins / 60) * 10) / 10,
-        targetMinutes: activity.dailyTargetMinutes,
+        targetMinutes: dayTargetMins,
         pctOfTarget:
-          activity.dailyTargetMinutes > 0
-            ? Math.min(100, Math.round((mins / activity.dailyTargetMinutes) * 100))
-            : 0,
+          targetVal > 0 ? Math.min(100, Math.round((val / targetVal) * 100)) : 0,
+        value: val,
+        targetValue: targetVal,
+        valueLabel: formatBucketValLabel(
+          declaredMetricKind,
+          val,
+          targetVal,
+          dayEntries.length,
+          evalDay.subHabitDone,
+          evalDay.subHabitTotal,
+          evalDay.subHabitPct,
+          targetFrequency
+        ),
+        eventCount: dayEntries.length,
+        nonTimedEventCount: nonTimedCount,
+        completedDays: evalDay.completedDays,
+        totalDays: 1,
+        ...(declaredMetricKind === 'subhabits'
+          ? {
+              subHabitDone: evalDay.subHabitDone,
+              subHabitTotal: evalDay.subHabitTotal,
+              subHabitPct: evalDay.subHabitPct,
+            }
+          : {}),
         isCurrent: ymd === selectedDate,
         breakdown,
         entries: dayEntries,
@@ -894,7 +1726,16 @@ export function buildProgressSeries(options: {
       anchorDate.getMonth(),
       anchorDate.getDate() + diffToMon
     );
-    const weekTarget = activity.dailyTargetMinutes * 7;
+    visibleStartYmd = formatLocalYMD(
+      new Date(anchorMonday.getFullYear(), anchorMonday.getMonth(), anchorMonday.getDate() - 49)
+    );
+    visibleEndYmd = formatLocalYMD(
+      new Date(anchorMonday.getFullYear(), anchorMonday.getMonth(), anchorMonday.getDate() + 6)
+    );
+    const weekTargetMins =
+      declaredMetricKind === 'duration'
+        ? activity.weeklyTargetMinutes || activity.dailyTargetMinutes * 7
+        : 0;
 
     rawBuckets = Array.from({ length: 8 }).map((_, idx) => {
       const weeksBack = 7 - idx;
@@ -910,28 +1751,68 @@ export function buildProgressSeries(options: {
       const breakdown = createEmptyBreakdown();
       const weekEntries: TimeEntry[] = [];
       let mins = 0;
+      let nonTimedCount = 0;
 
       filtered.forEach((e) => {
         const eYmd = getEntryAssignedDate(e);
         if (!eYmd) return;
         if (eYmd >= startYmd && eYmd <= endYmd) {
-          const d = getEntryDurationMins(e, habits);
-          mins += d;
-          breakdown[classifyBreakdownKey(e)] += d;
           weekEntries.push(e);
+          if (isNonTimedHabitEntry(e, habits)) {
+            nonTimedCount += 1;
+          } else {
+            const d = getEntryDurationMins(e, habits);
+            mins += d;
+            breakdown[classifyBreakdownKey(e)] += d;
+          }
         }
       });
 
+      const evalWeek = evaluateActivityInRange({
+        entries: weekEntries,
+        activity,
+        habits,
+        startYmd,
+        endYmd,
+        visibility,
+        timeframe: 'weeks',
+      });
+
+      const val = declaredMetricKind === 'duration' ? mins : evalWeek.value;
+      const targetVal = declaredMetricKind === 'duration' ? weekTargetMins : evalWeek.targetValue;
       const rangeText = `${wStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${wEnd.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+
       return {
         key: startYmd,
         label: weeksBack === 0 ? 'This Wk' : `-${weeksBack}w`,
         subLabel: rangeText,
         minutes: mins,
         hours: Math.round((mins / 60) * 10) / 10,
-        targetMinutes: weekTarget,
-        pctOfTarget:
-          weekTarget > 0 ? Math.min(100, Math.round((mins / weekTarget) * 100)) : 0,
+        targetMinutes: weekTargetMins,
+        pctOfTarget: targetVal > 0 ? Math.min(100, Math.round((val / targetVal) * 100)) : 0,
+        value: val,
+        targetValue: targetVal,
+        valueLabel: formatBucketValLabel(
+          declaredMetricKind,
+          val,
+          targetVal,
+          weekEntries.length,
+          evalWeek.subHabitDone,
+          evalWeek.subHabitTotal,
+          evalWeek.subHabitPct,
+          targetFrequency
+        ),
+        eventCount: weekEntries.length,
+        nonTimedEventCount: nonTimedCount,
+        completedDays: evalWeek.completedDays,
+        totalDays: evalWeek.totalDays,
+        ...(declaredMetricKind === 'subhabits'
+          ? {
+              subHabitDone: evalWeek.subHabitDone,
+              subHabitTotal: evalWeek.subHabitTotal,
+              subHabitPct: evalWeek.subHabitPct,
+            }
+          : {}),
         isCurrent: weeksBack === 0,
         breakdown,
         entries: weekEntries,
@@ -940,6 +1821,8 @@ export function buildProgressSeries(options: {
   } else if (timeframe === 'months') {
     const anchorYear = anchorDate.getFullYear();
     const anchorMonth = anchorDate.getMonth();
+    visibleStartYmd = formatLocalYMD(new Date(anchorYear, anchorMonth - 11, 1));
+    visibleEndYmd = formatLocalYMD(new Date(anchorYear, anchorMonth + 1, 0));
 
     rawBuckets = Array.from({ length: 12 }).map((_, idx) => {
       const monthsBack = 11 - idx;
@@ -947,23 +1830,48 @@ export function buildProgressSeries(options: {
       const yr = mDate.getFullYear();
       const mo = mDate.getMonth();
       const daysInMonth = new Date(yr, mo + 1, 0).getDate();
-      const monthTarget = activity.dailyTargetMinutes * daysInMonth;
+      const mStartYmd = formatLocalYMD(new Date(yr, mo, 1));
+      const mEndYmd = formatLocalYMD(new Date(yr, mo, daysInMonth));
+      const monthTargetMins =
+        declaredMetricKind === 'duration'
+          ? activity.weeklyTargetMinutes
+            ? Math.round(activity.weeklyTargetMinutes * (daysInMonth / 7))
+            : activity.dailyTargetMinutes * daysInMonth
+          : 0;
 
       const breakdown = createEmptyBreakdown();
       const monthEntries: TimeEntry[] = [];
       let mins = 0;
+      let nonTimedCount = 0;
 
       filtered.forEach((e) => {
         const eYmd = getEntryAssignedDate(e);
         if (!eYmd) return;
         const [eYr, eMo] = eYmd.split('-').map(Number);
         if (eYr === yr && eMo - 1 === mo) {
-          const d = getEntryDurationMins(e, habits);
-          mins += d;
-          breakdown[classifyBreakdownKey(e)] += d;
           monthEntries.push(e);
+          if (isNonTimedHabitEntry(e, habits)) {
+            nonTimedCount += 1;
+          } else {
+            const d = getEntryDurationMins(e, habits);
+            mins += d;
+            breakdown[classifyBreakdownKey(e)] += d;
+          }
         }
       });
+
+      const evalMonth = evaluateActivityInRange({
+        entries: monthEntries,
+        activity,
+        habits,
+        startYmd: mStartYmd,
+        endYmd: mEndYmd,
+        visibility,
+        timeframe: 'months',
+      });
+
+      const val = declaredMetricKind === 'duration' ? mins : evalMonth.value;
+      const targetVal = declaredMetricKind === 'duration' ? monthTargetMins : evalMonth.targetValue;
 
       return {
         key: `${yr}-${mo + 1}`,
@@ -971,9 +1879,31 @@ export function buildProgressSeries(options: {
         subLabel: mDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
         minutes: mins,
         hours: Math.round((mins / 60) * 10) / 10,
-        targetMinutes: monthTarget,
-        pctOfTarget:
-          monthTarget > 0 ? Math.min(100, Math.round((mins / monthTarget) * 100)) : 0,
+        targetMinutes: monthTargetMins,
+        pctOfTarget: targetVal > 0 ? Math.min(100, Math.round((val / targetVal) * 100)) : 0,
+        value: val,
+        targetValue: targetVal,
+        valueLabel: formatBucketValLabel(
+          declaredMetricKind,
+          val,
+          targetVal,
+          monthEntries.length,
+          evalMonth.subHabitDone,
+          evalMonth.subHabitTotal,
+          evalMonth.subHabitPct,
+          targetFrequency
+        ),
+        eventCount: monthEntries.length,
+        nonTimedEventCount: nonTimedCount,
+        completedDays: evalMonth.completedDays,
+        totalDays: evalMonth.totalDays,
+        ...(declaredMetricKind === 'subhabits'
+          ? {
+              subHabitDone: evalMonth.subHabitDone,
+              subHabitTotal: evalMonth.subHabitTotal,
+              subHabitPct: evalMonth.subHabitPct,
+            }
+          : {}),
         isCurrent: monthsBack === 0,
         breakdown,
         entries: monthEntries,
@@ -993,25 +1923,51 @@ export function buildProgressSeries(options: {
     });
     const startYear = Math.min(currentYear - 4, Math.max(currentYear - 6, minEntryYear));
     const yearsCount = currentYear - startYear + 1;
-    const yearTarget = activity.dailyTargetMinutes * 365;
+    visibleStartYmd = `${startYear}-01-01`;
+    visibleEndYmd = `${currentYear}-12-31`;
 
     rawBuckets = Array.from({ length: yearsCount }).map((_, idx) => {
       const yr = startYear + idx;
+      const daysInYear = yr % 4 === 0 && (yr % 100 !== 0 || yr % 400 === 0) ? 366 : 365;
+      const yearTargetMins =
+        declaredMetricKind === 'duration'
+          ? activity.weeklyTargetMinutes
+            ? activity.weeklyTargetMinutes * 52
+            : activity.dailyTargetMinutes * daysInYear
+          : 0;
       const breakdown = createEmptyBreakdown();
       const yearEntries: TimeEntry[] = [];
       let mins = 0;
+      let nonTimedCount = 0;
 
       filtered.forEach((e) => {
         const eYmd = getEntryAssignedDate(e);
         if (!eYmd) return;
         const eYr = Number(eYmd.slice(0, 4));
         if (eYr === yr) {
-          const d = getEntryDurationMins(e, habits);
-          mins += d;
-          breakdown[classifyBreakdownKey(e)] += d;
           yearEntries.push(e);
+          if (isNonTimedHabitEntry(e, habits)) {
+            nonTimedCount += 1;
+          } else {
+            const d = getEntryDurationMins(e, habits);
+            mins += d;
+            breakdown[classifyBreakdownKey(e)] += d;
+          }
         }
       });
+
+      const evalYear = evaluateActivityInRange({
+        entries: yearEntries,
+        activity,
+        habits,
+        startYmd: `${yr}-01-01`,
+        endYmd: `${yr}-12-31`,
+        visibility,
+        timeframe: 'years',
+      });
+
+      const val = declaredMetricKind === 'duration' ? mins : evalYear.value;
+      const targetVal = declaredMetricKind === 'duration' ? yearTargetMins : evalYear.targetValue;
 
       return {
         key: String(yr),
@@ -1019,9 +1975,31 @@ export function buildProgressSeries(options: {
         subLabel: `Full Year ${yr}`,
         minutes: mins,
         hours: Math.round((mins / 60) * 10) / 10,
-        targetMinutes: yearTarget,
-        pctOfTarget:
-          yearTarget > 0 ? Math.min(100, Math.round((mins / yearTarget) * 100)) : 0,
+        targetMinutes: yearTargetMins,
+        pctOfTarget: targetVal > 0 ? Math.min(100, Math.round((val / targetVal) * 100)) : 0,
+        value: val,
+        targetValue: targetVal,
+        valueLabel: formatBucketValLabel(
+          declaredMetricKind,
+          val,
+          targetVal,
+          yearEntries.length,
+          evalYear.subHabitDone,
+          evalYear.subHabitTotal,
+          evalYear.subHabitPct,
+          targetFrequency
+        ),
+        eventCount: yearEntries.length,
+        nonTimedEventCount: nonTimedCount,
+        completedDays: evalYear.completedDays,
+        totalDays: evalYear.totalDays,
+        ...(declaredMetricKind === 'subhabits'
+          ? {
+              subHabitDone: evalYear.subHabitDone,
+              subHabitTotal: evalYear.subHabitTotal,
+              subHabitPct: evalYear.subHabitPct,
+            }
+          : {}),
         isCurrent: yr === currentYear,
         breakdown,
         entries: yearEntries,
@@ -1029,7 +2007,41 @@ export function buildProgressSeries(options: {
     });
   }
 
-  // Enrich each bucket with growth/degrowth delta compared to previous bucket
+  // Fallback to event-count plotting if a duration/all filter has 0 timed minutes AND >0 non-timed/zero-duration events
+  const totalMinutesRaw = rawBuckets.reduce((sum, b) => sum + b.minutes, 0);
+  const totalEventsRaw =
+    timeframe === 'hours'
+      ? rawBuckets.reduce((sum, b) => sum + b.eventCount, 0)
+      : filtered.filter((e) => {
+          const ymd = getEntryAssignedDate(e);
+          return Boolean(ymd && ymd >= visibleStartYmd && ymd <= visibleEndYmd);
+        }).length;
+  const nonTimedEventsRaw =
+    timeframe === 'hours'
+      ? rawBuckets.reduce((sum, b) => sum + b.nonTimedEventCount, 0)
+      : filtered.filter((e) => {
+          const ymd = getEntryAssignedDate(e);
+          return Boolean(
+            ymd && ymd >= visibleStartYmd && ymd <= visibleEndYmd && isNonTimedHabitEntry(e, habits)
+          );
+        }).length;
+
+  const effectiveMetricKind: ProgressMetricKind =
+    declaredMetricKind === 'duration' && totalMinutesRaw === 0 && totalEventsRaw > 0
+      ? 'events'
+      : declaredMetricKind;
+
+  if (effectiveMetricKind === 'events') {
+    rawBuckets = rawBuckets.map((b) => ({
+      ...b,
+      value: b.eventCount,
+      targetValue: timeframe === 'hours' ? 1 : Math.max(1, b.totalDays),
+      pctOfTarget: b.eventCount > 0 ? 100 : 0,
+      valueLabel: b.eventCount === 1 ? '1 log' : `${b.eventCount} logs`,
+    }));
+  }
+
+  // Enrich each bucket with period-over-previous-bucket delta
   const buckets: ProgressBucket[] = rawBuckets.map((b, idx) => {
     if (idx === 0) {
       return {
@@ -1037,149 +2049,534 @@ export function buildProgressSeries(options: {
         vsPrevDiffMins: null,
         vsPrevPct: null,
         vsPrevDirection: null,
+        comparisonStatus: 'insufficient',
       };
     }
     const prev = rawBuckets[idx - 1];
-    const delta = computeDelta(b.minutes, prev.minutes, b.targetMinutes);
+    const delta = computeDelta(b.value, prev.value);
     return {
       ...b,
       vsPrevDiffMins: delta.diffMinutes,
       vsPrevPct: delta.pctChange,
       vsPrevDirection: delta.direction,
+      comparisonStatus: delta.status,
     };
   });
 
-  // Compute selectedDate vs Yesterday comparison (clip yesterday to same time-of-day when viewing today)
+  // Compute Day / Equivalent Period Comparisons cleanly in the activity's native metric
   const isViewingToday = selectedDate === todayYmd;
-  const selectedDayMins = sumMinutesForRange(entries, activityFilter, habits, selectedDate, selectedDate, visibility);
-  const yesterdayDayMins = isViewingToday
-    ? sumMinutesForDateUpToTimeOfDay(
-        entries,
-        activityFilter,
-        habits,
-        yesterdayYmd,
-        Math.max(0, nowMs - parseLocalYMD(todayYmd).getTime()),
-        visibility
-      )
-    : sumMinutesForRange(entries, activityFilter, habits, yesterdayYmd, yesterdayYmd, visibility);
+  const cutoffMsToday = Math.max(0, nowMs - parseLocalYMD(todayYmd).getTime());
 
-  const yDelta =
-    selectedDayMins === 0
-      ? {
-          diffMinutes: Math.round(selectedDayMins - yesterdayDayMins),
-          pctChange: null,
-          direction: 'flat' as const,
-        }
-      : computeDelta(selectedDayMins, yesterdayDayMins, activity.dailyTargetMinutes);
-  const yesterdayComparison: YesterdayComparison = {
-    currentMinutes: selectedDayMins,
-    previousMinutes: yesterdayDayMins,
-    diffMinutes: yDelta.diffMinutes,
-    pctChange: yDelta.pctChange,
-    direction: yDelta.direction,
-    comparisonLabel: isViewingToday ? 'vs Yesterday (by now)' : 'vs Yesterday',
-  };
+  const compareEvaluatedRanges = (
+    curStart: string,
+    curEnd: string,
+    prevStart: string,
+    prevEnd: string,
+    label: string,
+    curCutoffMs: number | null,
+    prevCutoffMs: number | null,
+    cmpTimeframe: ProgressTimeframe
+  ): YesterdayComparison => {
+    const curEval = evaluateActivityInRange({
+      entries,
+      activity,
+      habits,
+      startYmd: curStart,
+      endYmd: curEnd,
+      visibility,
+      timeframe: cmpTimeframe,
+      cutoffMsOnEndDay: curCutoffMs,
+    });
+    const prevEval = evaluateActivityInRange({
+      entries,
+      activity,
+      habits,
+      startYmd: prevStart,
+      endYmd: prevEnd,
+      visibility,
+      timeframe: cmpTimeframe,
+      cutoffMsOnEndDay: prevCutoffMs,
+    });
 
-  // Compute individual Activity Growth Cards (all activities except 'all')
-  // Shows selected timeframe's consistency OR selectedDate vs Yesterday!
-  const individualActivities = activityOptions.filter((a) => a.id !== 'all');
-  const activityCards: ActivityGrowthCardData[] = individualActivities.map((act) => {
-    const todayActMins = sumMinutesForRange(entries, act.id, habits, selectedDate, selectedDate, visibility);
-    const yesterdayActMins = sumMinutesForRange(entries, act.id, habits, yesterdayYmd, yesterdayYmd, visibility);
-    const actDelta = computeDelta(todayActMins, yesterdayActMins, act.dailyTargetMinutes);
-
-    // Count active days across last 30 days (up to selectedDate) for rich "X / 30 days" feel
-    const windowDays = timeframe === 'week' ? 7 : 30;
-    let daysHit = 0;
-    let totalRangeMins = 0;
-    for (let i = 0; i < windowDays; i++) {
-      const d = new Date(
-        anchorDate.getFullYear(),
-        anchorDate.getMonth(),
-        anchorDate.getDate() - i
-      );
-      const ymd = formatLocalYMD(d);
-      const dayM = sumMinutesForRange(entries, act.id, habits, ymd, ymd, visibility);
-      totalRangeMins += dayM;
-      if (act.dailyTargetMinutes > 0 && dayM >= Math.min(30, act.dailyTargetMinutes * 0.5)) {
-        daysHit++;
-      }
-    }
-
-    // Percentage reflects today's target progress if logged today, else 30-day/week consistency %
-    const periodTargetMins =
-      timeframe === 'hours'
-        ? act.dailyTargetMinutes
-        : timeframe === 'week'
-        ? act.dailyTargetMinutes * 7
-        : timeframe === 'weeks'
-        ? act.dailyTargetMinutes * 56
-        : timeframe === 'months'
-        ? act.dailyTargetMinutes * 30
-        : act.dailyTargetMinutes * 365;
-
-    const currentForView =
-      timeframe === 'hours'
-        ? todayActMins
-        : timeframe === 'week'
-        ? totalRangeMins
-        : sumMinutesForRange(
-            entries,
-            act.id,
-            habits,
-            buckets[0]?.key && buckets[0].key.length === 10 ? buckets[0].key : yesterdayYmd,
-            selectedDate,
-            visibility
-          ) || todayActMins;
-
-    const pct =
-      act.dailyTargetMinutes <= 0
-        ? 0
-        : timeframe === 'hours'
-        ? Math.min(100, Math.round((todayActMins / Math.max(1, act.dailyTargetMinutes)) * 100))
-        : Math.min(100, Math.round((daysHit / windowDays) * 100));
+    const curVal =
+      effectiveMetricKind === 'events' ? curEval.eventCount : curEval.value;
+    const prevVal =
+      effectiveMetricKind === 'events' ? prevEval.eventCount : prevEval.value;
+    const delta = computeDelta(curVal, prevVal);
+    const hasPriorHistory = filtered.some((e) => {
+      const d = getEntryAssignedDate(e);
+      return Boolean(d && d < curStart);
+    });
 
     return {
-      activity: act,
-      currentMinutes: timeframe === 'hours' ? todayActMins : Math.max(todayActMins, currentForView),
-      previousMinutes: yesterdayActMins,
-      targetMinutes: timeframe === 'hours' ? act.dailyTargetMinutes : periodTargetMins,
-      pct,
-      diffMinutes: actDelta.diffMinutes,
-      pctChange: actDelta.pctChange,
-      direction: actDelta.direction,
-      daysHit,
-      totalDays: windowDays,
+      currentMinutes: curEval.minutes,
+      previousMinutes: prevEval.minutes,
+      diffMinutes: delta.diffMinutes,
+      pctChange: delta.pctChange,
+      direction: delta.direction,
+      comparisonLabel: label,
+      currentValue: curVal,
+      previousValue: prevVal,
+      diffValue: delta.diffMinutes,
+      comparisonStatus: delta.status,
+      hasPriorHistory,
+      metricKind: effectiveMetricKind,
+      unitLabel,
     };
-  });
+  };
 
-  const totalMinutes = buckets.reduce((sum, b) => sum + b.minutes, 0);
+  // 1) yesterdayComparison (used by hours/day comparison & legacy consumers; respects weekly habits cleanly)
+  const yesterdayComparison: YesterdayComparison = (() => {
+    if (targetFrequency === 'weekly') {
+      const curWk = getHabitPeriodBounds(selectedDate, 'weekly');
+      const prevWk = getHabitPeriodBounds(shiftLocalYmd(curWk.startYmd, -7), 'weekly');
+      return compareEvaluatedRanges(
+        curWk.startYmd,
+        curWk.endYmd,
+        prevWk.startYmd,
+        prevWk.endYmd,
+        'vs Last week',
+        null,
+        null,
+        'week'
+      );
+    }
+    return compareEvaluatedRanges(
+      selectedDate,
+      selectedDate,
+      yesterdayYmd,
+      yesterdayYmd,
+      isViewingToday ? 'vs Yesterday (by now)' : 'vs Yesterday',
+      isViewingToday ? cutoffMsToday : null,
+      isViewingToday ? cutoffMsToday : null,
+      'hours'
+    );
+  })();
+
+  // 2) timeframe-equivalent periodComparison
+  const periodComparison: YesterdayComparison = (() => {
+    if (timeframe === 'hours') {
+      return yesterdayComparison;
+    }
+    if (timeframe === 'week') {
+      const curWk = getHabitPeriodBounds(selectedDate, 'weekly');
+      const prevWk = getHabitPeriodBounds(shiftLocalYmd(curWk.startYmd, -7), 'weekly');
+      if (
+        targetFrequency === 'daily' &&
+        todayYmd >= curWk.startYmd &&
+        todayYmd <= curWk.endYmd &&
+        selectedDate === todayYmd
+      ) {
+        const elapsedDaysInWeek = Math.max(
+          0,
+          countCalendarDaysInclusive(curWk.startYmd, todayYmd) - 1
+        );
+        const equivPrevEnd = shiftLocalYmd(prevWk.startYmd, elapsedDaysInWeek);
+        return compareEvaluatedRanges(
+          curWk.startYmd,
+          todayYmd,
+          prevWk.startYmd,
+          equivPrevEnd,
+          'vs Last week (so far)',
+          cutoffMsToday,
+          cutoffMsToday,
+          'week'
+        );
+      }
+      return compareEvaluatedRanges(
+        curWk.startYmd,
+        curWk.endYmd,
+        prevWk.startYmd,
+        prevWk.endYmd,
+        'vs Last week',
+        null,
+        null,
+        'week'
+      );
+    }
+    if (timeframe === 'weeks') {
+      const curEnd = buckets[buckets.length - 1]?.key
+        ? shiftLocalYmd(buckets[buckets.length - 1].key, 6)
+        : visibleEndYmd;
+      const cur4Start = buckets[4]?.key || visibleStartYmd;
+      const prev4Start = buckets[0]?.key || shiftLocalYmd(cur4Start, -28);
+      const prev4End = shiftLocalYmd(cur4Start, -1);
+      return compareEvaluatedRanges(
+        cur4Start,
+        curEnd,
+        prev4Start,
+        prev4End,
+        'vs Prior 4 weeks',
+        null,
+        null,
+        'weeks'
+      );
+    }
+    if (timeframe === 'months') {
+      const yr = anchorDate.getFullYear();
+      const mo = anchorDate.getMonth();
+      const daysInCurMo = new Date(yr, mo + 1, 0).getDate();
+      const curStart = formatLocalYMD(new Date(yr, mo, 1));
+      const curEnd = formatLocalYMD(new Date(yr, mo, daysInCurMo));
+      const prevMoDays = new Date(yr, mo, 0).getDate();
+      const prevStart = formatLocalYMD(new Date(yr, mo - 1, 1));
+      const prevEnd = formatLocalYMD(new Date(yr, mo - 1, prevMoDays));
+
+      if (todayYmd >= curStart && todayYmd <= curEnd && selectedDate === todayYmd) {
+        const dom = Math.min(anchorDate.getDate(), prevMoDays);
+        const equivCurEnd = formatLocalYMD(new Date(yr, mo, anchorDate.getDate()));
+        const equivPrevEnd = formatLocalYMD(new Date(yr, mo - 1, dom));
+        return compareEvaluatedRanges(
+          curStart,
+          equivCurEnd,
+          prevStart,
+          equivPrevEnd,
+          'vs Last month (so far)',
+          cutoffMsToday,
+          cutoffMsToday,
+          'months'
+        );
+      }
+
+      return compareEvaluatedRanges(
+        curStart,
+        curEnd,
+        prevStart,
+        prevEnd,
+        'vs Last month',
+        null,
+        null,
+        'months'
+      );
+    }
+    // years
+    const curYr = anchorDate.getFullYear();
+    const prevYr = curYr - 1;
+    return compareEvaluatedRanges(
+      `${curYr}-01-01`,
+      `${curYr}-12-31`,
+      `${prevYr}-01-01`,
+      `${prevYr}-12-31`,
+      `vs ${prevYr}`,
+      null,
+      null,
+      'years'
+    );
+  })();
+
+  // Series totals in native units
+  const totalMinutes = totalMinutesRaw;
   const totalHours = Math.round((totalMinutes / 60) * 10) / 10;
-  const activeBuckets = buckets.filter((b) => b.minutes > 0);
+  const activeBuckets = buckets.filter((b) => b.minutes > 0 || b.value > 0 || b.eventCount > 0);
   const averageMinutesPerActive =
-    activeBuckets.length > 0 ? Math.round(totalMinutes / activeBuckets.length) : 0;
+    buckets.filter((b) => b.minutes > 0).length > 0
+      ? Math.round(totalMinutes / buckets.filter((b) => b.minutes > 0).length)
+      : 0;
   const averageHoursPerBucket =
     buckets.length > 0 ? Math.round((totalMinutes / 60 / buckets.length) * 10) / 10 : 0;
 
+  // Evaluate visible range holistically for non-double-counted series stats
+  const fullRangeEval = evaluateActivityInRange({
+    entries,
+    activity,
+    habits,
+    startYmd: visibleStartYmd,
+    endYmd: visibleEndYmd,
+    visibility,
+    timeframe,
+  });
+
+  // For weekly habits in 'hours' view, also know current Mon–Sun week progress
+  const weekBoundsForHourly = getHabitPeriodBounds(selectedDate, 'weekly');
+  const weeklyRangeEvalForHourly =
+    targetFrequency === 'weekly' && timeframe === 'hours'
+      ? evaluateActivityInRange({
+          entries,
+          activity,
+          habits,
+          startYmd: weekBoundsForHourly.startYmd,
+          endYmd: weekBoundsForHourly.endYmd,
+          visibility,
+          timeframe: 'week',
+        })
+      : null;
+
+  let totalValue = 0;
+  let targetValue = 0;
+  let totalLabel = '0m';
+  let targetLabel = '';
+  let completedDays = fullRangeEval.completedDays;
+  let totalTargetDays = fullRangeEval.totalDays;
+  const subHabitDone =
+    weeklyRangeEvalForHourly && declaredMetricKind === 'subhabits'
+      ? weeklyRangeEvalForHourly.subHabitDone
+      : fullRangeEval.subHabitDone;
+  const subHabitTotal =
+    weeklyRangeEvalForHourly && declaredMetricKind === 'subhabits'
+      ? weeklyRangeEvalForHourly.subHabitTotal
+      : fullRangeEval.subHabitTotal;
+  const subHabitPct =
+    weeklyRangeEvalForHourly && declaredMetricKind === 'subhabits'
+      ? weeklyRangeEvalForHourly.subHabitPct
+      : fullRangeEval.subHabitPct;
+
+  if (effectiveMetricKind === 'duration') {
+    totalValue = totalMinutes;
+    targetValue =
+      timeframe === 'hours'
+        ? targetFrequency === 'weekly' && activity.weeklyTargetMinutes
+          ? activity.weeklyTargetMinutes
+          : activity.dailyTargetMinutes
+        : timeframe === 'week' && activity.weeklyTargetMinutes
+        ? activity.weeklyTargetMinutes
+        : buckets.reduce((sum, b) => sum + b.targetValue, 0);
+    totalLabel = formatMinutesHm(totalMinutes);
+    targetLabel = formatMinutesHm(targetValue);
+  } else if (effectiveMetricKind === 'counter') {
+    totalValue = fullRangeEval.value;
+    targetValue =
+      timeframe === 'hours' && targetFrequency === 'weekly'
+        ? weeklyRangeEvalForHourly?.targetValue || fullRangeEval.targetValue
+        : fullRangeEval.targetValue;
+    totalLabel = `${Math.round(totalValue).toLocaleString('en-US')} ${unitLabel}`;
+    targetLabel = `${Math.round(targetValue).toLocaleString('en-US')} ${unitLabel}`;
+  } else if (effectiveMetricKind === 'tick') {
+    if (timeframe === 'hours') {
+      totalValue = fullRangeEval.completedDays > 0 ? 1 : 0;
+      targetValue = 1;
+      totalLabel = fullRangeEval.formattedValue;
+      targetLabel = fullRangeEval.formattedTarget;
+    } else {
+      totalValue = fullRangeEval.value;
+      targetValue = fullRangeEval.targetValue;
+      completedDays = fullRangeEval.value;
+      totalTargetDays = fullRangeEval.targetValue;
+      totalLabel = fullRangeEval.formattedValue;
+      targetLabel = fullRangeEval.formattedTarget;
+    }
+  } else if (effectiveMetricKind === 'subhabits') {
+    totalValue = subHabitPct;
+    targetValue = 100;
+    totalLabel =
+      subHabitTotal > 0
+        ? `${subHabitDone}/${subHabitTotal} steps (${subHabitPct}%)`
+        : `${subHabitDone} steps`;
+    targetLabel = `${subHabitTotal} steps`;
+  } else {
+    // 'events'
+    totalValue = totalEventsRaw;
+    targetValue = Math.max(1, fullRangeEval.totalDays);
+    totalLabel = totalEventsRaw === 1 ? '1 log' : `${totalEventsRaw} logs`;
+    targetLabel = `${completedDays} active ${completedDays === 1 ? 'day' : 'days'}`;
+  }
+
+  const averageValuePerActive =
+    activeBuckets.length > 0
+      ? Math.round(
+          buckets.reduce((sum, b) => sum + b.value, 0) / activeBuckets.length
+        )
+      : 0;
+
   let peakBucket: ProgressBucket | null = null;
   let maxBucketMinutes = 0;
+  let maxBucketValue = 0;
   let targetHitCount = 0;
 
   buckets.forEach((b) => {
     if (b.minutes > maxBucketMinutes) {
       maxBucketMinutes = b.minutes;
+    }
+    if (b.value > maxBucketValue) {
+      maxBucketValue = b.value;
+      peakBucket = b;
+    } else if (
+      peakBucket === null &&
+      effectiveMetricKind === 'duration' &&
+      b.eventCount > 0 &&
+      b.value === 0
+    ) {
       peakBucket = b;
     }
-    if (b.targetMinutes > 0 && b.minutes >= b.targetMinutes * 0.85 && b.minutes > 0) {
+    if (b.targetValue > 0 && b.value > 0 && b.value >= b.targetValue * 0.85) {
       targetHitCount++;
     }
   });
 
-  // Compute multi-activity Matrix Grid (dynamically uses software colors & local user habits)
+  // Compute individual Activity Growth Cards across ALL activities (except 'all') in current timeframe
+  const individualActivities = activityOptions.filter((a) => a.id !== 'all');
+  const activityCards: ActivityGrowthCardData[] = individualActivities.map((act) => {
+    const actKind: ProgressMetricKind = act.metricKind || 'duration';
+    const actFreq: 'daily' | 'weekly' = act.targetFrequency || 'daily';
+
+    // Window bounds aligned with current timeframe for honest growth card values
+    const curBounds: { startYmd: string; endYmd: string; prevStart: string; prevEnd: string; cmpLabel: string } = (() => {
+      if (timeframe === 'hours') {
+        if (actFreq === 'weekly') {
+          const wk = getHabitPeriodBounds(selectedDate, 'weekly');
+          const pWk = getHabitPeriodBounds(shiftLocalYmd(wk.startYmd, -7), 'weekly');
+          return {
+            startYmd: wk.startYmd,
+            endYmd: wk.endYmd,
+            prevStart: pWk.startYmd,
+            prevEnd: pWk.endYmd,
+            cmpLabel: 'vs last wk',
+          };
+        }
+        return {
+          startYmd: selectedDate,
+          endYmd: selectedDate,
+          prevStart: yesterdayYmd,
+          prevEnd: yesterdayYmd,
+          cmpLabel: 'vs yest',
+        };
+      }
+      if (timeframe === 'week') {
+        const wk = getHabitPeriodBounds(selectedDate, 'weekly');
+        const pWk = getHabitPeriodBounds(shiftLocalYmd(wk.startYmd, -7), 'weekly');
+        return {
+          startYmd: wk.startYmd,
+          endYmd: wk.endYmd,
+          prevStart: pWk.startYmd,
+          prevEnd: pWk.endYmd,
+          cmpLabel: 'vs last wk',
+        };
+      }
+      if (timeframe === 'weeks') {
+        const curEnd = visibleEndYmd;
+        const cur4Start = shiftLocalYmd(curEnd, -27);
+        const prev4Start = shiftLocalYmd(cur4Start, -28);
+        const prev4End = shiftLocalYmd(cur4Start, -1);
+        return {
+          startYmd: visibleStartYmd,
+          endYmd: visibleEndYmd,
+          prevStart: prev4Start,
+          prevEnd: prev4End,
+          cmpLabel: 'vs prior 4w',
+        };
+      }
+      if (timeframe === 'months') {
+        const yr = anchorDate.getFullYear();
+        const mo = anchorDate.getMonth();
+        const daysInMo = new Date(yr, mo + 1, 0).getDate();
+        const prevMoDays = new Date(yr, mo, 0).getDate();
+        return {
+          startYmd: visibleStartYmd,
+          endYmd: visibleEndYmd,
+          prevStart: formatLocalYMD(new Date(yr, mo - 1, 1)),
+          prevEnd: formatLocalYMD(new Date(yr, mo - 1, prevMoDays)),
+          cmpLabel: 'vs last mo',
+        };
+      }
+      const curYr = anchorDate.getFullYear();
+      return {
+        startYmd: visibleStartYmd,
+        endYmd: visibleEndYmd,
+        prevStart: `${curYr - 1}-01-01`,
+        prevEnd: `${curYr - 1}-12-31`,
+        cmpLabel: `vs ${curYr - 1}`,
+      };
+    })();
+
+    const curEval = evaluateActivityInRange({
+      entries,
+      activity: act,
+      habits,
+      startYmd: curBounds.startYmd,
+      endYmd: curBounds.endYmd,
+      visibility,
+      timeframe,
+    });
+
+    const cmpCurBounds =
+      timeframe === 'months'
+        ? {
+            s: formatLocalYMD(new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1)),
+            e: formatLocalYMD(
+              new Date(
+                anchorDate.getFullYear(),
+                anchorDate.getMonth(),
+                new Date(anchorDate.getFullYear(), anchorDate.getMonth() + 1, 0).getDate()
+              )
+            ),
+          }
+        : timeframe === 'years'
+        ? {
+            s: `${anchorDate.getFullYear()}-01-01`,
+            e: `${anchorDate.getFullYear()}-12-31`,
+          }
+        : timeframe === 'weeks'
+        ? { s: shiftLocalYmd(visibleEndYmd, -27), e: visibleEndYmd }
+        : { s: curBounds.startYmd, e: curBounds.endYmd };
+
+    const cmpCurEval = evaluateActivityInRange({
+      entries,
+      activity: act,
+      habits,
+      startYmd: cmpCurBounds.s,
+      endYmd: cmpCurBounds.e,
+      visibility,
+      timeframe,
+    });
+    const prevEval = evaluateActivityInRange({
+      entries,
+      activity: act,
+      habits,
+      startYmd: curBounds.prevStart,
+      endYmd: curBounds.prevEnd,
+      visibility,
+      timeframe,
+    });
+
+    const cardDelta = computeDelta(cmpCurEval.value, prevEval.value);
+
+    return {
+      activity: act,
+      currentMinutes: curEval.minutes,
+      previousMinutes: prevEval.minutes,
+      targetMinutes: actKind === 'duration' ? curEval.targetValue : 0,
+      pct: curEval.pct,
+      diffMinutes: cardDelta.diffMinutes,
+      pctChange: cardDelta.pctChange,
+      direction: cardDelta.direction,
+      daysHit: actKind === 'tick' ? curEval.value : curEval.completedDays,
+      totalDays: actKind === 'tick' ? curEval.targetValue : curEval.totalDays,
+      metricKind: curEval.metricKind,
+      currentValue: curEval.value,
+      previousValue: prevEval.value,
+      targetValue: curEval.targetValue,
+      formattedCurrent: curEval.formattedValue,
+      formattedTarget: curEval.formattedTarget,
+      eventCount: curEval.eventCount,
+      comparisonStatus: cardDelta.status,
+      comparisonLabel: curBounds.cmpLabel,
+      ...(actKind === 'subhabits'
+        ? {
+            subHabitDone: curEval.subHabitDone,
+            subHabitTotal: curEval.subHabitTotal,
+          }
+        : {}),
+    };
+  });
+
+  // Mixed Activities Breakdown (for All Activities view — never sums incompatible units)
+  const mixedActivities: MixedActivityBreakdownItem[] = activityCards
+    .filter((c) => c.currentValue > 0 || c.eventCount > 0 || c.currentMinutes > 0)
+    .map((c) => ({
+      activity: c.activity,
+      metricKind: c.metricKind,
+      formattedValue: c.formattedCurrent,
+      formattedTarget: c.formattedTarget,
+      pct: c.pct,
+      eventCount: c.eventCount,
+      completedDays: c.daysHit,
+    }));
+
+  // Compute Multi-Activity Matrix Grid across all tracking modes
   const buildMatrix = (): ActivityMatrixData => {
-    const toIntensity = (mins: number, targetMins: number): { pct: number; intensity: 0 | 1 | 2 | 3 | 4 } => {
-      if (mins <= 0 || targetMins <= 0) return { pct: 0, intensity: 0 };
-      const pct = Math.min(100, Math.round((mins / Math.max(1, targetMins)) * 100));
+    const toIntensity = (val: number, targetVal: number): { pct: number; intensity: 0 | 1 | 2 | 3 | 4 } => {
+      if (val <= 0) return { pct: 0, intensity: 0 };
+      const effectiveTarget = targetVal > 0 ? targetVal : val;
+      const pct = Math.min(100, Math.round((val / Math.max(1, effectiveTarget)) * 100));
       if (pct >= 85) return { pct, intensity: 4 };
       if (pct >= 50) return { pct, intensity: 3 };
       if (pct >= 20) return { pct, intensity: 2 };
@@ -1191,12 +2588,22 @@ export function buildProgressSeries(options: {
     const anchorDay = anchorDate.getDate();
 
     let columns: ActivityMatrixColumn[] = [];
-    let getCellMinutes: (act: ActivityMeta, colKey: string) => { mins: number; target: number };
+    let getCellEval: (
+      act: ActivityMeta,
+      colKey: string
+    ) => {
+      minutes: number;
+      value: number;
+      target: number;
+      formattedValue: string;
+      eventCount: number;
+    };
     let scopeLabel = 'Month';
-    let periodComparison: ActivityMatrixData['periodComparison'] = {
-      label: 'yesterday',
+    let matrixPeriodCmp: ActivityMatrixData['periodComparison'] = {
+      label: targetFrequency === 'weekly' ? 'last week' : 'yesterday',
       pctChange: yesterdayComparison.pctChange,
       direction: yesterdayComparison.direction,
+      status: yesterdayComparison.comparisonStatus || 'insufficient',
     };
 
     if (timeframe === 'hours') {
@@ -1208,24 +2615,98 @@ export function buildProgressSeries(options: {
         subLabel: `${h.toString().padStart(2, '0')}:00`,
         isCurrent: h === currentHour,
       }));
-      getCellMinutes = (act, colKey) => {
+      getCellEval = (act, colKey) => {
         const h = parseInt(colKey, 10);
         const slotStartMs = new Date(anchorYr, anchorMo, anchorDay, h, 0, 0, 0).getTime();
         const slotEndMs = slotStartMs + 3600 * 1000;
+        const kind = act.metricKind || 'duration';
+        const matchedActHabit = act.id.startsWith('habit:')
+          ? habits.find((hb) => hb.id === act.id.slice(6))
+          : undefined;
         let mins = 0;
+        let counterAmt = 0;
+        let slotEvents = 0;
+        const slotEntries: TimeEntry[] = [];
+
         entries.forEach((e) => {
           if (!entryMatchesActivity(e, act.id, habits, visibility)) return;
-          const entryYmd = getEntryAssignedDate(e);
-          if (entryYmd && entryYmd !== selectedDate && (e.assignedDate || e.type !== 'sleep')) return;
-          const startMs = new Date(e.startTime).getTime();
-          if (isNaN(startMs)) return;
+          const isNonTimed = isNonTimedHabitEntry(e, habits);
           const dur = getEntryDurationMins(e, habits);
-          if (dur <= 0) return;
-          const endMs = e.endTime ? new Date(e.endTime).getTime() : startMs + dur * 60000;
-          const overlapMs = Math.max(0, Math.min(endMs, slotEndMs) - Math.max(startMs, slotStartMs));
-          if (overlapMs > 0) mins += Math.round(overlapMs / 60000);
+          if (dur > 0 && !isNonTimed) {
+            const entryYmd = getEntryAssignedDate(e);
+            if (entryYmd && entryYmd !== selectedDate && (e.assignedDate || e.type !== 'sleep')) return;
+            const startMs = new Date(e.startTime).getTime();
+            if (isNaN(startMs)) return;
+            const endMs = e.endTime ? new Date(e.endTime).getTime() : startMs + dur * 60000;
+            const overlapMs = Math.max(0, Math.min(endMs, slotEndMs) - Math.max(startMs, slotStartMs));
+            if (overlapMs > 0) {
+              mins += Math.round(overlapMs / 60000);
+              slotEvents += 1;
+              slotEntries.push(e);
+            }
+          } else {
+            const p = resolveHourPlacementYmdAndHour(e, selectedDate);
+            if (p.onSelectedDay && p.hour === h) {
+              slotEvents += 1;
+              slotEntries.push(e);
+              if (getEntryTrackingMode(e, habits) === 'counter') {
+                counterAmt += getEntryCounterAmount(e);
+              }
+            }
+          }
         });
-        return { mins: Math.min(60, mins), target: Math.min(60, act.dailyTargetMinutes) };
+
+        if (kind === 'counter') {
+          const u = matchedActHabit?.unitLabel || act.unitLabel || 'units';
+          const target = Math.max(1, act.dailyTargetCount || 1);
+          return {
+            minutes: 0,
+            value: counterAmt,
+            target,
+            formattedValue: `${counterAmt.toLocaleString('en-US')} ${u}`,
+            eventCount: slotEvents,
+          };
+        }
+        if (kind === 'tick') {
+          return {
+            minutes: 0,
+            value: slotEvents,
+            target: 1,
+            formattedValue: slotEvents > 0 ? `${slotEvents} check-off${slotEvents === 1 ? '' : 's'}` : '0',
+            eventCount: slotEvents,
+          };
+        }
+        if (kind === 'subhabits' && matchedActHabit) {
+          const subStats = computeSubHabitRangeStats(slotEntries, matchedActHabit, selectedDate, selectedDate);
+          return {
+            minutes: 0,
+            value: subStats.pct,
+            target: 100,
+            formattedValue:
+              subStats.totalSteps > 0
+                ? `${subStats.doneSteps}/${subStats.totalSteps} (${subStats.pct}%)`
+                : `${subStats.doneSteps} steps`,
+            eventCount: slotEvents,
+          };
+        }
+
+        const cappedMins = Math.min(60, mins);
+        if (cappedMins === 0 && slotEvents > 0) {
+          return {
+            minutes: 0,
+            value: slotEvents,
+            target: 1,
+            formattedValue: `${slotEvents} ${slotEvents === 1 ? 'log' : 'logs'}`,
+            eventCount: slotEvents,
+          };
+        }
+        return {
+          minutes: cappedMins,
+          value: cappedMins,
+          target: Math.min(60, act.dailyTargetMinutes),
+          formattedValue: formatMinutesHm(cappedMins),
+          eventCount: slotEvents,
+        };
       };
     } else if (timeframe === 'week') {
       scopeLabel = 'This Week';
@@ -1242,26 +2723,31 @@ export function buildProgressSeries(options: {
           isCurrent: ymd === selectedDate,
         };
       });
-      getCellMinutes = (act, colKey) => ({
-        mins: sumMinutesForRange(entries, act.id, habits, colKey, colKey, visibility),
-        target: act.dailyTargetMinutes,
-      });
+      getCellEval = (act, colKey) => {
+        const ev = evaluateActivityInRange({
+          entries,
+          activity: act,
+          habits,
+          startYmd: colKey,
+          endYmd: colKey,
+          visibility,
+          timeframe: 'week',
+        });
+        return {
+          minutes: ev.minutes,
+          value: ev.value,
+          target: ev.targetValue,
+          formattedValue: ev.formattedValue,
+          eventCount: ev.eventCount,
+        };
+      };
 
-      const prevMon = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() - 7);
-      const prevSun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() - 1);
-      const curStart = columns[0].key;
-      const curEnd = columns[columns.length - 1].key;
-      const curTotal = sumMinutesForRange(entries, activityFilter, habits, curStart, curEnd, visibility);
-      const prevTotal = sumMinutesForRange(
-        entries,
-        activityFilter,
-        habits,
-        formatLocalYMD(prevMon),
-        formatLocalYMD(prevSun),
-        visibility
-      );
-      const cmp = computeDelta(curTotal, prevTotal, activity.dailyTargetMinutes * 7);
-      periodComparison = { label: 'last week', pctChange: cmp.pctChange, direction: cmp.direction };
+      matrixPeriodCmp = {
+        label: 'last week',
+        pctChange: periodComparison.pctChange,
+        direction: periodComparison.direction,
+        status: periodComparison.comparisonStatus || 'insufficient',
+      };
     } else if (timeframe === 'weeks') {
       scopeLabel = 'Last 8 Weeks';
       const dow = anchorDate.getDay();
@@ -1280,12 +2766,30 @@ export function buildProgressSeries(options: {
           isCurrent: weeksBack === 0,
         };
       });
-      getCellMinutes = (act, colKey) => {
+      getCellEval = (act, colKey) => {
         const [sYmd, eYmd] = colKey.split('|');
+        const ev = evaluateActivityInRange({
+          entries,
+          activity: act,
+          habits,
+          startYmd: sYmd,
+          endYmd: eYmd,
+          visibility,
+          timeframe: 'weeks',
+        });
         return {
-          mins: sumMinutesForRange(entries, act.id, habits, sYmd, eYmd, visibility),
-          target: act.dailyTargetMinutes * 7,
+          minutes: ev.minutes,
+          value: ev.value,
+          target: ev.targetValue,
+          formattedValue: ev.formattedValue,
+          eventCount: ev.eventCount,
         };
+      };
+      matrixPeriodCmp = {
+        label: 'prior 4 wks',
+        pctChange: periodComparison.pctChange,
+        direction: periodComparison.direction,
+        status: periodComparison.comparisonStatus || 'insufficient',
       };
     } else if (timeframe === 'months') {
       scopeLabel = anchorDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
@@ -1301,20 +2805,30 @@ export function buildProgressSeries(options: {
           isCurrent: ymd === selectedDate,
         };
       });
-      getCellMinutes = (act, colKey) => ({
-        mins: sumMinutesForRange(entries, act.id, habits, colKey, colKey, visibility),
-        target: act.dailyTargetMinutes,
-      });
-
-      const curMonthStart = formatLocalYMD(new Date(anchorYr, anchorMo, 1));
-      const curMonthEnd = formatLocalYMD(new Date(anchorYr, anchorMo, daysInMonth));
-      const prevMonthDays = new Date(anchorYr, anchorMo, 0).getDate();
-      const prevMonthStart = formatLocalYMD(new Date(anchorYr, anchorMo - 1, 1));
-      const prevMonthEnd = formatLocalYMD(new Date(anchorYr, anchorMo - 1, prevMonthDays));
-      const curTotal = sumMinutesForRange(entries, activityFilter, habits, curMonthStart, curMonthEnd, visibility);
-      const prevTotal = sumMinutesForRange(entries, activityFilter, habits, prevMonthStart, prevMonthEnd, visibility);
-      const cmp = computeDelta(curTotal, prevTotal, activity.dailyTargetMinutes * 15);
-      periodComparison = { label: 'last month', pctChange: cmp.pctChange, direction: cmp.direction };
+      getCellEval = (act, colKey) => {
+        const ev = evaluateActivityInRange({
+          entries,
+          activity: act,
+          habits,
+          startYmd: colKey,
+          endYmd: colKey,
+          visibility,
+          timeframe: 'months',
+        });
+        return {
+          minutes: ev.minutes,
+          value: ev.value,
+          target: ev.targetValue,
+          formattedValue: ev.formattedValue,
+          eventCount: ev.eventCount,
+        };
+      };
+      matrixPeriodCmp = {
+        label: 'last month',
+        pctChange: periodComparison.pctChange,
+        direction: periodComparison.direction,
+        status: periodComparison.comparisonStatus || 'insufficient',
+      };
     } else {
       scopeLabel = `Year ${anchorYr}`;
       columns = Array.from({ length: 12 }).map((_, moIdx) => {
@@ -1323,61 +2837,149 @@ export function buildProgressSeries(options: {
         const sYmd = formatLocalYMD(new Date(anchorYr, moIdx, 1));
         const eYmd = formatLocalYMD(new Date(anchorYr, moIdx, daysInMo));
         return {
-          key: `${sYmd}|${eYmd}|${daysInMo}`,
+          key: `${sYmd}|${eYmd}`,
           label: d.toLocaleDateString('en-US', { month: 'short' }),
           subLabel: d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
           isCurrent: moIdx === anchorMo,
         };
       });
-      getCellMinutes = (act, colKey) => {
-        const [sYmd, eYmd, daysStr] = colKey.split('|');
-        const daysInMo = parseInt(daysStr, 10) || 30;
+      getCellEval = (act, colKey) => {
+        const [sYmd, eYmd] = colKey.split('|');
+        const ev = evaluateActivityInRange({
+          entries,
+          activity: act,
+          habits,
+          startYmd: sYmd,
+          endYmd: eYmd,
+          visibility,
+          timeframe: 'years',
+        });
         return {
-          mins: sumMinutesForRange(entries, act.id, habits, sYmd, eYmd, visibility),
-          target: act.dailyTargetMinutes * daysInMo,
+          minutes: ev.minutes,
+          value: ev.value,
+          target: ev.targetValue,
+          formattedValue: ev.formattedValue,
+          eventCount: ev.eventCount,
         };
       };
-
-      const curYrStart = `${anchorYr}-01-01`;
-      const curYrEnd = `${anchorYr}-12-31`;
-      const prevYrStart = `${anchorYr - 1}-01-01`;
-      const prevYrEnd = `${anchorYr - 1}-12-31`;
-      const curTotal = sumMinutesForRange(entries, activityFilter, habits, curYrStart, curYrEnd, visibility);
-      const prevTotal = sumMinutesForRange(entries, activityFilter, habits, prevYrStart, prevYrEnd, visibility);
-      const cmp = computeDelta(curTotal, prevTotal, activity.dailyTargetMinutes * 90);
-      periodComparison = { label: 'last year', pctChange: cmp.pctChange, direction: cmp.direction };
+      matrixPeriodCmp = {
+        label: `year ${anchorYr - 1}`,
+        pctChange: periodComparison.pctChange,
+        direction: periodComparison.direction,
+        status: periodComparison.comparisonStatus || 'insufficient',
+      };
     }
+
+    // Matrix scope bounds for total row evaluation without double-counting subhabits or weekly ticks across day columns
+    const matrixBounds = (() => {
+      if (timeframe === 'hours') return { s: selectedDate, e: selectedDate };
+      if (timeframe === 'week') {
+        const wk = getHabitPeriodBounds(selectedDate, 'weekly');
+        return { s: wk.startYmd, e: wk.endYmd };
+      }
+      if (timeframe === 'weeks') return { s: visibleStartYmd, e: visibleEndYmd };
+      if (timeframe === 'months') {
+        const daysInMo = new Date(anchorYr, anchorMo + 1, 0).getDate();
+        return {
+          s: formatLocalYMD(new Date(anchorYr, anchorMo, 1)),
+          e: formatLocalYMD(new Date(anchorYr, anchorMo, daysInMo)),
+        };
+      }
+      return { s: `${anchorYr}-01-01`, e: `${anchorYr}-12-31` };
+    })();
 
     const rows: ActivityMatrixRow[] = individualActivities.map((act) => {
       let totalMinutes = 0;
+      let totalEvents = 0;
       let activeColumns = 0;
       const cells: ActivityMatrixCell[] = columns.map((col) => {
-        const { mins, target } = getCellMinutes(act, col.key);
-        totalMinutes += mins;
-        if (mins > 0) activeColumns += 1;
-        const { pct, intensity } = toIntensity(mins, target);
-        return { key: col.key, minutes: mins, pct, intensity };
+        const cellEval = getCellEval(act, col.key);
+        totalMinutes += cellEval.minutes;
+        totalEvents += cellEval.eventCount;
+        if (cellEval.value > 0 || cellEval.eventCount > 0) activeColumns += 1;
+        const { pct, intensity } = toIntensity(cellEval.value, cellEval.target);
+        return {
+          key: col.key,
+          minutes: cellEval.minutes,
+          value: cellEval.value,
+          targetValue: cellEval.target,
+          formattedValue: cellEval.formattedValue,
+          eventCount: cellEval.eventCount,
+          pct,
+          intensity,
+        };
       });
-      return { activity: act, cells, totalMinutes, activeColumns };
+
+      const rowEval = evaluateActivityInRange({
+        entries,
+        activity: act,
+        habits,
+        startYmd: matrixBounds.s,
+        endYmd: matrixBounds.e,
+        visibility,
+        timeframe,
+      });
+
+      const actKind = rowEval.metricKind;
+      const totalFormatted =
+        actKind === 'duration'
+          ? formatMinutesHm(totalMinutes)
+          : actKind === 'counter'
+          ? `${Math.round(rowEval.value).toLocaleString('en-US')} ${act.unitLabel || 'units'}`
+          : actKind === 'tick'
+          ? `${rowEval.value}/${rowEval.targetValue}${act.targetFrequency === 'weekly' && timeframe !== 'week' && timeframe !== 'hours' ? 'w' : 'd'}`
+          : actKind === 'subhabits'
+          ? `${rowEval.subHabitPct}%`
+          : `${rowEval.eventCount} logs`;
+
+      return {
+        activity: act,
+        cells,
+        totalMinutes,
+        totalValue: rowEval.value,
+        totalFormatted,
+        metricKind: actKind,
+        activeColumns,
+        totalEvents,
+      };
     });
 
-    return { columns, rows, scopeLabel, periodComparison };
+    return { columns, rows, scopeLabel, periodComparison: matrixPeriodCmp };
   };
 
   const activityMatrix = buildMatrix();
 
   return {
     activity,
+    metricKind: declaredMetricKind,
+    effectiveMetricKind,
+    targetFrequency,
+    unitLabel,
     buckets,
     totalMinutes,
     totalHours,
+    totalValue,
+    targetValue,
+    totalLabel,
+    targetLabel,
+    totalEvents: totalEventsRaw,
+    nonTimedEvents: nonTimedEventsRaw,
+    completedDays,
+    totalTargetDays,
+    subHabitDone,
+    subHabitTotal,
+    subHabitPct,
     averageMinutesPerActive,
     averageHoursPerBucket,
+    averageValuePerActive,
     peakBucket,
     targetHitCount,
     maxBucketMinutes,
+    maxBucketValue,
     yesterdayComparison,
+    periodComparison,
     activityCards,
     activityMatrix,
+    mixedActivities,
   };
 }

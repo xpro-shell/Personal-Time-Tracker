@@ -205,6 +205,40 @@ export function computeAvoidedStreakDays(
   return streak;
 }
 
+export function computeBadHabitStreakStats(
+  state: BadHabitsState,
+  habit: BadHabitItem,
+  targetYmd: string
+): { currentStreak: number; highestStreak: number } {
+  const currentStreak = computeAvoidedStreakDays(state, habit, targetYmd);
+  if (!isValidYmd(targetYmd)) {
+    return { currentStreak: 0, highestStreak: 0 };
+  }
+  const createdYmd = habit.createdAt.slice(0, 10);
+  const floorYmd = isValidYmd(createdYmd) ? createdYmd : targetYmd;
+  if (targetYmd < floorYmd) {
+    return { currentStreak: 0, highestStreak: 0 };
+  }
+
+  let running = 0;
+  let highestStreak = currentStreak;
+  let cursor = floorYmd;
+  for (let i = 0; i < 730; i++) {
+    if (cursor > targetYmd) break;
+    if (getBadHabitStatusOnDate(state, habit.id, cursor) === 'did_it') {
+      running = 0;
+    } else {
+      running += 1;
+      if (running > highestStreak) {
+        highestStreak = running;
+      }
+    }
+    cursor = shiftYmd(cursor, 1);
+  }
+
+  return { currentStreak, highestStreak };
+}
+
 export function addBadHabitItem(
   state: BadHabitsState,
   name: string,

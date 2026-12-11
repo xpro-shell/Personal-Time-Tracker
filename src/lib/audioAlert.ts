@@ -11,7 +11,7 @@ const REMINDERS_KEY = 'ptt_smart_reminders_v1';
 
 let audioCtx: AudioContext | null = null;
 let cachedReminderSound: ReminderSoundPreset = 'chime';
-let cachedTapSound: TapSoundPreset = 'desk';
+let cachedTapSound: TapSoundPreset = 'bubble';
 let cachedIntroSound: IntroSoundPreset = 'chime';
 let cachedCustomReminder: CustomSoundClip | null = null;
 let cachedCustomTap: CustomSoundClip | null = null;

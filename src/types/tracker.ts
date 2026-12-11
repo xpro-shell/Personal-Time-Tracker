@@ -186,3 +186,95 @@ export interface TickerSettings {
   scrollSpeed?: 'slow' | 'normal' | 'fast';
   enabled: boolean;
 }
+
+export type WeeklyComparisonStatus = 'comparable' | 'new' | 'insufficient';
+
+export interface WeeklyMetricComparison {
+  status: WeeklyComparisonStatus;
+  pctChange: number | null;
+  direction: 'up' | 'down' | 'flat';
+  label: string;
+  shortBadge: string;
+}
+
+export interface WeeklyReviewStudySummary {
+  totalMinutes: number;
+  daysStudied: number;
+  elapsedDays: number;
+  averageMinutesPerDay: number;
+  weekdayGoalDays: number;
+  goalDaysMet: number;
+  weeklyTargetMinutes: number;
+  pctOfTarget: number;
+  progressBarLabel: string;
+  comparison: WeeklyMetricComparison;
+}
+
+export interface WeeklyReviewSleepSummary {
+  totalMinutes: number;
+  nightsLogged: number;
+  averageMinutesPerNight: number;
+  targetMinutesPerNight: number;
+  pctOfTarget: number;
+  progressBarLabel: string;
+  comparison: WeeklyMetricComparison;
+}
+
+export type WeeklyActivityMetricKind = 'duration' | 'tick' | 'counter' | 'subhabits' | 'events';
+
+export interface WeeklyActivityHighlight {
+  id: string;
+  label: string;
+  colorHex: string;
+  metricKind: WeeklyActivityMetricKind;
+  trackingMode?: HabitTrackingModeType;
+  frequency: 'daily' | 'weekly';
+  value: number;
+  targetValue: number;
+  unitLabel?: string;
+  formattedValue: string;
+  formattedTarget: string;
+  progressBarLabel: string;
+  pctOfTarget: number;
+  completedDays: number;
+  activeDays: number;
+  eventCount: number;
+  comparison: WeeklyMetricComparison;
+}
+
+export interface WeeklyConsistencySummary {
+  mostConsistentHabit: WeeklyActivityHighlight | null;
+  overallGoalDaysHit: number;
+  totalScheduledDays: number;
+  goalRatePct: number;
+  progressBarLabel: string;
+  comparison: WeeklyMetricComparison;
+}
+
+export interface WeeklyReviewSnapshot {
+  id: string;
+  weekStart: string;
+  weekEnd: string;
+  weekLabel: string;
+  isPreview: boolean;
+  createdAt: string;
+  hasAnyActivity: boolean;
+  dailyStudyMinutes?: number[];
+  dailySleepMinutes?: number[];
+  dailyGoalStatus?: Array<'hit' | 'partial' | 'rest' | 'none'>;
+  study: WeeklyReviewStudySummary;
+  sleep: WeeklyReviewSleepSummary;
+  topActivity: WeeklyActivityHighlight | null;
+  topActivities: WeeklyActivityHighlight[];
+  consistency: WeeklyConsistencySummary;
+  kairaIntroLine: string;
+  kairaSummaryLine: string;
+  kairaSignOffLine: string;
+}
+
+export interface WeeklyReviewStoreState {
+  reviews: WeeklyReviewSnapshot[];
+  dismissedWeekStarts: string[];
+  seenWeekStarts: string[];
+}
+

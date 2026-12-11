@@ -17,6 +17,7 @@ export type HomeSectionId = DeskSectionId;
 export type AppTabId =
   | 'desk'
   | 'timeline'
+  | 'weekly_review'
   | 'timetable'
   | 'tasks'
   | 'achievements'
@@ -44,6 +45,7 @@ export const SECTION_ORDER_PRESETS: Record<
 export const DEFAULT_TAB_ORDER: AppTabId[] = [
   'desk',
   'timeline',
+  'weekly_review',
   'timetable',
   'tasks',
   'achievements',

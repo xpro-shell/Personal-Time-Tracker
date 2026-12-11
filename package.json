@@ -3,7 +3,7 @@
   "description": "Day Flow — Desk time tracker, study game modes, break bank, habits, reminders, and detached desktop timer.",
   "author": "Day Flow Contributors",
   "private": true,
-  "version": "2.15.0",
+  "version": "2.17.0",
   "type": "module",
   "main": "dist-electron/main.cjs",
   "engines": {

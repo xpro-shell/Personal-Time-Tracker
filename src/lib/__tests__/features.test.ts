@@ -202,4 +202,5 @@ test('Bad Habits: defaults to Avoided, logs Did it deliberately, supports Undo, 
   // Reminder settings backward-compatible default reader in non-DOM test env
   const remDefaults = readSmartReminderSettings();
   assert.equal(remDefaults.quietHoursStart, '22:00');
+  assert.equal(remDefaults.tapSound, 'bubble');
 });

@@ -234,7 +234,7 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
                   <div className="space-y-4">
                     <div className="space-y-1.5">
                       <p className={`text-xs font-medium ${isPearl ? 'text-[#be123c]' : 'text-emerald-400'}`}>
-                        Welcome to Day Flow v2.15.0
+                        Welcome to Day Flow v2.17.0
                       </p>
                       <h2
                         id="onboarding-heading"

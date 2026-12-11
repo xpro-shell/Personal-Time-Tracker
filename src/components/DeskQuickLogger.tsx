@@ -24,6 +24,7 @@ import { createPortal } from 'react-dom';
 import { playDeskClick } from '../lib/audioAlert';
 import { formatLocalYMD, getSessionAssignedDate } from '../lib/sessionRollover';
 import { ActiveSession, TimeEntry } from '../types/tracker';
+import { ActivityStreakButton } from './ActivityStreakButton';
 import { ObservatoryCardBlackHole } from './CosmicHeroObservatory';
 
 interface DeskQuickLoggerProps {
@@ -54,6 +55,7 @@ interface DeskQuickLoggerProps {
   level?: number;
   totalXp?: number;
   currentStreak?: number;
+  highestStreak?: number;
   onTrimDeskMinutes?: (minutes: number) => void;
   onAdjustDeskStartTime?: (newStartIso: string) => void;
   onCheckoutDeskAtCustomTime?: (endIso: string) => void;
@@ -113,6 +115,7 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
   level = 1,
   totalXp = 0,
   currentStreak = 0,
+  highestStreak,
   onTrimDeskMinutes,
   onAdjustDeskStartTime,
   onCheckoutDeskAtCustomTime,
@@ -453,8 +456,17 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
               <span className="text-slate-200 font-semibold">{pilotName}</span>
               <span aria-hidden="true" className="text-indigo-500/60">·</span>
               <span className="text-violet-300 font-semibold tabular-nums">
-                Lv {level} · {totalXp} XP · {currentStreak}d Streak
+                Lv {level} · {totalXp} XP
               </span>
+              <ActivityStreakButton
+                currentStreak={currentStreak}
+                highestStreak={highestStreak ?? currentStreak}
+                unit="d"
+                activityName="Focus"
+                isPearl={isPearlTheme}
+                compact
+                alignPopover="left"
+              />
             </div>
             <h3 className="font-sans text-2xl sm:text-[2rem] font-bold tracking-tight text-white leading-tight">
               Your Universe. Your Time.
@@ -487,6 +499,16 @@ export const DeskQuickLogger: React.FC<DeskQuickLoggerProps> = ({
         )}
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {!isCosmicTheme && (
+            <ActivityStreakButton
+              currentStreak={currentStreak}
+              highestStreak={highestStreak ?? currentStreak}
+              unit="d"
+              activityName="Desk Focus"
+              isPearl={isPearlTheme}
+              compact
+            />
+          )}
           {/* Quick Undo last entry button if present */}
           {lastLoggedEntry && onUndoEntry && (
             <button

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { playBreakExhaustedAlert, playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { formatLocalYMD } from '../lib/sessionRollover';
 import { getModeBreakRuleInfo, StudyGameModesState } from '../lib/studyGameModes';
+import { ActivityStreakButton } from './ActivityStreakButton';
 
 interface BreakBankCardProps {
   usedBreakMinutesToday: number;
@@ -30,6 +31,8 @@ interface BreakBankCardProps {
     assignedDate?: string;
   }) => void;
   onOpenProgress?: () => void;
+  currentStreak?: number;
+  highestStreak?: number;
 }
 
 const BREAK_DURATION_CHIPS = [10, 15, 20, 30, 45, 60];
@@ -76,6 +79,8 @@ export const BreakBankCard: React.FC<BreakBankCardProps> = ({
   onDiscardBreak,
   onLogPastBreak,
   onOpenProgress,
+  currentStreak = 0,
+  highestStreak,
 }) => {
   const breakInfo = studyGameState ? getModeBreakRuleInfo(studyGameState) : null;
   const usesTwoHourBank = !breakInfo || breakInfo.appliesTwoHourCap;
@@ -227,6 +232,14 @@ export const BreakBankCard: React.FC<BreakBankCardProps> = ({
             </h3>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs font-mono tabular-nums text-zinc-400 max-w-full ml-auto">
+            <ActivityStreakButton
+              currentStreak={currentStreak}
+              highestStreak={highestStreak ?? currentStreak}
+              unit="d"
+              activityName="Break"
+              isPearl={isPearlTheme}
+              compact
+            />
             <span className="hidden sm:inline">
               {usesTwoHourBank
                 ? `${Math.round(totalUsedSeconds / 60)}m / 120m`

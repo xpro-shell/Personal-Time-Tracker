@@ -1,6 +1,5 @@
-import { ArrowLeftRight, ChevronDown, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, CalendarRange, CheckSquare, ChevronDown, ListChecks, TrendingDown, TrendingUp } from 'lucide-react';
 import React, { useState } from 'react';
-import { getHabitProgressOnDate } from '../lib/habitMatching';
 import {
   formatHabitModeLabel,
   formatHabitModeUnitPhrase,
@@ -12,9 +11,13 @@ import {
 } from '../lib/habitModes';
 import {
   ActivityFilterId,
+  formatComparisonBadgeText,
   formatHoursDecimal,
+  formatMetricDelta,
   formatMinutesHm,
+  formatNumberCompact,
   ProgressBucket,
+  ProgressMetricKind,
   ProgressSeriesResult,
   ProgressTemplateId,
   ProgressTimeframe,
@@ -32,6 +35,7 @@ interface ActivityProgressChartProps {
   onSelectBucket: (bucket: ProgressBucket) => void;
   onSelectActivity?: (activityId: ActivityFilterId) => void;
   onChangeTimeframe?: (tf: ProgressTimeframe) => void;
+  onNavigateToActivity?: (activityId: ActivityFilterId) => void;
   compact?: boolean;
   isCosmicTheme?: boolean;
   isPearlTheme?: boolean;
@@ -61,11 +65,41 @@ export const PROGRESS_TEMPLATES: Array<{
   },
 ];
 
-function formatBucketValue(minutes: number, timeframe: ProgressTimeframe): string {
+function formatDurationBucketValue(minutes: number, timeframe: ProgressTimeframe): string {
   if (minutes <= 0) return '0m';
   if (timeframe === 'hours') return `${minutes}m`;
   if (minutes < 60) return `${minutes}m`;
   return formatHoursDecimal(minutes);
+}
+
+function formatBarTopValue(
+  bucket: ProgressBucket,
+  metricKind: ProgressMetricKind,
+  timeframe: ProgressTimeframe,
+  targetFrequency: 'daily' | 'weekly'
+): string {
+  const hasAny = bucket.value > 0 || bucket.minutes > 0 || bucket.eventCount > 0;
+  if (!hasAny) return '';
+  if (metricKind === 'duration') {
+    return formatDurationBucketValue(bucket.minutes, timeframe);
+  }
+  if (metricKind === 'counter') {
+    return formatNumberCompact(bucket.value);
+  }
+  if (metricKind === 'tick') {
+    if (timeframe === 'hours') {
+      return `${bucket.eventCount}x`;
+    }
+    if (timeframe === 'week' || (targetFrequency === 'weekly' && timeframe === 'weeks')) {
+      return bucket.eventCount > 1 ? `${bucket.eventCount}x` : '✓';
+    }
+    return `${bucket.value}/${bucket.targetValue}`;
+  }
+  if (metricKind === 'subhabits') {
+    const pct = bucket.subHabitPct ?? bucket.value;
+    return `${pct}%`;
+  }
+  return `${bucket.eventCount}x`;
 }
 
 function addDaysToYmd(ymd: string, deltaDays: number): string {
@@ -105,10 +139,11 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
   timeframe,
   template = 'clean-bars',
   habits = [],
-  entries = [],
   selectedBucketKey,
   onSelectBucket,
   onSelectActivity,
+  onChangeTimeframe,
+  onNavigateToActivity,
   compact = false,
   isCosmicTheme = false,
   isPearlTheme = false,
@@ -117,9 +152,73 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
 }) => {
   const [conversionNoteOpen, setConversionNoteOpen] = useState(false);
 
-  const { activity, buckets, maxBucketMinutes, activityCards, activityMatrix } = series;
-  const targetRefMins = buckets[0]?.targetMinutes || 60;
-  const chartCeilingMins = Math.max(targetRefMins, maxBucketMinutes, 60);
+  const {
+    activity,
+    effectiveMetricKind,
+    targetFrequency,
+    unitLabel,
+    buckets,
+    maxBucketValue,
+    activityCards,
+    activityMatrix,
+    periodComparison,
+    mixedActivities,
+  } = series;
+
+  const isNonTimedKind = effectiveMetricKind !== 'duration';
+  const showWeeklyBannerTarget =
+    targetFrequency === 'weekly' && (timeframe === 'hours' || timeframe === 'week');
+
+  // Scale reference for bar height + optional dashed goal guide line
+  const rawBucketTarget = buckets[0]?.targetValue || 60;
+  let goalLineValue: number | null = null;
+  let goalLineLabel = '';
+  let chartCeilingVal = Math.max(1, maxBucketValue);
+
+  if (effectiveMetricKind === 'duration') {
+    if (showWeeklyBannerTarget && timeframe === 'week') {
+      const avgDaily = Math.max(15, Math.round((activity.weeklyTargetMinutes || rawBucketTarget) / 7));
+      goalLineValue = avgDaily;
+      goalLineLabel = `Weekly goal ${formatMinutesHm(activity.weeklyTargetMinutes || rawBucketTarget)} (~${formatMinutesHm(avgDaily)}/d)`;
+      chartCeilingVal = Math.max(avgDaily, maxBucketValue, 60);
+    } else {
+      goalLineValue = timeframe === 'hours' ? 60 : buckets[0]?.targetMinutes || 60;
+      goalLineLabel =
+        timeframe === 'hours' ? '60m' : `Goal ${formatMinutesHm(goalLineValue)}`;
+      chartCeilingVal = Math.max(goalLineValue, maxBucketValue, 60);
+    }
+  } else if (effectiveMetricKind === 'counter') {
+    if (timeframe === 'hours') {
+      goalLineValue = null;
+      chartCeilingVal = Math.max(1, maxBucketValue);
+    } else if (showWeeklyBannerTarget) {
+      const weeklyTotalGoal = Math.max(1, activity.dailyTargetCount || rawBucketTarget);
+      const pace = Math.max(1, Math.round(weeklyTotalGoal / 7));
+      goalLineValue = pace;
+      goalLineLabel = `Weekly goal ${weeklyTotalGoal.toLocaleString('en-US')} ${unitLabel}`;
+      chartCeilingVal = Math.max(pace, maxBucketValue, 1);
+    } else {
+      goalLineValue = rawBucketTarget;
+      goalLineLabel = `Goal ${rawBucketTarget.toLocaleString('en-US')} ${unitLabel}`;
+      chartCeilingVal = Math.max(rawBucketTarget, maxBucketValue, 1);
+    }
+  } else if (effectiveMetricKind === 'tick') {
+    goalLineValue = timeframe === 'hours' ? null : rawBucketTarget;
+    goalLineLabel =
+      rawBucketTarget === 1
+        ? targetFrequency === 'weekly'
+          ? 'Goal 1 wk'
+          : 'Goal 1d'
+        : `Goal ${rawBucketTarget} ${targetFrequency === 'weekly' ? 'wks' : 'days'}`;
+    chartCeilingVal = Math.max(goalLineValue || 1, maxBucketValue, 1);
+  } else if (effectiveMetricKind === 'subhabits') {
+    goalLineValue = 100;
+    goalLineLabel = 'Goal 100% steps';
+    chartCeilingVal = 100;
+  } else {
+    goalLineValue = null;
+    chartCeilingVal = Math.max(1, maxBucketValue);
+  }
 
   const effectiveNow = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
   const nowDateObj = new Date(effectiveNow);
@@ -130,7 +229,6 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
   const nowYearKey = String(nowDateObj.getFullYear());
   const isViewingTodayHours = timeframe === 'hours' && effectiveViewDate === todayYmd;
 
-  // Conversion history metadata if currently viewing a specific habit
   const selectedHabit = activity.id.startsWith('habit:')
     ? habits.find((h) => h.id === activity.id.slice(6))
     : undefined;
@@ -153,11 +251,6 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
     selectedHabit && hasConversionHistory
       ? getHabitModeChangesInRange(selectedHabit, visibleStartYmd, visibleEndYmd)
       : [];
-
-  const nonTimedHabitProgress =
-    selectedHabit && (currentHabitMode === 'tick' || currentHabitMode === 'counter') && entries.length > 0
-      ? getHabitProgressOnDate(selectedHabit, entries, effectiveViewDate, habits, null, effectiveNow)
-      : null;
 
   const isBucketUpcoming = (bucket: ProgressBucket): boolean => {
     if (!isViewingTodayHours) return false;
@@ -208,6 +301,47 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
         )
       : [];
 
+  // Descriptive subtitle explaining exactly what is being measured + units + goal
+  const measurementContextText = (() => {
+    if (activity.id === 'all') {
+      const hasNonTimed = mixedActivities.some((m) => m.metricKind !== 'duration');
+      if (effectiveMetricKind === 'events') {
+        return 'Measuring logged habit events & check-ins (no timed duration recorded)';
+      }
+      return hasNonTimed
+        ? 'Measuring timed hours (min/hrs) · Non-timed habits listed separately in native units'
+        : 'Measuring combined timed hours across enabled activities (minutes / hours)';
+    }
+    if (effectiveMetricKind === 'counter') {
+      const freqWord = targetFrequency === 'weekly' ? 'Weekly' : 'Daily';
+      const targetAmt = (activity.dailyTargetCount || 1).toLocaleString('en-US');
+      return `Measuring quantity (${unitLabel}) · ${freqWord} goal: ${targetAmt} ${unitLabel}`;
+    }
+    if (effectiveMetricKind === 'tick') {
+      return targetFrequency === 'weekly'
+        ? 'Measuring weekly check-offs & completion frequency (Goal: 1 check-off / week)'
+        : 'Measuring completed days & check-off count (Goal: 1 check-off / day)';
+    }
+    if (effectiveMetricKind === 'subhabits') {
+      const totalSteps = activity.subHabitCount || series.subHabitTotal || 0;
+      const freqWord = targetFrequency === 'weekly' ? 'Weekly' : 'Daily';
+      return `Measuring sub-habit routine steps (${totalSteps} steps · ${freqWord} completion %)`;
+    }
+    if (effectiveMetricKind === 'events') {
+      return 'Measuring logged entries & active days (no timed duration recorded)';
+    }
+    if (targetFrequency === 'weekly' && activity.weeklyTargetMinutes) {
+      return `Measuring timed hours · Weekly quota: ${formatMinutesHm(activity.weeklyTargetMinutes)}`;
+    }
+    return `Measuring timed hours · Daily goal: ${formatMinutesHm(activity.dailyTargetMinutes)}`;
+  })();
+
+  const cmpBadgeText = formatComparisonBadgeText({
+    status: periodComparison.comparisonStatus,
+    pctChange: periodComparison.pctChange,
+    direction: periodComparison.direction,
+  });
+
   const renderConversionDisclosureBanner = () => {
     if (!hasConversionHistory || !latestSwitch || !selectedHabit) return null;
     const toggleLabel =
@@ -256,20 +390,20 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
             <span className="font-semibold text-emerald-300">
               {formatHabitModeLabel(latestSwitch.to)}
             </span>
-            . Past logged hours remain intact on earlier days.
+            . Past logs stay intact in their original tracking method.
           </div>
         )}
       </div>
     );
   };
 
-  // Growth Cards Template View
+  // Growth Cards Template View (works natively across ALL tracking modes & timeframes)
   if (template === 'growth-cards') {
     const cardsToRender = activityCards || [];
     if (cardsToRender.length === 0) {
       return (
         <div
-          className={`py-10 px-4 text-center rounded-xl border space-y-1.5 ${
+          className={`py-10 px-4 text-center rounded-xl border space-y-2.5 ${
             isPearlTheme
               ? 'bg-[var(--surface-well)] border-[#f0e2e9]'
               : isCosmicTheme
@@ -279,38 +413,87 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
         >
           <p className="text-sm font-medium text-zinc-200">No activities enabled to display</p>
           <p className="text-xs font-sans text-zinc-400">
-            Enable an activity or add a custom habit in Settings.
+            Enable an activity in Settings or add a custom habit on the Desk tab.
           </p>
+          {onNavigateToActivity && (
+            <button
+              type="button"
+              onClick={() => onNavigateToActivity(activity.id)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-400/15 border border-cyan-400/45 text-cyan-200 hover:bg-cyan-400/25 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Go to Desk</span>
+            </button>
+          )}
         </div>
       );
     }
 
     return (
       <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-sans text-zinc-400">
+          <span>
+            Each card shows its own real unit and pace · {timeframe === 'hours' ? 'Daily view' : timeframe === 'week' ? 'Mon–Sun week' : timeframe === 'weeks' ? '8-week window' : timeframe === 'months' ? '12-month window' : 'Yearly view'}
+          </span>
+        </div>
+
         {hasConversionHistory && renderConversionDisclosureBanner()}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {cardsToRender.map((card) => {
             const isSelectedCard = card.activity.id === activity.id;
-            const matchedHabit = card.activity.id.startsWith('habit:')
+            const matchedCardHabit = card.activity.id.startsWith('habit:')
               ? habits.find((h) => h.id === card.activity.id.slice(6))
               : undefined;
-            const cardHabitMode = matchedHabit ? getEffectiveHabitMode(matchedHabit) : 'timed';
-            const cardHistory = sanitizeHabitModeHistory(matchedHabit?.modeHistory);
+            const cardHistory = sanitizeHabitModeHistory(matchedCardHabit?.modeHistory);
             const cardSwitch = cardHistory[cardHistory.length - 1];
-            const isNonTimedHabit = cardHabitMode === 'tick' || cardHabitMode === 'counter';
-            const nonTimedProg =
-              matchedHabit && isNonTimedHabit && entries.length > 0
-                ? getHabitProgressOnDate(matchedHabit, entries, effectiveViewDate, habits, null, effectiveNow)
-                : null;
+            const cardFreq = card.activity.targetFrequency || 'daily';
+            const cardBarPct = Math.min(100, Math.max(0, card.pct));
+            const cardCmpText = formatComparisonBadgeText({
+              status: card.comparisonStatus,
+              pctChange: card.pctChange,
+              direction: card.direction,
+            });
 
-            const cardBarPct = nonTimedProg
-              ? cardHabitMode === 'tick'
-                ? nonTimedProg.completed
-                  ? 100
-                  : 0
-                : Math.min(100, Math.round((nonTimedProg.completedCount / Math.max(1, nonTimedProg.targetCount)) * 100))
-              : Math.min(100, Math.max(0, card.pct));
+            const leftFooterLabel = (() => {
+              if (card.metricKind === 'tick') {
+                if (timeframe === 'hours' && cardFreq === 'daily') {
+                  return card.eventCount > 1
+                    ? `${card.eventCount} check-offs today`
+                    : card.currentValue > 0
+                    ? 'Checked off today'
+                    : 'Not checked today';
+                }
+                return card.eventCount > card.daysHit
+                  ? `${card.daysHit}/${card.totalDays}${cardFreq === 'weekly' && timeframe !== 'week' && timeframe !== 'hours' ? 'w' : 'd'} · ${card.eventCount} logs`
+                  : `${card.daysHit} / ${card.totalDays} ${cardFreq === 'weekly' && timeframe !== 'week' && timeframe !== 'hours' ? 'wks' : 'days'} hit`;
+              }
+              if (card.metricKind === 'subhabits') {
+                return card.subHabitTotal
+                  ? `${card.subHabitDone}/${card.subHabitTotal} steps (${cardBarPct}%)`
+                  : `${card.subHabitDone || 0} steps logged`;
+              }
+              if (card.metricKind === 'counter') {
+                return `${cardBarPct}% · ${card.eventCount} log${card.eventCount === 1 ? '' : 's'}`;
+              }
+              if (card.metricKind === 'events') {
+                return `${card.daysHit} active day${card.daysHit === 1 ? '' : 's'}`;
+              }
+              return `${card.daysHit} / ${card.totalDays}d hit`;
+            })();
+
+            const rightTargetLabel =
+              card.metricKind === 'tick'
+                ? cardFreq === 'weekly'
+                  ? 'Weekly tick'
+                  : 'Daily tick'
+                : card.metricKind === 'subhabits'
+                ? cardFreq === 'weekly'
+                  ? 'Weekly routine'
+                  : 'Daily routine'
+                : card.metricKind === 'events'
+                ? 'Logged events'
+                : `/ ${card.formattedTarget}`;
 
             return (
               <button
@@ -356,25 +539,13 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                 {/* Primary Value Row */}
                 <div className="flex items-baseline justify-between gap-2">
                   <span
-                    className="font-mono text-lg font-bold tabular-nums leading-none"
+                    className="font-mono text-lg font-bold tabular-nums leading-none truncate"
                     style={{ color: card.activity.colorHex }}
                   >
-                    {nonTimedProg
-                      ? cardHabitMode === 'counter'
-                        ? `${nonTimedProg.completedCount.toLocaleString()} ${matchedHabit?.unitLabel || 'units'}`
-                        : nonTimedProg.completed
-                        ? 'Done'
-                        : 'Pending'
-                      : formatMinutesHm(card.currentMinutes)}
+                    {card.formattedCurrent}
                   </span>
-                  <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
-                    {nonTimedProg
-                      ? cardHabitMode === 'counter'
-                        ? `/ ${nonTimedProg.targetCount.toLocaleString()} ${matchedHabit?.unitLabel || 'units'}`
-                        : nonTimedProg.frequency === 'weekly'
-                        ? 'Weekly tick'
-                        : 'Daily tick'
-                      : `Target ${formatMinutesHm(card.targetMinutes)}`}
+                  <span className="text-[11px] font-mono text-zinc-400 tabular-nums shrink-0">
+                    {rightTargetLabel}
                   </span>
                 </div>
 
@@ -383,7 +554,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                   <div
                     className="h-full rounded-full progress-stripe-overlay transition-all duration-300"
                     style={{
-                      width: `${Math.min(100, Math.max(0, cardBarPct))}%`,
+                      width: `${cardBarPct}%`,
                       backgroundColor: card.activity.colorHex,
                     }}
                   />
@@ -391,41 +562,28 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
 
                 {/* Footer Row */}
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-400 tabular-nums">
-                  {nonTimedProg ? (
-                    <span>
-                      {cardSwitch
-                        ? `Past timed: ${formatMinutesHm(card.currentMinutes)}`
-                        : cardHabitMode === 'counter'
-                        ? `${cardBarPct}% of ${nonTimedProg.frequency} goal`
-                        : nonTimedProg.completed
-                        ? 'Completed'
-                        : 'Not done yet'}
-                    </span>
-                  ) : (
-                    <span>
-                      {card.daysHit} / {card.totalDays}d hit
-                    </span>
-                  )}
+                  <span className="truncate">{leftFooterLabel}</span>
 
-                  {!isNonTimedHabit && card.currentMinutes > 0 && (
-                    <span
-                      className={`inline-flex items-center gap-0.5 font-semibold ${
-                        card.direction === 'up'
-                          ? 'text-emerald-400'
-                          : card.direction === 'down'
-                          ? 'text-rose-400'
-                          : 'text-zinc-400'
-                      }`}
-                    >
-                      {card.direction === 'up' && <TrendingUp className="w-3 h-3" />}
-                      {card.direction === 'down' && <TrendingDown className="w-3 h-3" />}
-                      <span>
-                        {card.pctChange === null
-                          ? 'New'
-                          : `${card.pctChange > 0 ? '+' : ''}${card.pctChange}%`}
-                      </span>
-                    </span>
-                  )}
+                  <span
+                    title={`${cardCmpText} (${card.comparisonLabel})`}
+                    className={`inline-flex items-center gap-0.5 font-semibold shrink-0 ${
+                      card.comparisonStatus === 'insufficient'
+                        ? 'text-zinc-500'
+                        : card.direction === 'up'
+                        ? 'text-emerald-400'
+                        : card.direction === 'down'
+                        ? 'text-rose-400'
+                        : 'text-zinc-400'
+                    }`}
+                  >
+                    {card.comparisonStatus !== 'insufficient' && card.direction === 'up' && (
+                      <TrendingUp className="w-3 h-3" />
+                    )}
+                    {card.comparisonStatus !== 'insufficient' && card.direction === 'down' && (
+                      <TrendingDown className="w-3 h-3" />
+                    )}
+                    <span>{cardCmpText}</span>
+                  </span>
                 </div>
               </button>
             );
@@ -444,7 +602,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
     if (rows.length === 0 || cols.length === 0) {
       return (
         <div
-          className={`py-10 px-4 text-center rounded-xl border space-y-1.5 ${
+          className={`py-10 px-4 text-center rounded-xl border space-y-2.5 ${
             isPearlTheme
               ? 'bg-[var(--surface-well)] border-[#f0e2e9]'
               : isCosmicTheme
@@ -454,8 +612,18 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
         >
           <p className="text-sm font-medium text-zinc-200">No matrix data in this view</p>
           <p className="text-xs font-sans text-zinc-400">
-            Try switching timeframes or logging an activity first.
+            Try switching timeframes or logging an activity on the Desk tab first.
           </p>
+          {onNavigateToActivity && (
+            <button
+              type="button"
+              onClick={() => onNavigateToActivity(activity.id)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-400/15 border border-cyan-400/45 text-cyan-200 hover:bg-cyan-400/25 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Go to Desk</span>
+            </button>
+          )}
         </div>
       );
     }
@@ -467,6 +635,12 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
       3: '0.76',
       4: '1',
     };
+
+    const matrixCmpText = formatComparisonBadgeText({
+      status: matrix.periodComparison.status,
+      pctChange: matrix.periodComparison.pctChange,
+      direction: matrix.periodComparison.direction,
+    });
 
     return (
       <div className="space-y-3">
@@ -483,22 +657,23 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
         >
           {/* Matrix Header Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-white">{matrix.scopeLabel} Density Matrix</span>
-              {matrix.periodComparison.pctChange !== null && (
-                <span
-                  className={`text-[11px] font-mono px-1.5 py-0.5 rounded border ${
-                    matrix.periodComparison.direction === 'up'
-                      ? 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10'
-                      : matrix.periodComparison.direction === 'down'
-                      ? 'text-rose-300 border-rose-500/35 bg-rose-500/10'
-                      : 'text-zinc-400 border-zinc-700 bg-zinc-900/60'
-                  }`}
-                >
-                  {matrix.periodComparison.pctChange > 0 ? '+' : ''}
-                  {matrix.periodComparison.pctChange}% vs {matrix.periodComparison.label}
-                </span>
-              )}
+              <span
+                className={`text-[11px] font-mono px-1.5 py-0.5 rounded border ${
+                  matrix.periodComparison.status === 'insufficient'
+                    ? 'text-zinc-400 border-zinc-700 bg-zinc-900/60'
+                    : matrix.periodComparison.direction === 'up'
+                    ? 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10'
+                    : matrix.periodComparison.direction === 'down'
+                    ? 'text-rose-300 border-rose-500/35 bg-rose-500/10'
+                    : 'text-zinc-400 border-zinc-700 bg-zinc-900/60'
+                }`}
+              >
+                {matrix.periodComparison.status === 'insufficient'
+                  ? `Not enough data (${matrix.periodComparison.label})`
+                  : `${matrixCmpText} vs ${matrix.periodComparison.label}`}
+              </span>
             </div>
 
             <div className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-400">
@@ -521,7 +696,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
 
           {/* Scrollable Grid */}
           <div className="overflow-x-auto pb-1">
-            <div className="min-w-[520px] space-y-1.5">
+            <div className="min-w-[540px] space-y-1.5">
               {/* Column Header Row */}
               <div className="flex items-center gap-2">
                 <div className="w-32 sm:w-36 shrink-0 text-[10px] font-mono text-zinc-500 uppercase tracking-wider">
@@ -545,7 +720,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                     </div>
                   ))}
                 </div>
-                <div className="w-16 shrink-0 text-right text-[10px] font-mono text-zinc-500 uppercase tracking-wider">
+                <div className="w-20 shrink-0 text-right text-[10px] font-mono text-zinc-500 uppercase tracking-wider">
                   Total
                 </div>
               </div>
@@ -598,6 +773,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                       {row.cells.map((cell, cIdx) => {
                         const col = cols[cIdx];
                         const matchingBucket = buckets.find((b) => b.key === col?.key);
+                        const cellTitle = `${row.activity.label} · ${col?.subLabel || cell.key}: ${cell.formattedValue}${cell.pct > 0 && row.metricKind !== 'subhabits' ? ` (${cell.pct}%)` : ''}`;
                         return (
                           <button
                             key={cell.key}
@@ -606,7 +782,8 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                               onSelectActivity?.(row.activity.id);
                               if (matchingBucket) onSelectBucket(matchingBucket);
                             }}
-                            title={`${row.activity.label} · ${col?.subLabel || cell.key}: ${formatMinutesHm(cell.minutes)}`}
+                            title={cellTitle}
+                            aria-label={cellTitle}
                             className={`h-4 sm:h-5 rounded-[4px] border transition-transform hover:scale-105 cursor-pointer ${
                               col?.isCurrent
                                 ? 'border-cyan-400/70'
@@ -625,8 +802,8 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                       })}
                     </div>
 
-                    <div className="w-16 shrink-0 text-right font-mono text-[11px] font-semibold text-zinc-200 tabular-nums">
-                      {formatMinutesHm(row.totalMinutes)}
+                    <div className="w-20 shrink-0 text-right font-mono text-[11px] font-semibold text-zinc-200 tabular-nums truncate">
+                      {row.totalFormatted}
                     </div>
                   </div>
                 );
@@ -638,11 +815,31 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
     );
   }
 
-  // Minimal Bars Empty State (aware of converted or non-timed habits)
-  if (buckets.length === 0 || series.totalMinutes === 0) {
+  // Minimal Bars Empty State (when zero time, zero units, and zero logged events exist in period)
+  const hasAnyChartData =
+    buckets.length > 0 &&
+    (series.totalMinutes > 0 || series.totalValue > 0 || series.totalEvents > 0);
+
+  if (!hasAnyChartData) {
+    const emptyHeadline =
+      effectiveMetricKind === 'counter'
+        ? `No ${unitLabel} logged for ${activity.label} in this period`
+        : effectiveMetricKind === 'tick'
+        ? `No check-offs recorded for ${activity.label} yet`
+        : effectiveMetricKind === 'subhabits'
+        ? `No sub-habit steps checked for ${activity.label} yet`
+        : `No ${activity.id === 'all' ? 'activity' : activity.label} data logged in this period`;
+
+    const emptyDetail =
+      selectedHabit
+        ? targetFrequency === 'weekly'
+          ? `${selectedHabit.name} is set to a weekly ${formatHabitModeLabel(currentHabitMode).toLowerCase()} goal. Log it on the Desk tab or widen the range to 8 Weeks.`
+          : `${selectedHabit.name} tracks as ${formatHabitModeLabel(currentHabitMode)}. Log progress on the Desk tab or inspect another date.`
+        : 'Switch dates, widen the timeframe, or log a block on the Desk tab.';
+
     return (
       <div
-        className={`py-8 px-4 text-center rounded-xl border space-y-2.5 ${
+        className={`py-8 px-4 text-center rounded-xl border space-y-3 ${
           isPearlTheme
             ? 'bg-[var(--surface-well)] border-[#f0e2e9]'
             : isCosmicTheme
@@ -650,33 +847,50 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
             : 'bg-[var(--surface-well)] border-zinc-800/85'
         }`}
       >
-        {nonTimedHabitProgress ? (
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-xs font-mono text-emerald-400">
-              <Sparkles className="w-3.5 h-3.5" />
+        <div className="space-y-1.5 max-w-md mx-auto">
+          <p className="text-sm font-semibold text-zinc-200">{emptyHeadline}</p>
+          <p className="text-xs font-sans text-zinc-400 leading-relaxed">{emptyDetail}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+          {onNavigateToActivity && (
+            <button
+              type="button"
+              onClick={() => onNavigateToActivity(activity.id)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-400/15 border border-cyan-400/45 text-cyan-200 hover:bg-cyan-400/25 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
               <span>
-                {currentHabitMode === 'counter'
-                  ? `Counter · ${nonTimedHabitProgress.completedCount.toLocaleString()} / ${nonTimedHabitProgress.targetCount.toLocaleString()} ${selectedHabit?.unitLabel || 'units'}`
-                  : nonTimedHabitProgress.completed
-                  ? 'Tick check-off completed'
-                  : 'Tick habit · 0 timed minutes'}
+                {selectedHabit
+                  ? `Back to ${selectedHabit.name}`
+                  : activity.id === 'all'
+                  ? 'Go to Desk'
+                  : `Back to ${activity.shortLabel}`}
               </span>
-            </div>
-            <p className="text-sm font-medium text-zinc-200">
-              {selectedHabit?.name} tracks as {formatHabitModeLabel(currentHabitMode)}
-            </p>
-            <p className="text-xs font-sans text-zinc-400">
-              Non-timed logs record 0 timed hours so daily time graphs stay accurate. Switch to Growth Cards or Week view to see history.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            <p className="text-sm font-medium text-zinc-200">No time logged in this period</p>
-            <p className="text-xs font-sans text-zinc-400">
-              Switch dates, pick All Activities, or track time on the Desk tab.
-            </p>
-          </div>
-        )}
+            </button>
+          )}
+
+          {onChangeTimeframe && (timeframe === 'hours' || timeframe === 'week') && (
+            <button
+              type="button"
+              onClick={() => onChangeTimeframe('weeks')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900/75 border border-zinc-700/80 text-zinc-200 hover:border-zinc-500 transition-colors cursor-pointer"
+            >
+              <CalendarRange className="w-3.5 h-3.5" />
+              <span>View 8 Weeks</span>
+            </button>
+          )}
+
+          {onSelectActivity && activity.id !== 'all' && (
+            <button
+              type="button"
+              onClick={() => onSelectActivity('all')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900/75 border border-zinc-700/80 text-zinc-300 hover:border-zinc-500 transition-colors cursor-pointer"
+            >
+              <span>All Activities</span>
+            </button>
+          )}
+        </div>
 
         {hasConversionHistory && (
           <div className="pt-1 flex flex-col items-center">
@@ -689,9 +903,46 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
 
   const barAreaHeight = timeframe === 'hours' ? (compact ? 116 : 138) : compact ? 140 : 185;
 
+  const activeBucketFormattedDelta =
+    activeBucket && activeBucket.vsPrevDiffMins !== null && activeBucket.comparisonStatus === 'comparable'
+      ? formatMetricDelta(
+          activeBucket.vsPrevDiffMins,
+          effectiveMetricKind,
+          unitLabel,
+          targetFrequency
+        )
+      : null;
+
   return (
     <div className="space-y-3">
-      {/* Calm Selected Bucket Line + Legend + Conversion Pill */}
+      {/* Measurement Clarity Header + Equivalent Period Comparison */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="flex items-center gap-1.5 text-[11px] font-sans text-zinc-400">
+          {effectiveMetricKind === 'subhabits' ? (
+            <ListChecks className="w-3.5 h-3.5 shrink-0" style={{ color: activity.colorHex }} />
+          ) : effectiveMetricKind === 'tick' ? (
+            <CheckSquare className="w-3.5 h-3.5 shrink-0" style={{ color: activity.colorHex }} />
+          ) : null}
+          <span>{measurementContextText}</span>
+        </div>
+
+        <span
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono tabular-nums ${
+            periodComparison.comparisonStatus === 'insufficient'
+              ? 'border-zinc-800 bg-zinc-900/60 text-zinc-400'
+              : periodComparison.direction === 'up'
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+              : periodComparison.direction === 'down'
+              ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+              : 'border-zinc-700 bg-zinc-900/60 text-zinc-300'
+          }`}
+        >
+          <span>{periodComparison.comparisonLabel}:</span>
+          <span className="font-semibold">{cmpBadgeText}</span>
+        </span>
+      </div>
+
+      {/* Selected Bucket Line + Legend + Breakdown */}
       {activeBucket && (
         <div
           className={`flex flex-col gap-2 px-4 py-3 rounded-xl border text-xs transition-colors ${
@@ -720,7 +971,31 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                 <span className="font-mono font-medium text-zinc-400">Upcoming</span>
               ) : (
                 <span className="font-mono font-bold tabular-nums" style={{ color: activity.colorHex }}>
-                  {formatMinutesHm(activeBucket.minutes)}
+                  {activeBucket.valueLabel}
+                </span>
+              )}
+
+              {!activeIsUpcoming &&
+                isNonTimedKind &&
+                activeBucket.targetValue > 0 &&
+                effectiveMetricKind === 'counter' && (
+                  <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                    of {activeBucket.targetValue.toLocaleString('en-US')} {unitLabel} ({activeBucket.pctOfTarget}%)
+                  </span>
+                )}
+
+              {!activeIsUpcoming &&
+                effectiveMetricKind === 'duration' &&
+                activity.id === 'all' &&
+                activeBucket.nonTimedEventCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-400/35 text-[10px] font-mono text-purple-200 tabular-nums">
+                    +{activeBucket.nonTimedEventCount} habit check-in{activeBucket.nonTimedEventCount === 1 ? '' : 's'}
+                  </span>
+                )}
+
+              {activeBucketFormattedDelta && (
+                <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
+                  ({activeBucketFormattedDelta})
                 </span>
               )}
 
@@ -764,7 +1039,7 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                 </div>
               )}
 
-              {/* Tiny Legend: Selected & Today */}
+              {/* Legend: Selected & Today */}
               <div className="flex items-center gap-3 text-[11px] font-mono text-zinc-400 shrink-0">
                 <span className="inline-flex items-center gap-1.5">
                   <span
@@ -795,18 +1070,18 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
           timeframe === 'hours' ? (compact ? 'pt-5' : 'pt-6') : compact ? 'pt-6' : 'pt-7'
         }`}
       >
-        {/* Faint 60m / Goal guide line */}
-        {chartCeilingMins > 0 && (
+        {/* Goal guide line in native metric */}
+        {goalLineValue !== null && goalLineValue > 0 && chartCeilingVal > 0 && (
           <div
             className="pointer-events-none absolute left-4 right-4 border-t border-dashed border-zinc-700/75 z-0 flex justify-end"
             style={{
               bottom: `${
-                44 + Math.min(1, targetRefMins / chartCeilingMins) * barAreaHeight
+                44 + Math.min(1, goalLineValue / chartCeilingVal) * barAreaHeight
               }px`,
             }}
           >
-            <span className="text-[10px] font-mono text-zinc-400 bg-[var(--surface-well)] px-1.5 -mt-2.5 rounded">
-              {timeframe === 'hours' ? '60m' : `Goal ${formatMinutesHm(targetRefMins)}`}
+            <span className="text-[10px] font-mono text-zinc-400 bg-[var(--surface-well)] px-1.5 -mt-2.5 rounded tabular-nums">
+              {goalLineLabel}
             </span>
           </div>
         )}
@@ -829,13 +1104,20 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
             const upcoming = isBucketUpcoming(bucket);
             const isToday = isBucketToday(bucket);
             const isSelected = activeBucket?.key === bucket.key;
+            const hasBarValue = bucket.value > 0 || bucket.eventCount > 0;
+            const barValueForHeight =
+              bucket.value > 0 ? bucket.value : bucket.eventCount > 0 ? 1 : 0;
             const heightPct =
-              bucket.minutes > 0
-                ? Math.max(7, Math.round((bucket.minutes / chartCeilingMins) * 100))
+              barValueForHeight > 0
+                ? Math.max(8, Math.min(100, Math.round((barValueForHeight / Math.max(1, chartCeilingVal)) * 100)))
                 : upcoming
                 ? 4
                 : 3;
-            const isAll = activity.id === 'all' && bucket.minutes > 0;
+
+            const isAllStacked =
+              activity.id === 'all' &&
+              effectiveMetricKind === 'duration' &&
+              bucket.minutes > 0;
             const total = Math.max(1, bucket.minutes);
             const hourNum = bucket.key.startsWith('h_') ? Number(bucket.label) : -1;
             const compactHourRange =
@@ -857,11 +1139,21 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                 ? ` · Switched ${formatHabitModeLabel(bucketSwitches[bucketSwitches.length - 1].from)} → ${formatHabitModeLabel(bucketSwitches[bucketSwitches.length - 1].to)}`
                 : '';
 
+            const nonTimedMixedNote =
+              activity.id === 'all' && bucket.nonTimedEventCount > 0
+                ? ` (+${bucket.nonTimedEventCount} habit logs)`
+                : '';
+
             const barTooltip = upcoming
               ? `${compactHourRange} · Upcoming`
-              : timeframe === 'hours'
-              ? `${compactHourRange} · ${bucket.minutes}m${isToday ? ' · Today' : ''}`
-              : `${bucket.subLabel}: ${formatMinutesHm(bucket.minutes)}${isToday ? ' · Today' : ''}${switchNote}`;
+              : `${timeframe === 'hours' ? compactHourRange : bucket.subLabel}: ${bucket.valueLabel}${nonTimedMixedNote}${isToday ? ' · Today' : ''}${switchNote}`;
+
+            const topLabel = formatBarTopValue(
+              bucket,
+              effectiveMetricKind,
+              timeframe,
+              targetFrequency
+            );
 
             return (
               <button
@@ -877,22 +1169,22 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                 {/* Value label above bar */}
                 <span
                   className={`text-[9px] sm:text-[10px] font-mono tabular-nums transition-opacity leading-none whitespace-nowrap ${
-                    bucket.minutes === 0
+                    !hasBarValue
                       ? 'opacity-0'
                       : isSelected || buckets.length <= 12
                       ? 'opacity-100 text-zinc-200 font-semibold'
                       : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 text-zinc-200 font-semibold'
                   }`}
                 >
-                  {formatBucketValue(bucket.minutes, timeframe)}
+                  {topLabel}
                 </span>
 
-                {/* Bar track: Selected = filled accent colour; Today = outlined emerald ring; both cues shown when identical */}
+                {/* Bar track */}
                 <div
                   className={`w-full max-w-[34px] rounded-t-md transition-all duration-150 overflow-hidden flex flex-col-reverse relative ${
                     upcoming
                       ? 'bg-zinc-900/35 border border-dashed border-zinc-800/60 opacity-50'
-                      : bucket.minutes === 0
+                      : !hasBarValue
                       ? isSelected
                         ? isPearlTheme
                           ? 'bg-[#be123c]/20 border border-[#be123c]/80'
@@ -909,14 +1201,14 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
                   style={{
                     height: `${heightPct}%`,
                     background:
-                      bucket.minutes > 0 && !isAll
+                      hasBarValue && !isAllStacked
                         ? isSelected
                           ? activity.colorHex
                           : `${activity.colorHex}b3`
                         : undefined,
                   }}
                 >
-                  {isAll && (
+                  {isAllStacked && (
                     <>
                       {bucket.breakdown.study > 0 && (
                         <div
@@ -1002,6 +1294,48 @@ export const ActivityProgressChart: React.FC<ActivityProgressChartProps> = ({
           })}
         </div>
       </div>
+
+      {/* Per-Activity Native Breakdown Tray in Mixed ('all') View */}
+      {activity.id === 'all' &&
+        mixedActivities.some((item) => item.metricKind !== 'duration') && (
+          <div
+            className={`px-3.5 py-2.5 rounded-xl border space-y-2 ${
+              isPearlTheme
+                ? 'bg-[var(--surface-well)] border-[#f0e2e9]'
+                : 'bg-[var(--surface-well)] border-zinc-800/85'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              <span>Per-Activity Breakdown (Native Units)</span>
+              <span>Not combined across units</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {mixedActivities.map((item) => (
+                <button
+                  key={item.activity.id}
+                  type="button"
+                  onClick={() => onSelectActivity?.(item.activity.id)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900/75 border border-zinc-800/85 hover:border-cyan-400/50 text-[11px] font-mono transition-colors cursor-pointer"
+                  title={`Filter chart to ${item.activity.label}`}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: item.activity.colorHex }}
+                  />
+                  <span className="font-sans font-medium text-zinc-200">
+                    {item.activity.label}:
+                  </span>
+                  <span className="font-bold tabular-nums" style={{ color: item.activity.colorHex }}>
+                    {item.formattedValue}
+                  </span>
+                  {item.eventCount > 1 && item.metricKind === 'tick' && (
+                    <span className="text-[10px] text-zinc-400">({item.eventCount} logs)</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
     </div>
   );
 };

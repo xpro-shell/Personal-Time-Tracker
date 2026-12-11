@@ -16,12 +16,17 @@ import { DeskQuickLogger } from './components/DeskQuickLogger';
 import { FirstTimeOnboardingModal } from './components/FirstTimeOnboardingModal';
 import { HabitCard } from './components/HabitCard';
 import { IntroAnimation } from './components/IntroAnimation';
+import {
+  KAIRA_PORTRAIT_URL,
+  KairaWeeklyReviewPresentation,
+} from './components/KairaWeeklyReviewPresentation';
 import { LifeShortcodeDrawer } from './components/LifeShortcodeDrawer';
 import { MotivationModal } from './components/MotivationModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PastDayAuditBanner, SubsequentDayTrackedInfo, UnreconciledPastDay } from './components/PastDayAuditBanner';
 import { RobotTutorialModal } from './components/RobotTutorialModal';
 import { ScreenTimeTab } from './components/ScreenTimeTab';
+import { WeeklyReviewTab } from './components/WeeklyReviewTab';
 import { SettingsPanel, SettingsTabId } from './components/SettingsPanel';
 import { SleepTrackerCard } from './components/SleepTrackerCard';
 import { WrapUpSummaryModal } from './components/WrapUpSummaryModal';
@@ -55,6 +60,7 @@ import {
   ActiveDeskTelemetry,
   ActivityFilterId,
   ActivityVisibility,
+  formatMinutesHm,
   ProgressTemplateId,
 } from './lib/progressAnalytics';
 import { VaultOfLostTime } from './components/VaultOfLostTime';
@@ -109,7 +115,13 @@ import {
   reconcileStudyDebtForDate,
   shiftYmd,
 } from './lib/sessionRollover';
-import { computeCurrentStreak } from './lib/streak';
+import {
+  ActivityStreakStats,
+  computeCoreActivityStreakStats,
+  computeCurrentStreak,
+  computeDisciplineStreakStats,
+  computeHabitStreakStats,
+} from './lib/streak';
 import {
   expireOldPendingDecisions,
   normalizePendingStudyDecisions,
@@ -119,6 +131,7 @@ import {
 import {
   evaluateKaizenProgression,
   getActiveModeDisplayMeta,
+  getCustomDailyTargetMinutes,
   getDateNavigatorGoalLabel,
   markModeGuideSeen,
   PomodoroPhase,
@@ -175,8 +188,19 @@ import {
   TimeEntry,
   VaultEntry,
   VaultWeekSummary,
+  WeeklyReviewSnapshot,
+  WeeklyReviewStoreState,
   XpLedgerState,
 } from './types/tracker';
+import {
+  buildCurrentWeekPreviewSnapshot,
+  DEFAULT_WEEKLY_REVIEW_STORE,
+  deleteWeeklyReviewFromStore,
+  markWeeklyReviewSeen,
+  sanitizeWeeklyReviewStore,
+  syncCompletedWeeklyReviews,
+  undoDeleteWeeklyReviewInStore,
+} from './lib/weeklyReview';
 import {
   computeDayPiggybankEstimate,
   PiggybankDayEstimate,
@@ -419,10 +443,11 @@ export default function App() {
   const [entries, setEntries] = useState<TimeEntry[]>(() =>
     readLocalSync<TimeEntry[]>(STORAGE_KEYS.TIME_ENTRIES, [])
   );
-  const derivedStreak = useMemo(
-    () => computeCurrentStreak(entries, activeDate, dayOffDates),
+  const disciplineStreakStats = useMemo(
+    () => computeDisciplineStreakStats(entries, activeDate, dayOffDates),
     [entries, activeDate, dayOffDates]
   );
+  const derivedStreak = disciplineStreakStats.currentStreak;
   const [vaultEntries, setVaultEntries] = useState<VaultEntry[]>(() =>
     readLocalSync<VaultEntry[]>(STORAGE_KEYS.VAULT_ENTRIES, [])
   );
@@ -442,6 +467,30 @@ export default function App() {
       readLocalSync<CustomHabit[]>(STORAGE_KEYS.CUSTOM_HABITS, DEFAULT_HABITS)
     )
   );
+  const sleepStreakStats = useMemo(
+    () => computeCoreActivityStreakStats('sleep', entries, activeDate, { habits }),
+    [entries, activeDate, habits]
+  );
+  const breakStreakStats = useMemo(
+    () => computeCoreActivityStreakStats('break', entries, activeDate, { habits }),
+    [entries, activeDate, habits]
+  );
+  const activityStreaksMap = useMemo<Record<string, ActivityStreakStats>>(() => {
+    const map: Record<string, ActivityStreakStats> = {
+      study: disciplineStreakStats,
+      desk: {
+        ...disciplineStreakStats,
+        scopeLabel: 'Desk Streak',
+      },
+      sleep: sleepStreakStats,
+      break: breakStreakStats,
+      life: computeCoreActivityStreakStats('life', entries, activeDate, { habits }),
+    };
+    for (const habit of habits) {
+      map[`habit:${habit.id}`] = computeHabitStreakStats(habit, entries, activeDate, habits);
+    }
+    return map;
+  }, [disciplineStreakStats, sleepStreakStats, breakStreakStats, entries, activeDate, habits]);
   const [achievements, setAchievements] = useState<AchievementItem[]>(() =>
     readLocalSync<AchievementItem[]>(STORAGE_KEYS.ACHIEVEMENTS, [])
   );
@@ -469,6 +518,15 @@ export default function App() {
       formatLocalYMD(new Date())
     )
   );
+  const [weeklyReviewState, setWeeklyReviewState] = useState<WeeklyReviewStoreState>(() =>
+    sanitizeWeeklyReviewStore(
+      readLocalSync<unknown>(STORAGE_KEYS.WEEKLY_REVIEWS, DEFAULT_WEEKLY_REVIEW_STORE)
+    )
+  );
+  const [activePresentationReview, setActivePresentationReview] =
+    useState<WeeklyReviewSnapshot | null>(null);
+  const [recentlyDeletedReview, setRecentlyDeletedReview] =
+    useState<WeeklyReviewSnapshot | null>(null);
   const activeModeDisplay = useMemo(
     () => getActiveModeDisplayMeta(studyGameState),
     [studyGameState]
@@ -888,6 +946,31 @@ export default function App() {
     }, 60);
   };
 
+  const handleNavigateToActivity = (filterId: ActivityFilterId) => {
+    setProgressModalActivity(null);
+    setCurrentTab('desk');
+    if (filterId.startsWith('habit:')) {
+      setHabitsSubTab('daily');
+    }
+    window.setTimeout(() => {
+      const targetId =
+        filterId.startsWith('habit:')
+          ? 'section-habits'
+          : filterId === 'study'
+          ? 'section-focus'
+          : filterId === 'break'
+          ? 'section-break'
+          : filterId === 'sleep'
+          ? 'section-sleep'
+          : 'section-command';
+      const el =
+        document.getElementById(targetId) ||
+        document.getElementById('section-habits') ||
+        document.getElementById('section-focus');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
+
   const hasHydratedIdb = useRef(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const preHydrationActionRef = useRef(false);
@@ -909,6 +992,7 @@ export default function App() {
         readLocalAsync<BadHabitsState>(STORAGE_KEYS.BAD_HABITS, DEFAULT_BAD_HABITS_STATE),
         readLocalAsync<unknown>(STORAGE_KEYS.STUDY_MODES, null),
         readLocalAsync<unknown>(STORAGE_KEYS.ONBOARDING, null),
+        readLocalAsync<unknown>(STORAGE_KEYS.WEEKLY_REVIEWS, null),
       ]).then(
         ([
           loadedEntries,
@@ -922,6 +1006,7 @@ export default function App() {
           loadedBadHabits,
           loadedStudyModes,
           loadedOnboarding,
+          loadedWeeklyReviews,
         ]) => {
           if (!active) return;
 
@@ -963,6 +1048,10 @@ export default function App() {
             }
             if (forceImportSync || loadedOnboarding) {
               setOnboardingRecord(sanitizeOnboardingRecord(loadedOnboarding));
+            }
+            if (forceImportSync || loadedWeeklyReviews) {
+              setWeeklyReviewState(sanitizeWeeklyReviewStore(loadedWeeklyReviews));
+              setRecentlyDeletedReview(null);
             }
             if (loadedAppState) {
               const normalizedSession = normalizeActiveSession(loadedAppState.activeSession);
@@ -1257,6 +1346,11 @@ export default function App() {
     if (!shouldPersist()) return;
     void writeLocalData(STORAGE_KEYS.TICKER_SETTINGS, tickerSettings);
   }, [tickerSettings]);
+
+  useEffect(() => {
+    if (!shouldPersist()) return;
+    void writeLocalData(STORAGE_KEYS.WEEKLY_REVIEWS, weeklyReviewState);
+  }, [weeklyReviewState]);
 
   useEffect(() => {
     if (!shouldPersist()) return;
@@ -1732,6 +1826,89 @@ export default function App() {
     playDeskClick();
     snoozeVaultCompaction24h();
     setVaultCompactPrompt(null);
+  };
+
+  // Kaira Weekly Review: generate one finalized snapshot per completed week without duplicates
+  const effectiveWeeklyStudyTargetMinutes = useMemo(
+    () => getCustomDailyTargetMinutes(studyGameState) || BASE_STUDY_TARGET_MINUTES,
+    [studyGameState]
+  );
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    setWeeklyReviewState((prev) => {
+      const synced = syncCompletedWeeklyReviews({
+        existingState: prev,
+        entries,
+        habits,
+        todayYmd: currentSystemDate,
+        dayOffDates,
+        dailyStudyTargetMinutes: effectiveWeeklyStudyTargetMinutes,
+        visibility: activityVisibility,
+      });
+      return synced.didChange ? synced.nextState : prev;
+    });
+  }, [
+    isHydrated,
+    entries,
+    habits,
+    currentSystemDate,
+    dayOffDates,
+    effectiveWeeklyStudyTargetMinutes,
+    activityVisibility,
+  ]);
+
+  const currentWeekPreview = useMemo(
+    () =>
+      buildCurrentWeekPreviewSnapshot({
+        todayYmd: currentSystemDate,
+        entries,
+        habits,
+        dayOffDates,
+        dailyStudyTargetMinutes: effectiveWeeklyStudyTargetMinutes,
+        visibility: activityVisibility,
+      }),
+    [
+      currentSystemDate,
+      entries,
+      habits,
+      dayOffDates,
+      effectiveWeeklyStudyTargetMinutes,
+      activityVisibility,
+    ]
+  );
+
+  const latestCompletedReview = weeklyReviewState.reviews[0] || null;
+  const hasUnseenWeeklyReview = Boolean(
+    latestCompletedReview &&
+      !weeklyReviewState.seenWeekStarts.includes(latestCompletedReview.weekStart)
+  );
+
+  const handleOpenWeeklyReviewPresentation = (review: WeeklyReviewSnapshot) => {
+    setActivePresentationReview(review);
+    if (!review.isPreview) {
+      setWeeklyReviewState((prev) => markWeeklyReviewSeen(prev, review.weekStart));
+    }
+  };
+
+  const handleFinishWeeklyReviewPresentation = (review: WeeklyReviewSnapshot) => {
+    if (!review.isPreview) {
+      setWeeklyReviewState((prev) => markWeeklyReviewSeen(prev, review.weekStart));
+    }
+  };
+
+  const handleDeleteWeeklyReview = (weekStart: string) => {
+    const res = deleteWeeklyReviewFromStore(weeklyReviewState, weekStart);
+    if (!res.deletedReview) return;
+    setWeeklyReviewState(res.nextState);
+    setRecentlyDeletedReview(res.deletedReview);
+  };
+
+  const handleUndoDeleteWeeklyReview = () => {
+    if (!recentlyDeletedReview) return;
+    const restored = recentlyDeletedReview;
+    setWeeklyReviewState((prev) => undoDeleteWeeklyReviewInStore(prev, restored));
+    setRecentlyDeletedReview(null);
   };
 
   // Fallbacks when hidden sections make active filters or tabs invalid
@@ -3761,6 +3938,7 @@ export default function App() {
         onReorderTabs={handleReorderVisibleTabs}
         vaultCount={vaultEntries.length}
         achievementsCount={achievements.length}
+        hasUnseenWeeklyReview={hasUnseenWeeklyReview}
         showAchievementsTab={layoutPrefs.achievements}
         showTasksTab={true}
         onOpenSettings={() => {
@@ -3881,6 +4059,98 @@ export default function App() {
               </div>
             </div>
 
+            {/* Compact Homepage Shortcut for Kaira's Weekly Review */}
+            {(() => {
+              const targetReview = latestCompletedReview || currentWeekPreview;
+              const isPearl = studioTheme === 'pearl';
+              const isAmoled = studioTheme === 'amoled';
+              return (
+                <div
+                  className={`px-4 py-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-4 ${
+                    isPearl
+                      ? 'bg-[#ffffff] border-[#e2c6d4] text-[#1f0e19] shadow-xs'
+                      : isAmoled
+                      ? 'bg-[#040507] border-white/15 text-white'
+                      : 'bg-[var(--surface-card)] border-zinc-800/85 text-zinc-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-14 rounded-xl overflow-hidden border border-current/15 shrink-0 bg-[#faf0f2]">
+                      <img
+                        src={KAIRA_PORTRAIT_URL}
+                        referrerPolicy="no-referrer"
+                        alt="Kaira Weekly Review preview"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                        <span
+                          className={
+                            isPearl
+                              ? 'text-[#be123c] font-semibold'
+                              : 'text-emerald-400 font-semibold'
+                          }
+                        >
+                          {hasUnseenWeeklyReview
+                            ? 'New Weekly Deck Ready'
+                            : "Kaira's Weekly Review"}
+                        </span>
+                        <span className={isPearl ? 'text-[#7a5c6d]' : 'text-zinc-500'}>·</span>
+                        <span className={isPearl ? 'text-[#523346]' : 'text-zinc-400'}>
+                          {targetReview.weekLabel}
+                        </span>
+                      </div>
+                      <p
+                        className={`text-xs truncate ${
+                          isPearl ? 'text-[#4d2f42]' : 'text-zinc-300'
+                        }`}
+                      >
+                        Study {formatMinutesHm(targetReview.study.totalMinutes)} ·{' '}
+                        {targetReview.sleep.nightsLogged > 0
+                          ? `Sleep ${formatMinutesHm(targetReview.sleep.averageMinutesPerNight)}/night`
+                          : 'Live week pace'}
+                        {targetReview.topActivity
+                          ? ` · Top: ${targetReview.topActivity.label} (${targetReview.topActivity.formattedValue})`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        handleOpenWeeklyReviewPresentation(targetReview);
+                      }}
+                      className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        isPearl
+                          ? 'bg-[#be123c] hover:bg-[#9f1239] text-white'
+                          : 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950'
+                      }`}
+                    >
+                      {latestCompletedReview ? 'Open Story Deck' : 'Preview Story Deck'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        setCurrentTab('weekly_review');
+                      }}
+                      className={`min-h-[38px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        isPearl
+                          ? 'bg-[#fdf8fa] border-[#dfc5d2] text-[#3a2030] hover:border-[#be123c]'
+                          : 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-zinc-500'
+                      }`}
+                    >
+                      Weekly Review Tab
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             {orderedHomeSections.map((secId, secIdx) => {
               const draggedIdx = sectionDrag?.isDragging
                 ? orderedHomeSections.indexOf(sectionDrag.draggedId)
@@ -3988,6 +4258,7 @@ export default function App() {
                       level={profile.level || 1}
                       totalXp={profile.totalXp || 0}
                       currentStreak={derivedStreak}
+                      highestStreak={disciplineStreakStats.highestStreak}
                       onTrimDeskMinutes={handleTrimDeskMinutes}
                       onAdjustDeskStartTime={handleAdjustDeskStartTime}
                       onCheckoutDeskAtCustomTime={handleCheckoutDeskAtCustomTime}
@@ -4131,6 +4402,7 @@ export default function App() {
                         }
                         studyDeficitCarryForwardMinutes={studyDeficitCarryForwardMinutes}
                         currentStreak={derivedStreak}
+                        highestStreak={disciplineStreakStats.highestStreak}
                         level={profile.level || 1}
                         selectedDate={selectedDate}
                         catchUpMode={
@@ -4258,6 +4530,8 @@ export default function App() {
                             })
                           }
                           onOpenProgress={() => setProgressModalActivity('break')}
+                          currentStreak={breakStreakStats.currentStreak}
+                          highestStreak={breakStreakStats.highestStreak}
                         />
                       </section>
                     )}
@@ -4287,6 +4561,9 @@ export default function App() {
                           onUndoSleep={handleDeleteEntry}
                           onOpenProgress={() => setProgressModalActivity('sleep')}
                           selectedDate={selectedDate}
+                          currentStreak={sleepStreakStats.currentStreak}
+                          highestStreak={sleepStreakStats.highestStreak}
+                          isPearlTheme={studioTheme === 'pearl'}
                         />
                       </section>
                     )}
@@ -4401,6 +4678,8 @@ export default function App() {
                               onEditHabit={() => setIsHabitsManagerOpen(true)}
                               onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
                               selectedDate={selectedDate}
+                              anchorTodayYmd={activeDate}
+                              isPearlTheme={studioTheme === 'pearl'}
                             />
                           );
                         })}
@@ -4451,6 +4730,7 @@ export default function App() {
                       visibility={activityVisibility}
                       rankPulseEnabled={layoutPrefs.rankPulse}
                       timetablePeriods={timetableState.periods}
+                      onNavigateToActivity={handleNavigateToActivity}
                     />
                   </section>
                 );
@@ -4542,6 +4822,7 @@ export default function App() {
             visibility={activityVisibility}
             rankPulseEnabled={layoutPrefs.rankPulse}
             timetablePeriods={timetableState.periods}
+            onNavigateToActivity={handleNavigateToActivity}
           />
         )}
 
@@ -4644,6 +4925,23 @@ export default function App() {
             <ScreenTimeTab studioTheme={studioTheme} />
           </div>
         )}
+
+        {/* Tab: Kaira's Weekly Review Archive & Preview */}
+        {currentTab === 'weekly_review' && (
+          <WeeklyReviewTab
+            reviews={weeklyReviewState.reviews}
+            currentWeekPreview={currentWeekPreview}
+            seenWeekStarts={weeklyReviewState.seenWeekStarts}
+            recentlyDeletedReview={recentlyDeletedReview}
+            onOpenPresentation={handleOpenWeeklyReviewPresentation}
+            onDeleteReview={handleDeleteWeeklyReview}
+            onUndoDeleteReview={handleUndoDeleteWeeklyReview}
+            onDismissUndoBanner={() => setRecentlyDeletedReview(null)}
+            onBackToDesk={() => setCurrentTab('desk')}
+            studioTheme={studioTheme}
+            activityStreaks={activityStreaksMap}
+          />
+        )}
       </main>
 
       {/* Summary-Only Wrap Up Today Modal (Desk Logout) */}
@@ -4703,7 +5001,7 @@ export default function App() {
         onOpenStudyModeGuide={(modeId) => setGuideModalModeId(modeId)}
         onResetAppData={handleResetAppData}
         isBlockingModalOpen={
-          isAccountOpen || isDayCloseOpen || isWrapUpOpen || motivationModalState.isOpen || !!vaultCompactPrompt || isOnboardingOpen || isTutorialOpen
+          isAccountOpen || isDayCloseOpen || isWrapUpOpen || motivationModalState.isOpen || !!vaultCompactPrompt || isOnboardingOpen || isTutorialOpen || !!activePresentationReview
         }
       />
 
@@ -4811,6 +5109,16 @@ export default function App() {
         timestamp={motivationModalState.timestamp}
       />
 
+      {/* Kaira's Weekly Review Card Presentation */}
+      <KairaWeeklyReviewPresentation
+        review={activePresentationReview}
+        isOpen={!!activePresentationReview}
+        onClose={() => setActivePresentationReview(null)}
+        onFinish={handleFinishWeeklyReviewPresentation}
+        studioTheme={studioTheme}
+        activityStreaks={activityStreaksMap}
+      />
+
       {/* First-Time Premium Onboarding Wizard (after Splash on fresh install / reset) */}
       <FirstTimeOnboardingModal
         isOpen={isOnboardingOpen}
@@ -4844,6 +5152,8 @@ export default function App() {
           activeSession={activeSession}
           todayEntries={entries}
           selectedDate={selectedDate}
+          anchorTodayYmd={activeDate}
+          isPearlTheme={studioTheme === 'pearl'}
           onStartLifeTimer={(topic) => handleStartSession('life', topic)}
           onPauseSession={handlePauseSession}
           onResumeSession={handleResumeSession}
@@ -4937,6 +5247,7 @@ export default function App() {
         template={progressTemplate}
         onChangeTemplate={handleChangeProgressTemplate}
         onOpenFullSection={handleOpenFullProgressSection}
+        onNavigateToActivity={handleNavigateToActivity}
         activeDesk={activeDeskTelemetry}
         visibility={activityVisibility}
         isCosmicTheme={studioTheme === 'cosmic'}

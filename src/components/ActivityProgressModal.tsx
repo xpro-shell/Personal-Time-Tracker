@@ -1,12 +1,15 @@
 import { ArrowDownRight, BarChart3, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { playDeskClick } from '../lib/audioAlert';
+import { getEffectiveHabitMode } from '../lib/habitModes';
 import {
   ActiveDeskTelemetry,
   ActivityFilterId,
   ActivityVisibility,
   buildEffectiveEntriesWithDesk,
   buildProgressSeries,
+  formatComparisonBadgeText,
+  formatMetricDelta,
   formatMinutesHm,
   getActivityOptions,
   ProgressTemplateId,
@@ -24,6 +27,7 @@ interface ActivityProgressModalProps {
   template: ProgressTemplateId;
   onChangeTemplate: (tpl: ProgressTemplateId) => void;
   onOpenFullSection: (activityFilter: ActivityFilterId) => void;
+  onNavigateToActivity?: (activityFilter: ActivityFilterId) => void;
   activeDesk?: ActiveDeskTelemetry;
   visibility?: ActivityVisibility;
   isCosmicTheme?: boolean;
@@ -47,6 +51,7 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
   template,
   onChangeTemplate,
   onOpenFullSection,
+  onNavigateToActivity,
   activeDesk,
   visibility,
   isCosmicTheme = false,
@@ -81,6 +86,42 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
 
   if (!activityFilter || !activityMeta || !series) return null;
 
+  const cmp = series.periodComparison;
+  const cmpBadge = formatComparisonBadgeText({
+    status: cmp.comparisonStatus,
+    pctChange: cmp.pctChange,
+    direction: cmp.direction,
+  });
+  const cmpDeltaHint =
+    cmp.comparisonStatus === 'comparable' && typeof cmp.diffValue === 'number'
+      ? formatMetricDelta(
+          cmp.diffValue,
+          series.effectiveMetricKind,
+          series.unitLabel,
+          series.targetFrequency
+        )
+      : null;
+
+  const periodTotalHeading =
+    series.effectiveMetricKind === 'counter'
+      ? `Period Total (${series.unitLabel})`
+      : series.effectiveMetricKind === 'tick'
+      ? timeframe === 'hours'
+        ? 'Today Status'
+        : 'Completed Frequency'
+      : series.effectiveMetricKind === 'subhabits'
+      ? 'Routine Progress'
+      : series.effectiveMetricKind === 'events'
+      ? 'Logged Events'
+      : 'Period Total';
+
+  const peakHasData = Boolean(
+    series.peakBucket &&
+      (series.peakBucket.value > 0 ||
+        series.peakBucket.minutes > 0 ||
+        series.peakBucket.eventCount > 0)
+  );
+
   return (
     <div
       className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
@@ -107,7 +148,7 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
                 {activityMeta.label} Progress
               </h3>
               <p className="text-xs font-sans text-zinc-400">
-                Inspect hourly, weekly, monthly &amp; yearly consistency
+                Inspect hourly, weekly, monthly &amp; yearly consistency in native units
               </p>
             </div>
           </div>
@@ -175,46 +216,65 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
           </div>
 
           {/* Summary Row */}
-          <div className="grid grid-cols-3 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="p-3 rounded-xl bg-[var(--surface-well)] border border-zinc-800/85">
-              <span className="label-scandi text-zinc-400 block">Period Total</span>
-              <span className="font-mono text-base sm:text-lg font-bold text-white tabular-nums mt-0.5 block">
-                {formatMinutesHm(series.totalMinutes)}
+              <span className="label-scandi text-zinc-400 block">{periodTotalHeading}</span>
+              <span className="font-mono text-base sm:text-lg font-bold text-white tabular-nums mt-0.5 block truncate">
+                {series.totalLabel}
               </span>
+              {series.effectiveMetricKind === 'counter' && series.targetLabel && (
+                <span className="text-[10px] font-mono text-zinc-400 mt-0.5 block">
+                  Goal: {series.targetLabel}
+                </span>
+              )}
+              {series.effectiveMetricKind === 'tick' && series.totalEvents > 0 && (
+                <span className="text-[10px] font-mono text-zinc-400 mt-0.5 block">
+                  {series.totalEvents} check-off{series.totalEvents === 1 ? '' : 's'} logged
+                </span>
+              )}
             </div>
+
             <div className="p-3 rounded-xl bg-[var(--surface-well)] border border-zinc-800/85">
-              <span className="label-scandi text-zinc-400 block">vs Yesterday</span>
+              <span className="label-scandi text-zinc-400 block">{cmp.comparisonLabel}</span>
               <span
-                className={`font-mono text-base sm:text-lg font-bold tabular-nums mt-0.5 block ${
-                  series.yesterdayComparison.currentMinutes === 0
-                    ? 'text-zinc-400'
-                    : series.yesterdayComparison.direction === 'up'
+                className={`font-mono text-base sm:text-lg font-bold tabular-nums mt-0.5 block truncate ${
+                  cmp.comparisonStatus === 'insufficient'
+                    ? 'text-zinc-400 text-sm'
+                    : cmp.direction === 'up'
                     ? 'text-emerald-300'
-                    : series.yesterdayComparison.direction === 'down'
+                    : cmp.direction === 'down'
                     ? 'text-rose-400'
                     : 'text-zinc-300'
                 }`}
               >
-                {series.yesterdayComparison.currentMinutes === 0
-                  ? '-'
-                  : series.yesterdayComparison.direction === 'up'
-                  ? series.yesterdayComparison.pctChange === null
-                    ? '↗ New'
-                    : `↗ +${series.yesterdayComparison.pctChange}%`
-                  : series.yesterdayComparison.direction === 'down'
-                  ? `↘ ${series.yesterdayComparison.pctChange ?? 0}%`
-                  : '0% (Same)'}
+                {cmp.comparisonStatus === 'new'
+                  ? '↗ New'
+                  : cmp.comparisonStatus === 'insufficient'
+                  ? 'Not enough data'
+                  : cmp.direction === 'up'
+                  ? `↗ +${cmp.pctChange}%`
+                  : cmp.direction === 'down'
+                  ? `↘ ${cmp.pctChange}%`
+                  : cmpBadge}
               </span>
+              {cmpDeltaHint && (
+                <span className="text-[10px] font-mono text-zinc-400 mt-0.5 block">
+                  {cmpDeltaHint}
+                </span>
+              )}
             </div>
+
             <div className="p-3 rounded-xl bg-[var(--surface-well)] border border-zinc-800/85">
-              <span className="label-scandi text-zinc-400 block">Peak</span>
+              <span className="label-scandi text-zinc-400 block">
+                {timeframe === 'hours' ? 'Peak Hour' : 'Peak'}
+              </span>
               <span
                 className="font-mono text-base sm:text-lg font-bold tabular-nums mt-0.5 block truncate"
                 style={{ color: activityMeta.colorHex }}
               >
-                {series.peakBucket && series.peakBucket.minutes > 0
-                  ? `${series.peakBucket.label} (${formatMinutesHm(series.peakBucket.minutes)})`
-                  : '0m'}
+                {peakHasData && series.peakBucket
+                  ? `${series.peakBucket.label} (${series.peakBucket.valueLabel})`
+                  : 'No data'}
               </span>
             </div>
           </div>
@@ -236,6 +296,14 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
               setTimeframe(tf);
               setSelectedBucketKey(null);
             }}
+            onNavigateToActivity={
+              onNavigateToActivity
+                ? (actId) => {
+                    onClose();
+                    onNavigateToActivity(actId);
+                  }
+                : undefined
+            }
             compact
           />
         </div>
@@ -247,15 +315,23 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
               const matched = activityFilter.startsWith('habit:')
                 ? habits.find((h) => h.id === activityFilter.slice(6))
                 : undefined;
-              const freqLabel = matched?.targetFrequency === 'weekly' ? 'Weekly' : 'Daily';
-              if (matched?.trackingMode === 'counter') {
-                return `${freqLabel} Target: ${Math.max(1, matched.dailyTargetCount || 1)} ${matched.unitLabel || 'times'} (0m timed)`;
-              }
-              if (matched?.trackingMode === 'tick') {
-                return `${freqLabel} Check-off (0m timed)`;
-              }
-              if (matched?.targetFrequency === 'weekly') {
-                return `Weekly Target: ${formatMinutesHm(Math.max(15, matched.dailyTargetMinutes || 60))}`;
+              if (matched) {
+                const mode = getEffectiveHabitMode(matched);
+                const freqLabel = matched.targetFrequency === 'weekly' ? 'Weekly' : 'Daily';
+                if (mode === 'counter') {
+                  return `${freqLabel} Target: ${Math.max(1, matched.dailyTargetCount || 1).toLocaleString('en-US')} ${matched.unitLabel || 'times'}`;
+                }
+                if (mode === 'tick') {
+                  return `${freqLabel} Check-off (0m timed)`;
+                }
+                if (mode === 'subhabits') {
+                  const steps = matched.subHabits?.length || 0;
+                  return `${freqLabel} Sub-habits · ${steps} ${steps === 1 ? 'step' : 'steps'}`;
+                }
+                if (matched.targetFrequency === 'weekly') {
+                  return `Weekly Target: ${formatMinutesHm(Math.max(15, matched.dailyTargetMinutes || 60))}`;
+                }
+                return `Daily Target: ${formatMinutesHm(activityMeta.dailyTargetMinutes)}`;
               }
               return `Daily Target: ${formatMinutesHm(activityMeta.dailyTargetMinutes)}`;
             })()}

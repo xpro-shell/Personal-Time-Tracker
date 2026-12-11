@@ -28,7 +28,9 @@ import {
   getHabitEntriesInPeriod,
   getHabitFrequency,
 } from '../lib/habitMatching';
+import { computeHabitStreakStats } from '../lib/streak';
 import { CustomHabit, HabitTrackingModeType, TimeEntry } from '../types/tracker';
+import { ActivityStreakButton } from './ActivityStreakButton';
 
 interface HabitCardProps {
   habit: CustomHabit;
@@ -59,6 +61,8 @@ interface HabitCardProps {
   onEditHabit: (habit: CustomHabit) => void;
   onOpenProgress?: (habit: CustomHabit) => void;
   selectedDate: string;
+  anchorTodayYmd?: string;
+  isPearlTheme?: boolean;
 }
 
 // Helpers for time arithmetic
@@ -107,10 +111,18 @@ export const HabitCard: React.FC<HabitCardProps> = ({
   onEditHabit,
   onOpenProgress,
   selectedDate,
+  anchorTodayYmd,
+  isPearlTheme = false,
 }) => {
   const trackingMode = habit.trackingMode || 'timed';
   const frequency = getHabitFrequency(habit);
   const isWeekly = frequency === 'weekly';
+  const habitStreak = computeHabitStreakStats(
+    habit,
+    todayEntries,
+    anchorTodayYmd || selectedDate,
+    allHabits
+  );
 
   // Find logged entries for the habit's active period (selected day or Mon-Sun week)
   const matchingEntries = getHabitEntriesInPeriod(habit, todayEntries, selectedDate, allHabits);
@@ -404,7 +416,15 @@ export const HabitCard: React.FC<HabitCardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <ActivityStreakButton
+            currentStreak={habitStreak.currentStreak}
+            highestStreak={habitStreak.highestStreak}
+            unit={habitStreak.unit}
+            activityName={habit.name}
+            isPearl={isPearlTheme}
+            compact
+          />
           {onOpenProgress && (
             <button
               type="button"

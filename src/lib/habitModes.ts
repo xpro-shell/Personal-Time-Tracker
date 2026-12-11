@@ -1,7 +1,7 @@
 import { CustomHabit, HabitModeChange } from '../types/tracker';
 import type { HabitTrackingMode } from './habitMatching';
 
-const VALID_MODES = new Set<HabitTrackingMode>(['timed', 'tick', 'counter']);
+const VALID_MODES = new Set<HabitTrackingMode>(['timed', 'tick', 'counter', 'subhabits']);
 const MAX_MODE_HISTORY_ITEMS = 20;
 
 export function isValidCalendarYmd(ymd: unknown): ymd is string {
@@ -19,7 +19,11 @@ export function isValidCalendarYmd(ymd: unknown): ymd is string {
 export function getEffectiveHabitMode(
   habit?: Pick<CustomHabit, 'trackingMode'> | null
 ): HabitTrackingMode {
-  if (habit?.trackingMode === 'tick' || habit?.trackingMode === 'counter') {
+  if (
+    habit?.trackingMode === 'tick' ||
+    habit?.trackingMode === 'counter' ||
+    habit?.trackingMode === 'subhabits'
+  ) {
     return habit.trackingMode;
   }
   return 'timed';

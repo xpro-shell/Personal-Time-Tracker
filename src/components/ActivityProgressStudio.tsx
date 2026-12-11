@@ -28,6 +28,7 @@ import {
   getEffectiveEntryDurationMinutes,
   getEntryCounterAmount,
   getEntryTrackingMode,
+  getHabitProgressOnDate,
   isNonTimedHabitEntry,
 } from '../lib/habitMatching';
 import { formatHabitModeLabel, getEffectiveHabitMode } from '../lib/habitModes';
@@ -40,6 +41,7 @@ import {
   buildProgressSeries,
   entryMatchesActivity,
   formatMinutesHm,
+  formatNumberCompact,
   getActivityOptions,
   isVirtualDeskEntry,
   ProgressBucket,
@@ -94,6 +96,7 @@ interface ActivityProgressStudioProps {
   visibility?: ActivityVisibility;
   rankPulseEnabled?: boolean;
   timetablePeriods?: TimetablePeriod[];
+  onNavigateToActivity?: (filterId: ActivityFilterId) => void;
 }
 
 const TIMEFRAME_TABS: Array<{ id: ProgressTimeframe; label: string }> = [
@@ -202,6 +205,74 @@ function getActivityMetaForEntry(entry: TimeEntry, options: ActivityMeta[], habi
     return options.find((o) => o.id === `habit:${matchedHabit.id}`) || GENERIC_HABIT_META;
   }
   return GENERIC_HABIT_META;
+}
+
+function formatActivityTargetBadge(act: ActivityMeta): string {
+  const mode = act.trackingMode || 'timed';
+  const freqSuffix = act.targetFrequency === 'weekly' ? '/wk' : '';
+  if (mode === 'tick') {
+    return act.targetFrequency === 'weekly' ? '1x/wk' : 'Check-off';
+  }
+  if (mode === 'counter') {
+    const qty = formatNumberCompact(act.dailyTargetCount || 1);
+    const unit = act.unitLabel || 'units';
+    return `${qty} ${unit}${freqSuffix}`;
+  }
+  if (mode === 'subhabits') {
+    const steps = act.subHabitCount || 0;
+    return `${steps} ${steps === 1 ? 'step' : 'steps'}${freqSuffix}`;
+  }
+  if (act.weeklyTargetMinutes && act.targetFrequency === 'weekly') {
+    return `${formatMinutesHm(act.weeklyTargetMinutes)}/wk`;
+  }
+  return formatMinutesHm(act.dailyTargetMinutes);
+}
+
+function formatSessionGroupSummary(
+  items: TimeEntry[],
+  dayTotalMins: number,
+  habits: CustomHabit[]
+): string {
+  const nonTimed = items.filter((e) => isNonTimedHabitEntry(e, habits));
+  if (dayTotalMins > 0 && nonTimed.length === 0) {
+    return formatMinutesHm(dayTotalMins);
+  }
+  if (dayTotalMins > 0 && nonTimed.length > 0) {
+    return `${formatMinutesHm(dayTotalMins)} + ${nonTimed.length} ${
+      nonTimed.length === 1 ? 'habit log' : 'habit logs'
+    }`;
+  }
+  if (items.length === 0) return '0m';
+
+  const modes = new Set(items.map((e) => getEntryTrackingMode(e, habits)));
+  if (modes.size === 1 && modes.has('counter')) {
+    const units = new Set(
+      items.map((e) => {
+        const h = findHabitForEntry(e, habits);
+        return (e.unit || h?.unitLabel || 'units').trim();
+      })
+    );
+    if (units.size === 1) {
+      const unit = Array.from(units)[0];
+      const total = items.reduce((s, e) => s + getEntryCounterAmount(e), 0);
+      return `${Math.round(total).toLocaleString('en-US')} ${unit}`;
+    }
+  }
+  if (modes.size === 1 && modes.has('subhabits')) {
+    const latest = items[items.length - 1];
+    const h = findHabitForEntry(latest, habits);
+    const total = Array.isArray(h?.subHabits) ? h!.subHabits!.length : 0;
+    const done = Array.isArray(latest.completedSubHabitIds) ? latest.completedSubHabitIds.length : 0;
+    if (total > 0) {
+      const pct = Math.min(100, Math.round((done / total) * 100));
+      return `${done}/${total} steps · ${pct}%`;
+    }
+    return `${done} steps`;
+  }
+  if (modes.size === 1 && modes.has('tick')) {
+    return items.length === 1 ? 'Done (1 check-off)' : `${items.length} check-offs`;
+  }
+  return `${items.length} ${items.length === 1 ? 'log' : 'logs'}`;
 }
 
 function renderEntryIcon(type: TimeEntry['type'], colorHex: string) {
@@ -332,6 +403,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
   visibility,
   rankPulseEnabled = true,
   timetablePeriods,
+  onNavigateToActivity,
 }) => {
   const deskEnabled = visibility?.deskTimer !== false;
   const breakBankEnabled = visibility?.breakBank !== false;
@@ -509,7 +581,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     setOpenSessionMenuId(null);
   }, [viewDate, timeframe, activityFilter]);
 
-  // Quick Daily Snapshot across activities for viewDate
+  // Quick Daily Snapshot across activities for viewDate (never converts non-timed logs into minutes)
   const todaySnapshot = useMemo(() => {
     const todayItems = effectiveEntries.filter(
       (e) => e.type !== 'day_boundary' && isEntryOnLocalDate(e, viewDate)
@@ -520,6 +592,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     let life = 0;
     let habitsMins = 0;
     let deskMins = 0;
+    let nonTimedHabitEvents = 0;
 
     todayItems.forEach((e) => {
       const d = getEntryDurationSafe(e, habits);
@@ -528,12 +601,57 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
       else if (e.type === 'sleep') sleep += d;
       else if (e.type === 'break') brk += d;
       else if (e.type === 'life') life += d;
-      else habitsMins += d;
+      else {
+        habitsMins += d;
+        if (isNonTimedHabitEntry(e, habits)) {
+          nonTimedHabitEvents += 1;
+        }
+      }
     });
 
+    const nonTimedHabits = habits.filter((h) => getEffectiveHabitMode(h) !== 'timed');
+    let nonTimedHabitsDone = 0;
+    let firstActiveHabitId = habits[0]?.id || '';
+    let firstNonTimedSummary = '';
+
+    for (const h of habits) {
+      const prog = getHabitProgressOnDate(h, effectiveEntries, viewDate, habits, undefined, liveTickMs);
+      if (prog.hasAnyActivity && firstActiveHabitId === (habits[0]?.id || '')) {
+        firstActiveHabitId = h.id;
+      }
+      if (prog.mode !== 'timed') {
+        if (prog.completed) nonTimedHabitsDone += 1;
+        if (!firstNonTimedSummary && (nonTimedHabits.length === 1 || prog.hasAnyActivity)) {
+          if (prog.mode === 'counter') {
+            firstNonTimedSummary = `${formatNumberCompact(prog.completedCount)}/${formatNumberCompact(
+              prog.targetCount
+            )} ${h.unitLabel || 'units'}`;
+          } else if (prog.mode === 'subhabits') {
+            firstNonTimedSummary = `${prog.subHabitDone || 0}/${prog.subHabitTotal || 0} steps`;
+          } else if (prog.mode === 'tick') {
+            firstNonTimedSummary = prog.completed ? 'Checked off' : 'Not yet';
+          }
+        }
+      }
+    }
+
     const accounted = study + sleep + (breakBankEnabled ? brk : 0) + life + habitsMins;
-    return { study, sleep, brk, habitsMins, life, deskMins, accounted, totalCount: todayItems.length };
-  }, [effectiveEntries, viewDate, breakBankEnabled, habits]);
+    return {
+      study,
+      sleep,
+      brk,
+      habitsMins,
+      life,
+      deskMins,
+      accounted,
+      totalCount: todayItems.length,
+      nonTimedHabitEvents,
+      nonTimedHabitsDone,
+      nonTimedHabitsTotal: nonTimedHabits.length,
+      firstActiveHabitId,
+      firstNonTimedSummary,
+    };
+  }, [effectiveEntries, viewDate, breakBankEnabled, habits, liveTickMs]);
 
   const activeBucket: ProgressBucket | undefined = useMemo(() => {
     return (
@@ -1049,7 +1167,41 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
 
         {/* Multi-Activity Snapshot Strip (Clickable Filters for viewDate) */}
         {(() => {
-          const snapshotTiles = [
+          const habitsTileValue =
+            todaySnapshot.habitsMins > 0
+              ? formatMinutesHm(todaySnapshot.habitsMins)
+              : todaySnapshot.nonTimedHabitsTotal > 0
+              ? todaySnapshot.nonTimedHabitsTotal === 1 && todaySnapshot.firstNonTimedSummary
+                ? todaySnapshot.firstNonTimedSummary
+                : `${todaySnapshot.nonTimedHabitsDone}/${todaySnapshot.nonTimedHabitsTotal} done`
+              : formatMinutesHm(0);
+
+          const habitsTileSub =
+            todaySnapshot.habitsMins > 0 && todaySnapshot.nonTimedHabitsTotal > 0
+              ? `${todaySnapshot.nonTimedHabitsDone}/${todaySnapshot.nonTimedHabitsTotal} non-timed`
+              : todaySnapshot.nonTimedHabitEvents > 0 && todaySnapshot.habitsMins === 0
+              ? `${todaySnapshot.nonTimedHabitEvents} ${
+                  todaySnapshot.nonTimedHabitEvents === 1 ? 'log' : 'logs'
+                }`
+              : undefined;
+
+          const totalTileSub =
+            todaySnapshot.nonTimedHabitEvents > 0
+              ? `+${todaySnapshot.nonTimedHabitEvents} habit ${
+                  todaySnapshot.nonTimedHabitEvents === 1 ? 'log' : 'logs'
+                }`
+              : undefined;
+
+          const snapshotTiles: Array<{
+            id: ActivityFilterId;
+            label: string;
+            value: string;
+            subValue?: string;
+            labelCls: string;
+            valueCls: string;
+            borderActive: string;
+            borderDefault: string;
+          }> = [
             ...(deskEnabled
               ? [
                   {
@@ -1104,9 +1256,12 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
             ...(habitsEnabled
               ? [
                   {
-                    id: (habits[0] ? (`habit:${habits[0].id}` as ActivityFilterId) : 'all'),
+                    id: (todaySnapshot.firstActiveHabitId
+                      ? (`habit:${todaySnapshot.firstActiveHabitId}` as ActivityFilterId)
+                      : 'all'),
                     label: 'Habits',
-                    value: formatMinutesHm(todaySnapshot.habitsMins),
+                    value: habitsTileValue,
+                    subValue: habitsTileSub,
                     labelCls: 'text-purple-300',
                     valueCls: 'text-white',
                     borderActive:
@@ -1133,6 +1288,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               id: 'all' as ActivityFilterId,
               label: 'Total Logged',
               value: formatMinutesHm(todaySnapshot.accounted),
+              subValue: totalTileSub,
               labelCls: 'text-cyan-300',
               valueCls: 'text-cyan-100',
               borderActive: 'border-cyan-400/80 shadow-[0_0_24px_-8px_rgba(34,211,238,0.55)]',
@@ -1167,10 +1323,15 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                   >
                     <span className={`label-scandi block ${tile.labelCls}`}>{tile.label}</span>
                     <span
-                      className={`font-mono text-base sm:text-lg font-bold tabular-nums mt-1 block ${tile.valueCls}`}
+                      className={`font-mono text-base sm:text-lg font-bold tabular-nums mt-1 block truncate ${tile.valueCls}`}
                     >
                       {tile.value}
                     </span>
+                    {tile.subValue && (
+                      <span className="text-[10px] font-mono text-zinc-400 tabular-nums mt-0.5 block truncate">
+                        {tile.subValue}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1287,8 +1448,8 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                               />
                               <span className="truncate">{act.label}</span>
                             </div>
-                            <span className="text-[10px] font-mono text-zinc-400 shrink-0">
-                              {formatMinutesHm(act.dailyTargetMinutes)}
+                            <span className="text-[10px] font-mono text-zinc-400 shrink-0 tabular-nums">
+                              {formatActivityTargetBadge(act)}
                             </span>
                           </button>
                         );
@@ -1826,6 +1987,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               setTimeframe(tf);
               setSelectedBucketKey(null);
             }}
+            onNavigateToActivity={onNavigateToActivity}
           />
         </div>
 
@@ -1914,7 +2076,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
                         {group.dayLabel}
                       </span>
                       <span className="text-[11px] font-mono font-semibold text-cyan-300 tabular-nums">
-                        {formatMinutesHm(group.dayTotalMins)}
+                        {formatSessionGroupSummary(group.items, group.dayTotalMins, habits)}
                       </span>
                     </div>
                   )}
@@ -1942,13 +2104,27 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
               )}
             </div>
           ) : (
-            <div className="px-4 py-6 rounded-xl bg-[var(--surface-well)] border border-dashed border-zinc-800 text-center space-y-1">
+            <div className="px-4 py-6 rounded-xl bg-[var(--surface-well)] border border-dashed border-zinc-800 text-center space-y-2">
               <div className="text-xs font-semibold text-zinc-200">
-                No logged sessions match this view yet
+                No {series.activity.label.toLowerCase()} logs match this view yet
               </div>
               <p className="text-[11px] font-sans text-zinc-400">
-                Try switching dates, picking All Activities, or start tracking on the Desk tab.
+                Switch dates, pick All Activities, or record your first entry on the Desk tab.
               </p>
+              {onNavigateToActivity && (
+                <div className="pt-1 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onNavigateToActivity(activityFilter);
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg text-[11px] font-semibold bg-cyan-500/15 border border-cyan-400/45 text-cyan-200 hover:bg-cyan-500/25 transition-colors cursor-pointer"
+                  >
+                    Go to {series.activity.id === 'all' ? 'Desk' : series.activity.shortLabel}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -297,7 +297,7 @@ export const DEFAULT_SMART_REMINDER_SETTINGS: SmartReminderSettings = {
   quietHoursEnd: '07:00',
   timeZone: '',
   reminderSound: 'chime',
-  tapSound: 'desk',
+  tapSound: 'bubble',
   introSound: 'chime',
   customReminderSound: null,
   customTapSound: null,

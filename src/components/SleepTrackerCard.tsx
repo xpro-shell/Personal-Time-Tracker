@@ -2,6 +2,7 @@ import { BarChart2, CheckCircle2, Clock, Moon, Pause, Play, RotateCcw } from 'lu
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { TimeEntry } from '../types/tracker';
+import { ActivityStreakButton } from './ActivityStreakButton';
 
 interface SleepTrackerCardProps {
   sleepMinutesToday: number;
@@ -23,6 +24,9 @@ interface SleepTrackerCardProps {
   onUndoSleep?: (id: string) => void;
   onOpenProgress?: () => void;
   selectedDate: string; // YYYY-MM-DD
+  currentStreak?: number;
+  highestStreak?: number;
+  isPearlTheme?: boolean;
 }
 
 function formatHHMM(d: Date): string {
@@ -62,6 +66,9 @@ export const SleepTrackerCard: React.FC<SleepTrackerCardProps> = ({
   onUndoSleep,
   onOpenProgress,
   selectedDate,
+  currentStreak = 0,
+  highestStreak,
+  isPearlTheme = false,
 }) => {
   const [showSleepModal, setShowSleepModal] = useState(false);
   const [sleepStart, setSleepStart] = useState('01:00');
@@ -179,6 +186,14 @@ export const SleepTrackerCard: React.FC<SleepTrackerCardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-full ml-auto">
+            <ActivityStreakButton
+              currentStreak={currentStreak}
+              highestStreak={highestStreak ?? currentStreak}
+              unit="d"
+              activityName="Sleep"
+              isPearl={isPearlTheme}
+              compact
+            />
             {todaySleepEntry && onUndoSleep && (
               <button
                 type="button"

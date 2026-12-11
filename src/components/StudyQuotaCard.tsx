@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Clock,
   Coffee,
-  Flame,
   Gamepad2,
   HelpCircle,
   Layers,
@@ -38,6 +37,7 @@ import {
 } from '../lib/studyGameModes';
 import { EntryType } from '../types/tracker';
 import { StartStudyModePayload, StudyModePanel } from './StudyModePanel';
+import { ActivityStreakButton } from './ActivityStreakButton';
 
 interface StudyQuotaCardProps {
   completedStudyMinutesToday: number;
@@ -47,6 +47,7 @@ interface StudyQuotaCardProps {
   activePlannedMinutes?: number;
   studyDeficitCarryForwardMinutes: number; // e.g. 120 mins from yesterday
   currentStreak: number;
+  highestStreak?: number;
   level: number;
   selectedDate?: string;
   catchUpMode?: 'weekend' | 'dayoff' | null;
@@ -174,6 +175,7 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
   activePlannedMinutes,
   studyDeficitCarryForwardMinutes,
   currentStreak,
+  highestStreak,
   level,
   selectedDate,
   catchUpMode = null,
@@ -659,10 +661,14 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0 ml-auto">
-              <span className={`inline-flex items-center gap-1 font-semibold ${isPearlTheme ? 'text-[#b45309]' : 'text-amber-300'}`}>
-                <Flame className="w-3.5 h-3.5" />
-                <span>{currentStreak}d</span>
-              </span>
+              <ActivityStreakButton
+                currentStreak={currentStreak}
+                highestStreak={highestStreak ?? currentStreak}
+                unit="d"
+                activityName="Study"
+                isPearl={isPearlTheme}
+                compact
+              />
               <span aria-hidden="true" className={isPearlTheme ? 'text-[#b894a6]' : 'text-zinc-700'}>
                 ·
               </span>
