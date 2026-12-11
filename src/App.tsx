@@ -88,6 +88,11 @@ import {
   writeLocalData,
 } from './lib/localDb';
 import {
+  getReleaseTutorialStepIds,
+  markReleaseTutorialSeen,
+  shouldShowReleaseTutorial,
+} from './lib/releaseTutorials';
+import {
   OnboardingAnswers,
   OnboardingRecommendation,
   OnboardingRecord,
@@ -263,12 +268,29 @@ const DEFAULT_TICKER_SETTINGS: TickerSettings = {
 interface TutorialPrefs {
   doNotShowAgain: boolean;
   claimedBonus: boolean;
+  seenFeatureTutorialVersions: string[];
+  doNotShowFeatureUpdates: boolean;
 }
 
 const DEFAULT_TUTORIAL_PREFS: TutorialPrefs = {
   doNotShowAgain: false,
   claimedBonus: false,
+  seenFeatureTutorialVersions: [],
+  doNotShowFeatureUpdates: false,
 };
+
+function normalizeTutorialPrefs(raw?: Partial<TutorialPrefs> | null): TutorialPrefs {
+  const merged = { ...DEFAULT_TUTORIAL_PREFS, ...raw };
+  return {
+    ...merged,
+    doNotShowAgain: merged.doNotShowAgain === true,
+    claimedBonus: merged.claimedBonus === true,
+    seenFeatureTutorialVersions: Array.isArray(merged.seenFeatureTutorialVersions)
+      ? merged.seenFeatureTutorialVersions.filter((version): version is string => typeof version === 'string')
+      : [],
+    doNotShowFeatureUpdates: merged.doNotShowFeatureUpdates === true,
+  };
+}
 
 function computeDeskElapsedSeconds(
   isLoggedIn: boolean,
@@ -696,17 +718,17 @@ export default function App() {
     updateAndPersistTimetable((prev) => redoTimetableState(prev));
   };
 
-  // Tutorial preferences (show on startup unless user clicked Do Not Show Again)
+  // Keep full walkthrough preferences separate from per-release feature guides.
   const initialTutorialPrefs = useMemo(
-    () => ({
-      ...DEFAULT_TUTORIAL_PREFS,
-      ...readLocalSync<Partial<TutorialPrefs>>(STORAGE_KEYS.TUTORIAL_PREFS, DEFAULT_TUTORIAL_PREFS),
-    }),
+    () =>
+      normalizeTutorialPrefs(
+        readLocalSync<Partial<TutorialPrefs>>(STORAGE_KEYS.TUTORIAL_PREFS, DEFAULT_TUTORIAL_PREFS)
+      ),
     []
   );
   const [tutorialPrefs, setTutorialPrefs] = useState<TutorialPrefs>(initialTutorialPrefs);
   const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
-  const pendingTutorialAfterIntroRef = useRef<boolean>(!initialTutorialPrefs.doNotShowAgain);
+  const [isReleaseTutorial, setIsReleaseTutorial] = useState(false);
 
   const [onboardingRecord, setOnboardingRecord] = useState<OnboardingRecord>(() =>
     sanitizeOnboardingRecord(readLocalSync<unknown>(STORAGE_KEYS.ONBOARDING, null))
@@ -1030,11 +1052,7 @@ export default function App() {
             }
             if (loadedTicker) setTickerSettings({ ...DEFAULT_TICKER_SETTINGS, ...loadedTicker });
             if (loadedTutorialPrefs) {
-              const mergedTut = { ...DEFAULT_TUTORIAL_PREFS, ...loadedTutorialPrefs };
-              setTutorialPrefs(mergedTut);
-              if (mergedTut.doNotShowAgain) {
-                pendingTutorialAfterIntroRef.current = false;
-              }
+              setTutorialPrefs(normalizeTutorialPrefs(loadedTutorialPrefs));
             }
             if (forceImportSync || loadedBadHabits) {
               setBadHabitsState(sanitizeBadHabitsState(loadedBadHabits));
@@ -3774,6 +3792,23 @@ export default function App() {
   );
 
   // Intro + Onboarding + Version Update Changelog + Guided Tutorial Handlers
+  const persistTutorialPrefs = (updated: TutorialPrefs) => {
+    setTutorialPrefs(updated);
+    void writeLocalData(STORAGE_KEYS.TUTORIAL_PREFS, updated);
+  };
+
+  const markCurrentReleaseTutorialSeen = () => {
+    const updated = markReleaseTutorialSeen(tutorialPrefs, CURRENT_APP_VERSION);
+    if (updated !== tutorialPrefs) persistTutorialPrefs(updated);
+  };
+
+  const openReleaseTutorialIfNeeded = () => {
+    if (!shouldShowReleaseTutorial(CURRENT_APP_VERSION, tutorialPrefs)) return false;
+    setIsReleaseTutorial(true);
+    setIsTutorialOpen(true);
+    return true;
+  };
+
   const handleIntroComplete = () => {
     setForceShowIntro(false);
     if (needsOnboarding) {
@@ -3786,10 +3821,7 @@ export default function App() {
       setIsWhatsNewOpen(true);
       return;
     }
-    if (pendingTutorialAfterIntroRef.current && !tutorialPrefs.doNotShowAgain) {
-      pendingTutorialAfterIntroRef.current = false;
-      setIsTutorialOpen(true);
-    }
+    openReleaseTutorialIfNeeded();
   };
 
   const handleCompleteOnboarding = (result: {
@@ -3826,6 +3858,14 @@ export default function App() {
       return marked;
     });
 
+    const tutorialPrefsWithReleaseSeen = markReleaseTutorialSeen(
+      tutorialPrefs,
+      CURRENT_APP_VERSION
+    );
+    if (tutorialPrefsWithReleaseSeen !== tutorialPrefs) {
+      persistTutorialPrefs(tutorialPrefsWithReleaseSeen);
+    }
+
     try {
       localStorage.setItem(SEEN_VERSION_STORAGE_KEY, CURRENT_APP_VERSION);
     } catch {
@@ -3833,7 +3873,7 @@ export default function App() {
     }
 
     setIsOnboardingOpen(false);
-    pendingTutorialAfterIntroRef.current = false;
+    setIsReleaseTutorial(false);
     if (result.startTutorial && !tutorialPrefs.doNotShowAgain) {
       setIsTutorialOpen(true);
     }
@@ -3846,36 +3886,46 @@ export default function App() {
     } catch {
       // ignore storage write failure
     }
-    if (pendingTutorialAfterIntroRef.current && !tutorialPrefs.doNotShowAgain) {
-      pendingTutorialAfterIntroRef.current = false;
-      setIsTutorialOpen(true);
-    }
+    openReleaseTutorialIfNeeded();
   };
 
   const handleReplayIntroBundle = () => {
     setIsTutorialOpen(false);
-    pendingTutorialAfterIntroRef.current = false;
+    setIsReleaseTutorial(false);
     setForceShowIntro(true);
   };
 
   const handleSkipTutorialForNow = () => {
+    if (isReleaseTutorial) markCurrentReleaseTutorialSeen();
     setIsTutorialOpen(false);
+    setIsReleaseTutorial(false);
   };
 
   const handleDoNotShowTutorialAgain = () => {
-    const updated: TutorialPrefs = { ...tutorialPrefs, doNotShowAgain: true };
-    setTutorialPrefs(updated);
-    void writeLocalData(STORAGE_KEYS.TUTORIAL_PREFS, updated);
+    const updated: TutorialPrefs = isReleaseTutorial
+      ? {
+          ...markReleaseTutorialSeen(tutorialPrefs, CURRENT_APP_VERSION),
+          doNotShowFeatureUpdates: true,
+        }
+      : { ...tutorialPrefs, doNotShowAgain: true };
+    persistTutorialPrefs(updated);
     setIsTutorialOpen(false);
+    setIsReleaseTutorial(false);
   };
 
   const handleCompleteTutorialLesson = () => {
+    if (isReleaseTutorial) {
+      markCurrentReleaseTutorialSeen();
+      setIsTutorialOpen(false);
+      setIsReleaseTutorial(false);
+      return;
+    }
     if (!tutorialPrefs.claimedBonus) {
       const updated: TutorialPrefs = { ...tutorialPrefs, claimedBonus: true };
-      setTutorialPrefs(updated);
-      void writeLocalData(STORAGE_KEYS.TUTORIAL_PREFS, updated);
+      persistTutorialPrefs(updated);
     }
     setIsTutorialOpen(false);
+    setIsReleaseTutorial(false);
   };
 
   const handleResetAppData = async () => {
@@ -4988,6 +5038,7 @@ export default function App() {
         onSelectTextStyle={handleSelectStudioTextStyle}
         onOpenTutorial={() => {
           setIsSettingsOpen(false);
+          setIsReleaseTutorial(false);
           setIsTutorialOpen(true);
         }}
         reminderSettings={smartReminderSettings}
@@ -5028,7 +5079,10 @@ export default function App() {
           setSettingsInitialTab('layout');
           setIsSettingsOpen(true);
         }}
-        onOpenTutorial={() => setIsTutorialOpen(true)}
+        onOpenTutorial={() => {
+          setIsReleaseTutorial(false);
+          setIsTutorialOpen(true);
+        }}
         onOpenScreenTime={() => setCurrentTab('screentime')}
         deskEnabled={layoutPrefs.deskTimer}
         isDeskLoggedIn={isDeskLoggedIn}
@@ -5129,6 +5183,8 @@ export default function App() {
       {/* Interactive Anime Guide Feature Walkthrough with Live Arrows & Typewriter Text */}
       <RobotTutorialModal
         isOpen={isTutorialOpen}
+        isReleaseTutorial={isReleaseTutorial}
+        stepIds={isReleaseTutorial ? getReleaseTutorialStepIds(CURRENT_APP_VERSION) : undefined}
         onSkipForNow={handleSkipTutorialForNow}
         onDoNotShowAgain={handleDoNotShowTutorialAgain}
         onCompleteLesson={handleCompleteTutorialLesson}
