@@ -47,6 +47,8 @@ export interface TutorialOverlayControl {
 
 interface RobotTutorialModalProps {
   isOpen: boolean;
+  isReleaseTutorial?: boolean;
+  stepIds?: readonly string[];
   onSkipForNow: () => void;
   onDoNotShowAgain: () => void;
   onCompleteLesson: () => void;
@@ -346,7 +348,7 @@ const BASE_WALKTHROUGH_STEPS: WalkthroughStep[] = [
     sectionTag: 'Settings · Data & Reset',
     title: 'Backups, Replay Tutorial & Safe Reset',
     whatItIsFor:
-      'Downloads or restores complete JSON backups across Web and Desktop, replays Aria’s tour anytime, or wipes local data cleanly.',
+      'Downloads or restores complete JSON backups across Web and Desktop, replays Kaira’s tour anytime, or wipes local data cleanly.',
     howToUse: [
       'Export a JSON backup periodically so logs, XP, habits, and quotas transfer effortlessly.',
       'Replay this guide via Start Tutorial, or type RESET inside Reset App to start fresh.',
@@ -394,6 +396,8 @@ function renderStepIcon(iconKey: WalkthroughStep['iconKey'], className: string) 
 
 export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
   isOpen,
+  isReleaseTutorial = false,
+  stepIds,
   onSkipForNow,
   onDoNotShowAgain,
   onCompleteLesson,
@@ -425,7 +429,9 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
   const isPearl = studioTheme === 'pearl';
 
   const visibleSteps = useMemo(() => {
+    const selectedStepIds = stepIds ? new Set(stepIds) : null;
     return BASE_WALKTHROUGH_STEPS.filter((step) => {
+      if (selectedStepIds && !selectedStepIds.has(step.id)) return false;
       if (step.id === 'vault' && studyGameState && studyGameState.activeMode !== 'bank') {
         return false;
       }
@@ -434,7 +440,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
       }
       return true;
     });
-  }, [layoutPrefs, studyGameState]);
+  }, [layoutPrefs, stepIds, studyGameState]);
 
   const safeStepIndex = Math.min(stepIndex, Math.max(0, visibleSteps.length - 1));
   const rawStep = visibleSteps[safeStepIndex] || BASE_WALKTHROUGH_STEPS[0];
@@ -778,7 +784,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
     window.addEventListener('pointercancel', handleUp);
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || visibleSteps.length === 0) return null;
 
   const isFirst = safeStepIndex === 0;
   const isLast = safeStepIndex === visibleSteps.length - 1;
@@ -939,7 +945,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
           customPos ? 'sm:w-[520px]' : defaultDockClasses
         } ${isDraggingOrResizing ? 'transition-none select-none' : 'transition-all duration-300'}`}
         role="dialog"
-        aria-label="Interactive Feature Walkthrough"
+        aria-label={isReleaseTutorial ? "Kaira Feature Update Guide" : "Kaira Feature Walkthrough"}
       >
         <div
           className={`relative rounded-2xl backdrop-blur-xl border overflow-hidden flex flex-col max-h-[82vh] ${
@@ -985,7 +991,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                   isPearl ? 'text-[#9f1239]' : 'text-emerald-300'
                 }`}
               >
-                {step.sectionTag}
+                {isReleaseTutorial ? 'Kaira · New in this update' : step.sectionTag}
                 {greetingName ? ` · For ${greetingName}` : ''}
               </span>
             </div>
@@ -1022,7 +1028,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                     : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
                 }`}
                 aria-label="Close tutorial for now"
-                title="Close walkthrough for now"
+                title={isReleaseTutorial ? "Close update guide" : "Close walkthrough for now"}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1043,7 +1049,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                 {!imgFailed ? (
                   <img
                     src={guideTeachImg}
-                    alt="Aria explaining the highlighted feature"
+                    alt="Kaira explaining the highlighted feature"
                     referrerPolicy="no-referrer"
                     onError={() => setImgFailed(true)}
                     className="w-full h-full object-cover object-top"
@@ -1051,7 +1057,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                 ) : (
                   <div className="flex flex-col items-center justify-center p-2 text-center">
                     <Sparkles className={`w-6 h-6 ${isPearl ? 'text-[#be123c]' : 'text-emerald-400'}`} />
-                    <span className="text-[11px] font-medium mt-1">Aria</span>
+                    <span className="text-[11px] font-medium mt-1">Kaira</span>
                   </div>
                 )}
               </div>
@@ -1060,7 +1066,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                   isPearl ? 'text-[#7a5c6d]' : 'text-zinc-400'
                 }`}
               >
-                Aria · Guide
+                Kaira · Guide
               </span>
             </div>
 
@@ -1162,10 +1168,14 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                     ? 'bg-[#ffffff] border-[#e2c6d4] text-[#7a5c6d] hover:border-[#be123c] hover:text-[#be123c]'
                     : 'bg-zinc-900/70 border-zinc-800 text-zinc-400 hover:text-emerald-300 hover:border-emerald-500/40'
                 }`}
-                title="Do not show this tutorial automatically next time you open the app"
+                title={
+                  isReleaseTutorial
+                    ? "Do not show automatic feature guides for future updates"
+                    : "Do not show this tutorial automatically next time you open the app"
+                }
               >
                 <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                <span>Don&apos;t show again</span>
+                <span>{isReleaseTutorial ? "Don't show update guides" : "Don't show again"}</span>
               </button>
             </div>
 
@@ -1193,7 +1203,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                     : 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950'
                 }`}
               >
-                <span>{isLast ? 'Finish (+25 XP)' : 'Next'}</span>
+                <span>{isLast ? (isReleaseTutorial ? 'Finish' : 'Finish (+25 XP)') : 'Next'}</span>
                 {isLast ? (
                   <Flame className="w-3.5 h-3.5 fill-current" />
                 ) : (
