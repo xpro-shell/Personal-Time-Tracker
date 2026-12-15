@@ -1,15 +1,17 @@
 import { ShieldCheck, Sparkles, X } from 'lucide-react';
 import React from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
+import { hasReleaseTutorial } from '../lib/releaseTutorials';
 import { StudioThemeId } from '../types/tracker';
 
-export const CURRENT_APP_VERSION = '2.17.0';
-export const RELEASE_CODENAME = "Kaira's Weekly Review";
+export const CURRENT_APP_VERSION = '2.17.1';
+export const RELEASE_CODENAME = 'Focus Polish, Weekly XP Level & Persistent Alerts';
 export const SEEN_VERSION_STORAGE_KEY = 'ptt_seen_app_version_v1';
 
 interface WhatsNewModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onLaunchUpdateGuide?: () => void;
   studioTheme?: StudioThemeId;
 }
 
@@ -21,24 +23,28 @@ interface ReleaseNoteItem {
 
 const RELEASE_ITEMS: ReleaseNoteItem[] = [
   {
-    id: 'kaira-weekly-review-tab',
-    primary: "Kaira's Weekly Review Tab & Guided Card Sequence",
-    detail: 'Completed Monday–Sunday weeks save one review card automatically (never duplicated on reload), plus a live preview of the active week with Back, Next, Skip, and Close controls.',
+    id: 'partial-focus-and-clean-study',
+    primary: 'Partial Focus Resume & Streamlined Study Card',
+    detail:
+      'Stop & Save shows partial Pomodoro progress and resumes exact remaining time across focus games; redundant Study break button removed.',
   },
   {
-    id: 'honest-weekly-metrics',
-    primary: 'Real Study, Sleep & Native Habit Metrics',
-    detail: 'Shows Study hours/avg, overnight-safe Sleep per night, Consistency goals, and Top 3 activities in their real units (minutes, days, counts, ml/pages, or routine steps).',
+    id: 'weekly-xp-level-and-progress',
+    primary: 'Redesigned Weekly XP Level Card & Weekly Progress Default',
+    detail:
+      'Profile Level now displays Mon-Sun Weekly XP bars with accurate 600-XP math, and Progress opens in Weekly (7d) format by default.',
   },
   {
-    id: 'safe-delete-undo-backup',
-    primary: 'Delete & Undo Cards Without Touching Logs',
-    detail: 'Removing a review card never touches your logs, XP, streaks, or habits—supports quick Undo and full JSON backup export/import.',
+    id: 'persistent-alerts-today-alarms',
+    primary: 'Persistent Desktop Alerts & Today-Only Auto-Clearing Alarms',
+    detail:
+      'Desktop notifications default permanently on across restarts, while lightweight clock alarms run for today only and delete right after ringing.',
   },
   {
-    id: 'personal-ai-locked',
-    primary: 'Personal AI — Coming Soon (Locked in Settings)',
-    detail: 'Visible locked placeholder in Settings; inactive in v2.17 with zero API key input or external AI calls.',
+    id: 'kaira-update-guide',
+    primary: 'Kaira Minimal Typewriter Update Guide',
+    detail:
+      'After an update, Kaira highlights only the newly changed features in a minimal typewriter prompt without replaying the full tour.',
   },
 ];
 
@@ -58,12 +64,15 @@ const GARLAND_LIGHTS = [
 export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
   isOpen,
   onClose,
+  onLaunchUpdateGuide,
   studioTheme = 'pearl',
 }) => {
   if (!isOpen) return null;
 
   const isDecember = new Date().getMonth() === 11;
   const isPearl = studioTheme === 'pearl';
+  const canOpenUpdateGuide =
+    Boolean(onLaunchUpdateGuide) && hasReleaseTutorial(CURRENT_APP_VERSION);
 
   return (
     <div
@@ -236,7 +245,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
           {/* Footer */}
           <div
-            className={`flex items-center justify-between gap-3 pt-2 border-t ${
+            className={`flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t ${
               isPearl ? 'border-[#e2c8d5]' : 'border-emerald-500/20'
             }`}
           >
@@ -250,21 +259,42 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
               />
               <span>Local data safe</span>
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                playEarnedChime();
-                onClose();
-              }}
-              className={`interactive-press flex items-center gap-1.5 px-5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-                isPearl
-                  ? 'bg-[#065f46] hover:bg-[#047857] text-white shadow-sm'
-                  : 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950 shadow-[0_6px_20px_rgba(52,211,153,0.22)]'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Continue</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              {canOpenUpdateGuide && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    onLaunchUpdateGuide?.();
+                  }}
+                  title={`Open Kaira guide for v${CURRENT_APP_VERSION} changes only`}
+                  aria-label={`Open Kaira guide for v${CURRENT_APP_VERSION} updates`}
+                  className={`interactive-press flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                    isPearl
+                      ? 'border-[#d2b1c1] bg-[#fdf6f9] hover:bg-[#f3e6ed] text-[#9f1239]'
+                      : 'border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300'
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3 shrink-0" />
+                  <span>Kaira Guide</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  playEarnedChime();
+                  onClose();
+                }}
+                className={`interactive-press flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  isPearl
+                    ? 'bg-[#065f46] hover:bg-[#047857] text-white shadow-sm'
+                    : 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950 shadow-[0_6px_20px_rgba(52,211,153,0.22)]'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Continue</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

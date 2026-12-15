@@ -19,6 +19,8 @@ import {
   lapStopwatchState,
   pauseCountdownState,
   pauseStopwatchState,
+  processDueTodayAlarms,
+  pruneTodayOnlyAlarms,
   startCountdownState,
   startStopwatchState,
   stopResetCountdownState,
@@ -203,4 +205,39 @@ test('Bad Habits: defaults to Avoided, logs Did it deliberately, supports Undo, 
   const remDefaults = readSmartReminderSettings();
   assert.equal(remDefaults.quietHoursStart, '22:00');
   assert.equal(remDefaults.tapSound, 'bubble');
+  assert.equal(remDefaults.enabled, true);
+  assert.equal(remDefaults.browserNotificationsEnabled, true);
+});
+
+test('Today-only clock alarms auto-delete once rung and prune previous-day entries cleanly', () => {
+  const alarms = [
+    { id: 'yesterday', timeHHMM: '09:00', label: 'Old', enabled: true, targetDateYmd: '2026-12-13' },
+    { id: 'legacy_done', timeHHMM: '10:00', label: 'Done', enabled: true, lastTriggeredYmd: '2026-12-14' },
+    { id: 'due_now', timeHHMM: '14:30', label: 'Study bell', enabled: true, targetDateYmd: '2026-12-14' },
+    { id: 'later_today', timeHHMM: '18:00', label: 'Wrap up', enabled: true, targetDateYmd: '2026-12-14' },
+    { id: 'paused_today', timeHHMM: '14:30', label: 'Muted', enabled: false, targetDateYmd: '2026-12-14' },
+  ];
+
+  const prunedOnly = pruneTodayOnlyAlarms(alarms, '2026-12-14');
+  assert.deepEqual(
+    prunedOnly.map((a) => a.id),
+    ['due_now', 'later_today', 'paused_today']
+  );
+
+  const res = processDueTodayAlarms(alarms, '2026-12-14', '14:30');
+  assert.equal(res.changed, true);
+  assert.deepEqual(
+    res.triggeredAlarms.map((a) => a.id),
+    ['due_now']
+  );
+  // due_now is automatically deleted after triggering; paused_today stays, yesterday/legacy_done gone
+  assert.deepEqual(
+    res.remainingAlarms.map((a) => a.id),
+    ['later_today', 'paused_today']
+  );
+
+  // Rolling into tomorrow clears any un-triggered alarms from yesterday cleanly
+  const nextDay = processDueTodayAlarms(res.remainingAlarms, '2026-12-15', '08:00');
+  assert.equal(nextDay.changed, true);
+  assert.equal(nextDay.remainingAlarms.length, 0);
 });

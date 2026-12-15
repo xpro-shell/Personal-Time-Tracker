@@ -426,9 +426,14 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
     }
 
     // 1b. Planned Game Mode Interval Complete (Focus or Break)
-    if (activeSession.plannedDurationMinutes && activeSession.plannedDurationMinutes > 0) {
-      const plannedSecs = activeSession.plannedDurationMinutes * 60;
-      const intervalKey = `${activeSession.startTime}:${activeSession.plannedDurationMinutes}`;
+    const plannedSecs =
+      activeSession.plannedDurationSeconds && activeSession.plannedDurationSeconds > 0
+        ? activeSession.plannedDurationSeconds
+        : activeSession.plannedDurationMinutes && activeSession.plannedDurationMinutes > 0
+        ? activeSession.plannedDurationMinutes * 60
+        : 0;
+    if (plannedSecs > 0) {
+      const intervalKey = `${activeSession.startTime}:${plannedSecs}`;
       const snoozeUntil = snoozedUntilRef.current.game_interval || 0;
       if (
         activeSeconds >= plannedSecs &&
@@ -444,7 +449,8 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
           kind: isBreak ? 'break_complete' : 'focus_complete',
           modeTitle,
           topic: activeSession.topic,
-          plannedMinutes: activeSession.plannedDurationMinutes,
+          plannedMinutes:
+            activeSession.plannedDurationMinutes || Math.max(1, Math.round(plannedSecs / 60)),
         });
         const prevCtx = lastFocusRef.current;
         pushAlert(
@@ -692,6 +698,29 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
 
   const handleQuickEnableDesktop = async (alert: ActiveReminderAlert) => {
     playDeskClick();
+    if (isElectronRuntime()) {
+      onUpdateSettings?.({
+        ...settings,
+        enabled: true,
+        browserNotificationsEnabled: true,
+        browserNotificationsUserChoice: 'on',
+      });
+      setDesktopNote(null);
+      const res = await tryDispatchDesktopNotification({
+        id: `${alert.id}_now`,
+        dedupKey: `${alert.dedupKey || alert.id}_now_${Date.now()}`,
+        title: alert.title,
+        body: alert.message,
+        kind: alert.kind,
+        periodId: alert.periodId,
+        routeTarget: getDefaultRouteTarget(alert),
+        onNavigate: onNavigateTarget,
+      });
+      if (res.status === 'unavailable' && res.reason) {
+        setDesktopNote(res.reason);
+      }
+      return;
+    }
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setDesktopNote(getDesktopNotificationSupport().setupHelp);
       return;
@@ -704,7 +733,9 @@ export const SmartReminderOverlay: React.FC<SmartReminderOverlayProps> = ({
       if (perm === 'granted') {
         onUpdateSettings?.({
           ...settings,
+          enabled: true,
           browserNotificationsEnabled: true,
+          browserNotificationsUserChoice: 'on',
         });
         setDesktopNote(null);
         const res = await tryDispatchDesktopNotification({

@@ -6,7 +6,6 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
-  Coffee,
   Gamepad2,
   HelpCircle,
   Layers,
@@ -27,7 +26,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { formatLocalYMD } from '../lib/sessionRollover';
 import {
+  computeBlockRemainder,
   createDefaultStudyGameModesState,
+  formatRemainingFocusLabel,
   getActiveModeDisplayMeta,
   getCustomDailyTargetMinutes,
   getSpacedTopicBuckets,
@@ -45,6 +46,9 @@ interface StudyQuotaCardProps {
   isSessionPaused?: boolean;
   activeStudyDurationSeconds: number;
   activePlannedMinutes?: number;
+  activePlannedSeconds?: number;
+  activeBlockTargetMinutes?: number;
+  activeReviewTopicId?: string;
   studyDeficitCarryForwardMinutes: number; // e.g. 120 mins from yesterday
   currentStreak: number;
   highestStreak?: number;
@@ -173,6 +177,9 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
   isSessionPaused = false,
   activeStudyDurationSeconds,
   activePlannedMinutes,
+  activePlannedSeconds,
+  activeBlockTargetMinutes,
+  activeReviewTopicId,
   studyDeficitCarryForwardMinutes,
   currentStreak,
   highestStreak,
@@ -320,6 +327,87 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
       ? 'Over halfway, keep going.'
       : 'Debt cleared!';
 
+  const selectedToday = selectedDate || formatLocalYMD(new Date());
+  const activeModeId = effectiveGameState.activeMode;
+  const activeFocusSeconds = isStudyActive ? activeStudyDurationSeconds : 0;
+
+  const pomRemainder = useMemo(
+    () =>
+      computeBlockRemainder(
+        pomodoroFocusMinutes,
+        effectiveGameState.pomodoro.cycleDate === selectedToday
+          ? effectiveGameState.pomodoro.partialFocusSeconds || 0
+          : 0,
+        activeModeId === 'pomodoro' ? activeFocusSeconds : 0
+      ),
+    [
+      pomodoroFocusMinutes,
+      effectiveGameState.pomodoro.cycleDate,
+      effectiveGameState.pomodoro.partialFocusSeconds,
+      selectedToday,
+      activeModeId,
+      activeFocusSeconds,
+    ]
+  );
+
+  const arRemainder = useMemo(
+    () =>
+      computeBlockRemainder(
+        effectiveGameState.activeRecall.focusMinutes,
+        effectiveGameState.activeRecall.partialFocusDate === selectedToday
+          ? effectiveGameState.activeRecall.partialFocusSeconds || 0
+          : 0,
+        activeModeId === 'active_recall' ? activeFocusSeconds : 0
+      ),
+    [
+      effectiveGameState.activeRecall.focusMinutes,
+      effectiveGameState.activeRecall.partialFocusDate,
+      effectiveGameState.activeRecall.partialFocusSeconds,
+      selectedToday,
+      activeModeId,
+      activeFocusSeconds,
+    ]
+  );
+
+  const kzRemainder = useMemo(
+    () =>
+      computeBlockRemainder(
+        effectiveGameState.kaizen.sessionMinutes,
+        effectiveGameState.kaizen.partialBlockDate === selectedToday
+          ? effectiveGameState.kaizen.partialBlockSeconds || 0
+          : 0,
+        activeModeId === 'kaizen' ? activeFocusSeconds : 0
+      ),
+    [
+      effectiveGameState.kaizen.sessionMinutes,
+      effectiveGameState.kaizen.partialBlockDate,
+      effectiveGameState.kaizen.partialBlockSeconds,
+      selectedToday,
+      activeModeId,
+      activeFocusSeconds,
+    ]
+  );
+
+  const srQuickRemainder = useMemo(
+    () =>
+      computeBlockRemainder(
+        effectiveGameState.spacedRepetition.defaultSessionMinutes,
+        effectiveGameState.spacedRepetition.quickPartialDate === selectedToday
+          ? effectiveGameState.spacedRepetition.quickPartialSeconds || 0
+          : 0,
+        activeModeId === 'spaced_repetition' && !activeReviewTopicId ? activeFocusSeconds : 0
+      ),
+    [
+      effectiveGameState.spacedRepetition.defaultSessionMinutes,
+      effectiveGameState.spacedRepetition.quickPartialDate,
+      effectiveGameState.spacedRepetition.quickPartialSeconds,
+      selectedToday,
+      activeModeId,
+      activeReviewTopicId,
+      activeFocusSeconds,
+    ]
+  );
+
   const triggerUnifiedStart = () => {
     playDeskClick();
     const trimmed = studyTopicInput.trim();
@@ -334,7 +422,9 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
     if (modeId === 'active_recall') {
       onStartModeStudy({
         topic: trimmed || 'Active Recall',
-        plannedDurationMinutes: effectiveGameState.activeRecall.focusMinutes,
+        plannedDurationMinutes: Math.max(1, Math.ceil(arRemainder.remainingSeconds / 60)),
+        plannedDurationSeconds: arRemainder.remainingSeconds,
+        blockTargetMinutes: effectiveGameState.activeRecall.focusMinutes,
         gameMode: 'active_recall',
         gamePhase: 'focus',
       });
@@ -347,21 +437,27 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
             : effectiveGameState.pomodoro.preset === 'study_sprint'
             ? 'Study Sprint'
             : 'Pomodoro Focus'),
-        plannedDurationMinutes: pomodoroFocusMinutes,
+        plannedDurationMinutes: Math.max(1, Math.ceil(pomRemainder.remainingSeconds / 60)),
+        plannedDurationSeconds: pomRemainder.remainingSeconds,
+        blockTargetMinutes: pomodoroFocusMinutes,
         gameMode: 'pomodoro',
         gamePhase: 'focus',
       });
     } else if (modeId === 'kaizen') {
       onStartModeStudy({
         topic: trimmed || 'Kaizen Block',
-        plannedDurationMinutes: effectiveGameState.kaizen.sessionMinutes,
+        plannedDurationMinutes: Math.max(1, Math.ceil(kzRemainder.remainingSeconds / 60)),
+        plannedDurationSeconds: kzRemainder.remainingSeconds,
+        blockTargetMinutes: effectiveGameState.kaizen.sessionMinutes,
         gameMode: 'kaizen',
         gamePhase: 'focus',
       });
     } else if (modeId === 'spaced_repetition') {
       onStartModeStudy({
         topic: trimmed || 'Spaced Review',
-        plannedDurationMinutes: effectiveGameState.spacedRepetition.defaultSessionMinutes,
+        plannedDurationMinutes: Math.max(1, Math.ceil(srQuickRemainder.remainingSeconds / 60)),
+        plannedDurationSeconds: srQuickRemainder.remainingSeconds,
+        blockTargetMinutes: effectiveGameState.spacedRepetition.defaultSessionMinutes,
         gameMode: 'spaced_repetition',
         gamePhase: 'focus',
       });
@@ -453,51 +549,26 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
     ? 'bg-[#047857] hover:bg-[#065f46] text-[#ffffff]'
     : 'bg-gradient-to-r from-emerald-400 to-teal-300 text-zinc-950 hover:brightness-110 shadow-[0_0_20px_-4px_rgba(52,211,153,0.65)]';
 
-  const breakActionBtnClass = isPearlTheme
-    ? 'bg-[#fffbeb] border-[#fcd34d] text-[#92400e] hover:bg-[#fef3c7]'
-    : 'bg-amber-500/10 border-amber-500/35 text-amber-200 hover:bg-amber-500/20';
-
   // Footer mode-aware CTA resolution
-  const activeModeId = effectiveGameState.activeMode;
-  const pomNextBreakMins =
-    effectiveGameState.pomodoro.nextPhase === 'long_break'
-      ? pomProfile.longBreakMinutes
-      : pomProfile.shortBreakMinutes;
-  const pomNextIsBreak =
-    effectiveGameState.pomodoro.nextPhase === 'short_break' ||
-    effectiveGameState.pomodoro.nextPhase === 'long_break';
-
   let startButtonLabel = 'Study (S on)';
-  let modeBreakAction: { label: string; mins: number; phase: 'short_break' | 'long_break'; highlight?: boolean } | null = null;
 
   if (!displayMeta.isDefaultBank) {
     if (activeModeId === 'active_recall') {
-      startButtonLabel = `Start ${effectiveGameState.activeRecall.focusMinutes}m Recall`;
-      modeBreakAction = {
-        label: `${effectiveGameState.activeRecall.breakMinutes}m Break`,
-        mins: effectiveGameState.activeRecall.breakMinutes,
-        phase: 'short_break',
-      };
+      startButtonLabel = arRemainder.hasPartial
+        ? `Resume ${formatRemainingFocusLabel(arRemainder.remainingSeconds)} Recall`
+        : `Start ${effectiveGameState.activeRecall.focusMinutes}m Recall`;
     } else if (activeModeId === 'pomodoro') {
-      startButtonLabel = `Start ${pomodoroFocusMinutes}m`;
-      modeBreakAction = {
-        label:
-          effectiveGameState.pomodoro.nextPhase === 'long_break'
-            ? `Long Break (${pomNextBreakMins}m)`
-            : `Break (${pomNextBreakMins}m)`,
-        mins: pomNextBreakMins,
-        phase: effectiveGameState.pomodoro.nextPhase === 'long_break' ? 'long_break' : 'short_break',
-        highlight: pomNextIsBreak,
-      };
+      startButtonLabel = pomRemainder.hasPartial
+        ? `Resume ${formatRemainingFocusLabel(pomRemainder.remainingSeconds)}`
+        : `Start ${pomodoroFocusMinutes}m`;
     } else if (activeModeId === 'kaizen') {
-      startButtonLabel = `Start ${effectiveGameState.kaizen.sessionMinutes}m`;
-      modeBreakAction = {
-        label: `${effectiveGameState.kaizen.breakMinutes}m Break`,
-        mins: effectiveGameState.kaizen.breakMinutes,
-        phase: 'short_break',
-      };
+      startButtonLabel = kzRemainder.hasPartial
+        ? `Resume ${formatRemainingFocusLabel(kzRemainder.remainingSeconds)}`
+        : `Start ${effectiveGameState.kaizen.sessionMinutes}m`;
     } else if (activeModeId === 'spaced_repetition') {
-      startButtonLabel = 'Quick Review';
+      startButtonLabel = srQuickRemainder.hasPartial
+        ? `Resume ${formatRemainingFocusLabel(srQuickRemainder.remainingSeconds)} Review`
+        : 'Quick Review';
     } else {
       startButtonLabel = 'Start Study';
     }
@@ -904,8 +975,10 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
               gameState={effectiveGameState}
               onUpdateGameState={onUpdateStudyGameState}
               liveStudyMinutes={currentStudyMinutes}
-              selectedDate={selectedDate || formatLocalYMD(new Date())}
+              selectedDate={selectedToday}
               isStudyActive={isStudyActive}
+              activeStudyDurationSeconds={activeFocusSeconds}
+              activeReviewTopicId={activeReviewTopicId}
               isPearlTheme={isPearlTheme}
               pomodoroFocusMinutes={pomodoroFocusMinutes}
               onChangePomodoroFocusMinutes={setPomodoroFocusMinutes}
@@ -972,11 +1045,15 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
                           ? `${
                               getSpacedTopicBuckets(
                                 effectiveGameState.spacedRepetition.topics,
-                                selectedDate || formatLocalYMD(new Date())
+                                selectedToday
                               ).dueToday.length
-                            } due`
+                            } due${srQuickRemainder.hasPartial ? ` · ${formatRemainingFocusLabel(srQuickRemainder.liveRemainingSeconds)} left` : ''}`
                           : effectiveGameState.activeMode === 'pomodoro'
-                          ? `${effectiveGameState.pomodoro.completedCyclesToday}/${pomProfile.cyclesBeforeLongBreak} rounds`
+                          ? `${effectiveGameState.pomodoro.completedCyclesToday}/${pomProfile.cyclesBeforeLongBreak} rounds${
+                              pomRemainder.hasPartial
+                                ? ` · ${formatRemainingFocusLabel(pomRemainder.liveRemainingSeconds)} left`
+                                : ''
+                            }`
                           : `${effectiveGameState.hansei.entries.length} reflections`}
                       </span>
                     </span>
@@ -1186,34 +1263,49 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
         )}
 
         {/* Active Planned Block Countdown (when started from a study game mode) */}
-        {isStudyActive && activePlannedMinutes && activePlannedMinutes > 0 && (
-          <div
-            className={`flex items-center justify-between px-3 py-1.5 rounded-lg border text-xs font-mono tabular-nums ${
-              isPearlTheme
-                ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#065f46]'
-                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-            }`}
-          >
-            <span className="font-semibold">
-              {displayMeta.shortLabel} Target: {activePlannedMinutes}m
-            </span>
-            <span
-              className={
-                activeStudyDurationSeconds >= activePlannedMinutes * 60
-                  ? isPearlTheme
-                    ? 'text-[#b45309] font-bold'
-                    : 'text-amber-300 font-bold'
-                  : isPearlTheme
-                  ? 'text-[#047857] font-bold'
-                  : 'text-emerald-300 font-bold'
-              }
+        {(() => {
+          const plannedTargetSecs =
+            activePlannedSeconds && activePlannedSeconds > 0
+              ? Math.round(activePlannedSeconds)
+              : activePlannedMinutes && activePlannedMinutes > 0
+              ? Math.round(activePlannedMinutes * 60)
+              : 0;
+          if (!isStudyActive || plannedTargetSecs <= 0) return null;
+          const isResumedSlice =
+            Boolean(activeBlockTargetMinutes && plannedTargetSecs < activeBlockTargetMinutes * 60);
+          const remainingSecs = Math.max(0, plannedTargetSecs - activeStudyDurationSeconds);
+          const overtimeSecs = Math.max(0, activeStudyDurationSeconds - plannedTargetSecs);
+          return (
+            <div
+              className={`flex items-center justify-between px-3 py-1.5 rounded-lg border text-xs font-mono tabular-nums ${
+                isPearlTheme
+                  ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#065f46]'
+                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+              }`}
             >
-              {activeStudyDurationSeconds >= activePlannedMinutes * 60
-                ? `+${Math.floor((activeStudyDurationSeconds - activePlannedMinutes * 60) / 60)}m ${String((activeStudyDurationSeconds - activePlannedMinutes * 60) % 60).padStart(2, '0')}s overtime`
-                : `${Math.floor((activePlannedMinutes * 60 - activeStudyDurationSeconds) / 60)}m ${String((activePlannedMinutes * 60 - activeStudyDurationSeconds) % 60).padStart(2, '0')}s left`}
-            </span>
-          </div>
-        )}
+              <span className="font-semibold">
+                {isResumedSlice
+                  ? `${displayMeta.shortLabel} Resume: ${formatRemainingFocusLabel(plannedTargetSecs)} (${activeBlockTargetMinutes}m round)`
+                  : `${displayMeta.shortLabel} Target: ${activePlannedMinutes ?? Math.ceil(plannedTargetSecs / 60)}m`}
+              </span>
+              <span
+                className={
+                  overtimeSecs > 0
+                    ? isPearlTheme
+                      ? 'text-[#b45309] font-bold'
+                      : 'text-amber-300 font-bold'
+                    : isPearlTheme
+                    ? 'text-[#047857] font-bold'
+                    : 'text-emerald-300 font-bold'
+                }
+              >
+                {activeStudyDurationSeconds >= plannedTargetSecs
+                  ? `+${Math.floor(overtimeSecs / 60)}m ${String(overtimeSecs % 60).padStart(2, '0')}s overtime`
+                  : `${Math.floor(remainingSecs / 60)}m ${String(remainingSecs % 60).padStart(2, '0')}s left`}
+              </span>
+            </div>
+          );
+        })()}
 
         {/* Single Unified Input & Action Row */}
         <div className="flex flex-wrap items-center gap-2">
@@ -1315,26 +1407,6 @@ export const StudyQuotaCard: React.FC<StudyQuotaCardProps> = ({
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>{startButtonLabel}</span>
               </button>
-
-              {modeBreakAction && onStartModeBreak && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    playDeskClick();
-                    onStartModeBreak(modeBreakAction.mins, modeBreakAction.phase);
-                  }}
-                  className={`interactive-press flex items-center gap-1 px-2.5 py-2 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap cursor-pointer ${
-                    modeBreakAction.highlight
-                      ? isPearlTheme
-                        ? 'bg-[#f59e0b] border-[#d97706] text-[#ffffff]'
-                        : 'border-amber-400 bg-amber-400/20 text-amber-200 shadow-[0_0_12px_-3px_rgba(251,191,36,0.45)]'
-                      : breakActionBtnClass
-                  }`}
-                >
-                  <Coffee className="w-3.5 h-3.5" />
-                  <span>{modeBreakAction.label}</span>
-                </button>
-              )}
             </div>
           )}
         </div>

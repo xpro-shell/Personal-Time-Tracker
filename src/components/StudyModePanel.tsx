@@ -25,9 +25,11 @@ import {
   addSpacedTopic,
   adjustKaizenTarget,
   completeSpacedReview,
+  computeBlockRemainder,
   confirmKaizenIncrease,
   deleteHanseiReflection,
   dismissKaizenIncrease,
+  formatRemainingFocusLabel,
   getSpacedTopicBuckets,
   HanseiReflection,
   parseIntervalsInput,
@@ -35,6 +37,7 @@ import {
   recordActiveRecallCheck,
   removeSpacedTopic,
   rescheduleSpacedTopic,
+  resetStudyBlockPartial,
   resolveActivePomodoroProfile,
   snoozeSpacedTopic,
   StudyGameModeId,
@@ -46,6 +49,8 @@ import {
 export interface StartStudyModePayload {
   topic: string;
   plannedDurationMinutes?: number;
+  plannedDurationSeconds?: number;
+  blockTargetMinutes?: number;
   gameMode: StudyGameModeId;
   gamePhase?: 'focus' | 'short_break' | 'long_break' | 'reflection';
   reviewTopicId?: string;
@@ -57,6 +62,8 @@ interface StudyModePanelProps {
   liveStudyMinutes: number;
   selectedDate: string;
   isStudyActive: boolean;
+  activeStudyDurationSeconds?: number;
+  activeReviewTopicId?: string;
   isPearlTheme?: boolean;
   isAmoledTheme?: boolean;
   pomodoroFocusMinutes?: number;
@@ -65,6 +72,53 @@ interface StudyModePanelProps {
   hanseiPromptSignal?: { nonce: number; topic: string } | null;
   onStartModeStudy: (payload: StartStudyModePayload) => void;
   onStartModeBreak?: (plannedMinutes: number, gamePhase?: 'short_break' | 'long_break') => void;
+}
+
+function PartialCircleDot({
+  ratio,
+  isPearl,
+  isActive,
+  size = 14,
+  title,
+}: {
+  ratio: number;
+  isPearl: boolean;
+  isActive?: boolean;
+  size?: number;
+  title?: string;
+}) {
+  const clamped = Math.max(0.04, Math.min(0.99, ratio));
+  const r = 3.5;
+  const c = 2 * Math.PI * r;
+  const dashOffset = c * (1 - clamped);
+  const fillColor = isPearl ? '#be123c' : '#34d399';
+  const ringColor = isPearl ? '#be123c' : '#6ee7b7';
+  const trackBg = isPearl ? '#ffffff' : '#09090b';
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      role="img"
+      aria-label={title || `${Math.round(clamped * 100)}% complete`}
+      className={`shrink-0 ${isActive ? 'animate-pulse' : ''}`}
+    >
+      {title && <title>{title}</title>}
+      <circle cx="8" cy="8" r="7" fill={trackBg} stroke={ringColor} strokeWidth="1.25" />
+      <circle
+        cx="8"
+        cy="8"
+        r={r}
+        fill="none"
+        stroke={fillColor}
+        strokeWidth="7"
+        strokeDasharray={c}
+        strokeDashoffset={dashOffset}
+        transform="rotate(-90 8 8)"
+      />
+    </svg>
+  );
 }
 
 function formatMinsCompact(mins: number): string {
@@ -88,6 +142,8 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
   liveStudyMinutes,
   selectedDate,
   isStudyActive,
+  activeStudyDurationSeconds = 0,
+  activeReviewTopicId,
   isPearlTheme = false,
   isAmoledTheme = false,
   pomodoroFocusMinutes,
@@ -411,6 +467,74 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
           </div>
         </div>
 
+        {/* Active Recall Block Remainder Bar (when stopped early or running) */}
+        {(() => {
+          const arPartialToday =
+            ar.partialFocusDate === todayYmd ? ar.partialFocusSeconds || 0 : 0;
+          const arRem = computeBlockRemainder(
+            ar.focusMinutes,
+            arPartialToday,
+            isStudyActive ? activeStudyDurationSeconds : 0
+          );
+          if (!arRem.hasPartial && !isStudyActive) return null;
+          const pct = Math.round(arRem.progressRatio * 100);
+          return (
+            <div
+              className={`px-3 py-2 rounded-xl border space-y-1.5 ${
+                isPearlTheme
+                  ? 'bg-[#ecfeff] border-[#a5f3fc]'
+                  : 'bg-cyan-500/10 border-cyan-400/35'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                <div className="flex items-center gap-1.5">
+                  <PartialCircleDot
+                    ratio={arRem.progressRatio}
+                    isPearl={isPearlTheme}
+                    isActive={isStudyActive}
+                    size={13}
+                  />
+                  <span className={`font-semibold ${inkPrimary}`}>
+                    {formatRemainingFocusLabel(arRem.liveElapsedSeconds)} / {ar.focusMinutes}m block
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={isPearlTheme ? 'text-[#0e7490] font-semibold' : 'text-cyan-300 font-semibold'}>
+                    {arRem.liveRemainingSeconds > 0
+                      ? `${formatRemainingFocusLabel(arRem.liveRemainingSeconds)} left`
+                      : 'Block ready'}
+                  </span>
+                  {arRem.hasPartial && !isStudyActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        onUpdateGameState((prev) => resetStudyBlockPartial(prev, 'active_recall'));
+                      }}
+                      title="Reset partial block back to full duration"
+                      className={`p-0.5 rounded hover:opacity-80 cursor-pointer ${inkMuted}`}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div
+                className={`w-full h-1.5 rounded-full overflow-hidden ${
+                  isPearlTheme ? 'bg-[#cffafe]' : 'bg-zinc-900'
+                }`}
+              >
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    isPearlTheme ? 'bg-[#0e7490]' : 'bg-cyan-400'
+                  }`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Compact Self-Check Trigger / Drawer */}
         <div className="flex items-center justify-between gap-2">
           <div className={`flex items-center gap-1.5 text-[11px] font-sans ${inkMuted}`}>
@@ -560,6 +684,14 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
 
     const renderTopicRow = (t: (typeof sr.topics)[number], isDue: boolean) => {
       const currentInterval = t.intervalsDays[t.intervalIndex] ?? t.intervalsDays[0] ?? 1;
+      const isThisTopicActive = isStudyActive && activeReviewTopicId === t.id;
+      const topicPartialToday =
+        t.partialReviewDate === todayYmd ? t.partialReviewSeconds || 0 : 0;
+      const topicRem = computeBlockRemainder(
+        t.sessionMinutes,
+        topicPartialToday,
+        isThisTopicActive ? activeStudyDurationSeconds : 0
+      );
       return (
         <div
           key={t.id}
@@ -568,17 +700,27 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span
-                  className={`w-2 h-2 rounded-full shrink-0 ${
-                    isDue
-                      ? isPearlTheme
-                        ? 'bg-[#d97706]'
-                        : 'bg-amber-400'
-                      : isPearlTheme
-                      ? 'bg-[#4338ca]'
-                      : 'bg-indigo-400'
-                  }`}
-                />
+                {topicRem.hasPartial || isThisTopicActive ? (
+                  <PartialCircleDot
+                    ratio={topicRem.progressRatio}
+                    isPearl={isPearlTheme}
+                    isActive={isThisTopicActive}
+                    size={12}
+                    title={`${formatRemainingFocusLabel(topicRem.liveRemainingSeconds)} left of ${t.sessionMinutes}m`}
+                  />
+                ) : (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      isDue
+                        ? isPearlTheme
+                          ? 'bg-[#d97706]'
+                          : 'bg-amber-400'
+                        : isPearlTheme
+                        ? 'bg-[#4338ca]'
+                        : 'bg-indigo-400'
+                    }`}
+                  />
+                )}
                 <span className={`text-xs font-semibold truncate ${inkPrimary}`}>{t.title}</span>
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
@@ -603,15 +745,22 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
                   {currentInterval}d
                 </span>
               </div>
-              <div className={`text-[10.5px] font-mono mt-0.5 pl-3.5 ${inkMuted}`}>
-                {isDue ? (
-                  <span className={isPearlTheme ? 'text-[#b45309] font-semibold' : 'text-amber-300'}>
-                    Due {t.nextReviewDate === todayYmd ? 'Today' : t.nextReviewDate}
+              <div className={`text-[10.5px] font-mono mt-0.5 pl-3.5 flex flex-wrap items-center gap-1.5 ${inkMuted}`}>
+                <span>
+                  {isDue ? (
+                    <span className={isPearlTheme ? 'text-[#b45309] font-semibold' : 'text-amber-300'}>
+                      Due {t.nextReviewDate === todayYmd ? 'Today' : t.nextReviewDate}
+                    </span>
+                  ) : (
+                    <span>Next: {t.nextReviewDate}</span>
+                  )}{' '}
+                  · {t.sessionMinutes}m · {t.completedReviews} done
+                </span>
+                {(topicRem.hasPartial || isThisTopicActive) && (
+                  <span className={isPearlTheme ? 'text-[#4338ca] font-semibold' : 'text-indigo-300 font-semibold'}>
+                    · {formatRemainingFocusLabel(topicRem.liveRemainingSeconds)} left
                   </span>
-                ) : (
-                  <span>Next: {t.nextReviewDate}</span>
-                )}{' '}
-                · {t.sessionMinutes}m · {t.completedReviews} done
+                )}
               </div>
             </div>
             <button
@@ -634,23 +783,44 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
 
           <div className="flex flex-wrap items-center gap-1.5 pl-3.5">
             {!isStudyActive && (
-              <button
-                type="button"
-                onClick={() => {
-                  playDeskClick();
-                  onStartModeStudy({
-                    topic: `${t.subject}: ${t.title}`,
-                    plannedDurationMinutes: t.sessionMinutes,
-                    gameMode: 'spaced_repetition',
-                    gamePhase: 'focus',
-                    reviewTopicId: t.id,
-                  });
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${primaryCtaEmerald}`}
-              >
-                <Play className="w-3 h-3 fill-current" />
-                <span>Start {t.sessionMinutes}m</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playDeskClick();
+                    onStartModeStudy({
+                      topic: `${t.subject}: ${t.title}`,
+                      plannedDurationMinutes: Math.max(1, Math.ceil(topicRem.remainingSeconds / 60)),
+                      plannedDurationSeconds: topicRem.remainingSeconds,
+                      blockTargetMinutes: t.sessionMinutes,
+                      gameMode: 'spaced_repetition',
+                      gamePhase: 'focus',
+                      reviewTopicId: t.id,
+                    });
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${primaryCtaEmerald}`}
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>
+                    {topicRem.hasPartial
+                      ? `Resume ${formatRemainingFocusLabel(topicRem.remainingSeconds)}`
+                      : `Start ${t.sessionMinutes}m`}
+                  </span>
+                </button>
+                {topicRem.hasPartial && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onUpdateGameState((prev) => resetStudyBlockPartial(prev, 'spaced_repetition', t.id));
+                    }}
+                    title="Reset partial progress back to full duration"
+                    className={`p-1 rounded-md border cursor-pointer ${chipIdleClass}`}
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                )}
+              </>
             )}
             <button
               type="button"
@@ -854,6 +1024,14 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
       pom.nextPhase === 'long_break' && pom.completedCyclesToday > 0
         ? cycleThreshold
         : cyclePos;
+    const pomPartialToday =
+      pom.cycleDate === todayYmd ? Math.max(0, pom.partialFocusSeconds || 0) : 0;
+    const pomRem = computeBlockRemainder(
+      effectivePomMinutes,
+      pomPartialToday,
+      isStudyActive ? activeStudyDurationSeconds : 0
+    );
+    const showLiveOrPartialDot = pomRem.hasPartial || isStudyActive;
 
     const switchPreset = (preset: PomodoroPresetId) => {
       playDeskClick();
@@ -923,24 +1101,43 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
           </button>
         </div>
 
-        {/* Cycle Progress Cadence Visualizer */}
-        <div className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${hairlineBorder} ${isPearlTheme ? 'bg-[#faf3f6]' : 'bg-zinc-900/45'}`}>
+        {/* Cycle Progress Cadence Visualizer (fills smoothly on partial save & live focus) */}
+        <div className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border ${hairlineBorder} ${isPearlTheme ? 'bg-[#faf3f6]' : 'bg-zinc-900/45'}`}>
           <div className="flex items-center gap-1.5">
             {Array.from({ length: cycleThreshold }).map((_, idx) => {
               const filled = idx < activeCycleDots;
+              const isCurrentPartialDot =
+                !filled &&
+                idx === activeCycleDots &&
+                showLiveOrPartialDot &&
+                pomRem.progressRatio > 0;
               return (
                 <React.Fragment key={idx}>
-                  <span
-                    className={`w-3 h-3 rounded-full border transition-all ${
-                      filled
-                        ? isPearlTheme
-                          ? 'bg-[#be123c] border-[#9f1239]'
-                          : 'bg-emerald-400 border-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.65)]'
-                        : isPearlTheme
-                        ? 'bg-[#ffffff] border-[#cfaec0]'
-                        : 'bg-zinc-950 border-zinc-700'
-                    }`}
-                  />
+                  {isCurrentPartialDot ? (
+                    <PartialCircleDot
+                      ratio={pomRem.progressRatio}
+                      isPearl={isPearlTheme}
+                      isActive={isStudyActive}
+                      size={14}
+                      title={
+                        pomRem.liveRemainingSeconds > 0
+                          ? `${formatRemainingFocusLabel(pomRem.liveElapsedSeconds)} / ${effectivePomMinutes}m · ${formatRemainingFocusLabel(pomRem.liveRemainingSeconds)} left`
+                          : `${effectivePomMinutes}m round ready`
+                      }
+                    />
+                  ) : (
+                    <span
+                      className={`w-3.5 h-3.5 rounded-full border transition-all ${
+                        filled
+                          ? isPearlTheme
+                            ? 'bg-[#be123c] border-[#9f1239]'
+                            : 'bg-emerald-400 border-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.65)]'
+                          : isPearlTheme
+                          ? 'bg-[#ffffff] border-[#cfaec0]'
+                          : 'bg-zinc-950 border-zinc-700'
+                      }`}
+                    />
+                  )}
                   {idx < cycleThreshold - 1 && (
                     <span
                       className={`w-2.5 h-0.5 rounded-full ${
@@ -958,13 +1155,38 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
               );
             })}
           </div>
-          <div className="text-right font-mono tabular-nums">
+          <div className="flex items-center gap-1.5 text-right font-mono tabular-nums ml-auto">
             <span className={`text-[11px] font-semibold ${inkPrimary}`}>
               {pom.completedCyclesToday}/{cycleThreshold} rounds
             </span>
-            <span className={`text-[10.5px] ml-1.5 ${inkMuted}`}>
+            {pomRem.hasPartial && (
+              <span
+                className={`text-[10.5px] font-semibold px-1.5 py-0.5 rounded ${
+                  isPearlTheme
+                    ? 'bg-[#fff1f2] text-[#be123c]'
+                    : 'bg-emerald-500/15 text-emerald-300'
+                }`}
+              >
+                {formatRemainingFocusLabel(pomRem.liveRemainingSeconds)} left
+              </span>
+            )}
+            <span className={`text-[10.5px] ${inkMuted}`}>
               · {pomProfile.difficultyLabel} · {pom.nextPhase === 'long_break' ? `${pomProfile.longBreakMinutes}m long break` : `${pomProfile.shortBreakMinutes}m break`}
             </span>
+            {pomRem.hasPartial && !isStudyActive && (
+              <button
+                type="button"
+                onClick={() => {
+                  playDeskClick();
+                  onUpdateGameState((prev) => resetStudyBlockPartial(prev, 'pomodoro'));
+                }}
+                title="Reset current partial round back to full duration"
+                aria-label="Reset current partial round"
+                className={`p-0.5 rounded cursor-pointer hover:opacity-80 ${inkMuted}`}
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -972,7 +1194,11 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[10.5px] font-mono">
             <span className={inkMuted}>Focus duration (editable anytime)</span>
-            <span className={`font-semibold ${inkPrimary}`}>{effectivePomMinutes}m selected</span>
+            <span className={`font-semibold ${inkPrimary}`}>
+              {pomRem.hasPartial
+                ? `${formatRemainingFocusLabel(pomRem.remainingSeconds)} left of ${effectivePomMinutes}m`
+                : `${effectivePomMinutes}m selected`}
+            </span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {durationChoices.map((mins) => (
@@ -1108,57 +1334,105 @@ export const StudyModePanel: React.FC<StudyModePanelProps> = ({
         </div>
 
         {/* Session Length Selector + Gentle Target Adjustment */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <span className={`text-[10.5px] font-mono ${inkMuted}`}>Block:</span>
-            {[30, 45, 60].map((mins) => (
-              <button
-                key={mins}
-                type="button"
-                onClick={() => {
-                  playDeskClick();
-                  onUpdateGameState((prev) => ({
-                    ...prev,
-                    kaizen: { ...prev.kaizen, sessionMinutes: mins },
-                  }));
-                }}
-                className={`px-2 py-1 rounded-lg border text-[11px] font-mono tabular-nums cursor-pointer ${
-                  kz.sessionMinutes === mins ? chipActiveEmerald : chipIdleClass
-                }`}
-              >
-                {mins}m
-              </button>
-            ))}
-          </div>
+        {(() => {
+          const kzPartialToday =
+            kz.partialBlockDate === todayYmd ? kz.partialBlockSeconds || 0 : 0;
+          const kzRem = computeBlockRemainder(
+            kz.sessionMinutes,
+            kzPartialToday,
+            isStudyActive ? activeStudyDurationSeconds : 0
+          );
+          return (
+            <div className="space-y-2">
+              {kzRem.hasPartial && (
+                <div
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono tabular-nums ${
+                    isPearlTheme
+                      ? 'bg-[#fffbeb] border-[#fcd34d] text-[#92400e]'
+                      : 'bg-amber-500/10 border-amber-400/35 text-amber-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <PartialCircleDot
+                      ratio={kzRem.progressRatio}
+                      isPearl={isPearlTheme}
+                      isActive={isStudyActive}
+                      size={12}
+                    />
+                    <span>
+                      {formatRemainingFocusLabel(kzRem.liveElapsedSeconds)} / {kz.sessionMinutes}m block ·{' '}
+                      <strong>{formatRemainingFocusLabel(kzRem.liveRemainingSeconds)} left</strong>
+                    </span>
+                  </div>
+                  {!isStudyActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        onUpdateGameState((prev) => resetStudyBlockPartial(prev, 'kaizen'));
+                      }}
+                      title="Reset partial block back to full duration"
+                      className="p-0.5 rounded hover:opacity-80 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className={`text-[10.5px] font-mono ${inkMuted}`}>Block:</span>
+                  {[30, 45, 60].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => {
+                        playDeskClick();
+                        onUpdateGameState((prev) => ({
+                          ...prev,
+                          kaizen: { ...prev.kaizen, sessionMinutes: mins },
+                        }));
+                      }}
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-mono tabular-nums cursor-pointer ${
+                        kz.sessionMinutes === mins ? chipActiveEmerald : chipIdleClass
+                      }`}
+                    >
+                      {mins}m
+                    </button>
+                  ))}
+                </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                playDeskClick();
-                onUpdateGameState((prev) =>
-                  adjustKaizenTarget(prev, prev.kaizen.dailyTargetMinutes - 10)
-                );
-              }}
-              disabled={kz.dailyTargetMinutes <= 15}
-              className={`px-2 py-1 rounded-lg border text-[11px] font-mono disabled:opacity-40 cursor-pointer ${chipIdleClass}`}
-            >
-              -10m Goal
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playDeskClick();
-                onUpdateGameState((prev) => toggleKaizenPacePaused(prev));
-              }}
-              className={`px-2 py-1 rounded-lg border text-[11px] font-mono cursor-pointer ${
-                kz.isPacePaused ? chipActiveAmber : chipIdleClass
-              }`}
-            >
-              {kz.isPacePaused ? 'Resume' : 'Pause Pace'}
-            </button>
-          </div>
-        </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onUpdateGameState((prev) =>
+                        adjustKaizenTarget(prev, prev.kaizen.dailyTargetMinutes - 10)
+                      );
+                    }}
+                    disabled={kz.dailyTargetMinutes <= 15}
+                    className={`px-2 py-1 rounded-lg border text-[11px] font-mono disabled:opacity-40 cursor-pointer ${chipIdleClass}`}
+                  >
+                    -10m Goal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      onUpdateGameState((prev) => toggleKaizenPacePaused(prev));
+                    }}
+                    className={`px-2 py-1 rounded-lg border text-[11px] font-mono cursor-pointer ${
+                      kz.isPacePaused ? chipActiveAmber : chipIdleClass
+                    }`}
+                  >
+                    {kz.isPacePaused ? 'Resume' : 'Pause Pace'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     );
   }

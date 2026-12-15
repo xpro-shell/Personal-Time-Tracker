@@ -25,6 +25,9 @@ export interface ClockAlarmItem {
   timeHHMM: string; // HH:MM (24h)
   label: string;
   enabled: boolean;
+  /** YYYY-MM-DD in configured timezone; alarms are strictly today-only and never carry over to tomorrow. */
+  targetDateYmd?: string;
+  /** Legacy field stripped on read/trigger so completed alarms are deleted instead of kept. */
   lastTriggeredYmd?: string;
 }
 
@@ -249,6 +252,52 @@ export function formatStopwatchMs(ms: number): string {
   return hrs > 0 ? `${hrs}:${core}` : core;
 }
 
+export function pruneTodayOnlyAlarms(
+  alarms: readonly ClockAlarmItem[],
+  todayYmd: string
+): ClockAlarmItem[] {
+  const next: ClockAlarmItem[] = [];
+  for (const alarm of alarms) {
+    if (alarm.lastTriggeredYmd) continue;
+    if (alarm.targetDateYmd && alarm.targetDateYmd < todayYmd) continue;
+    next.push(
+      alarm.targetDateYmd
+        ? alarm
+        : {
+            ...alarm,
+            targetDateYmd: todayYmd,
+          }
+    );
+  }
+  return next;
+}
+
+export function processDueTodayAlarms(
+  alarms: readonly ClockAlarmItem[],
+  todayYmd: string,
+  currentHHMM: string
+): {
+  remainingAlarms: ClockAlarmItem[];
+  triggeredAlarms: ClockAlarmItem[];
+  changed: boolean;
+} {
+  const activeToday = pruneTodayOnlyAlarms(alarms, todayYmd);
+  const triggeredAlarms = activeToday.filter(
+    (alarm) => alarm.enabled && alarm.timeHHMM === currentHHMM
+  );
+  const triggeredIds = new Set(triggeredAlarms.map((alarm) => alarm.id));
+  const remainingAlarms = activeToday.filter((alarm) => !triggeredIds.has(alarm.id));
+  const changed =
+    remainingAlarms.length !== alarms.length ||
+    remainingAlarms.some((alarm, index) => alarm !== alarms[index]);
+
+  return {
+    remainingAlarms,
+    triggeredAlarms,
+    changed,
+  };
+}
+
 export function readClockToolsState(): ClockToolsState {
   try {
     const raw = localStorage.getItem(CLOCK_TOOLS_STORAGE_KEY);
@@ -315,6 +364,9 @@ export function readClockToolsState(): ClockToolsState {
       ? parsed.alarms
           .filter((a): a is ClockAlarmItem => {
             if (!a || typeof a !== 'object') return false;
+            if (typeof a.lastTriggeredYmd === 'string' && a.lastTriggeredYmd.length > 0) {
+              return false;
+            }
             return (
               typeof a.id === 'string' &&
               a.id.length > 0 &&
@@ -328,10 +380,10 @@ export function readClockToolsState(): ClockToolsState {
             label:
               typeof a.label === 'string' && a.label.trim().length > 0
                 ? a.label.trim().slice(0, 40)
-                : 'Alarm',
+                : 'Today Alarm',
             enabled: Boolean(a.enabled),
-            ...(typeof a.lastTriggeredYmd === 'string'
-              ? { lastTriggeredYmd: a.lastTriggeredYmd }
+            ...(typeof a.targetDateYmd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.targetDateYmd)
+              ? { targetDateYmd: a.targetDateYmd }
               : {}),
           }))
           .slice(0, 12)

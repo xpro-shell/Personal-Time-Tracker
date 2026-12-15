@@ -67,6 +67,8 @@ export interface SmartReminderSettings {
   timetableAlertsEnabled: boolean;
   soundEnabled: boolean;
   browserNotificationsEnabled: boolean;
+  /** Tracks explicit user toggle ('on' | 'off') so default-on persists across restarts unless manually disabled. */
+  browserNotificationsUserChoice?: 'on' | 'off';
   quietHoursEnabled: boolean;
   quietHoursStart: string; // HH:MM (24h)
   quietHoursEnd: string; // HH:MM (24h)
@@ -285,13 +287,13 @@ export const DEFAULT_TIMETABLE_STATE: TimetableState = {
 };
 
 export const DEFAULT_SMART_REMINDER_SETTINGS: SmartReminderSettings = {
-  enabled: false,
+  enabled: true,
   studyMotivationMinutes: 45,
   breakReturnMinutes: 15,
   idleDeskNudgeMinutes: 0,
   timetableAlertsEnabled: true,
   soundEnabled: true,
-  browserNotificationsEnabled: false,
+  browserNotificationsEnabled: true,
   quietHoursEnabled: false,
   quietHoursStart: '22:00',
   quietHoursEnd: '07:00',
@@ -715,8 +717,23 @@ export function readSmartReminderSettings(): SmartReminderSettings {
           : rawIntroSound
         : DEFAULT_SMART_REMINDER_SETTINGS.introSound;
 
+    const rawBrowserChoice: 'on' | 'off' | undefined =
+      obj.browserNotificationsUserChoice === 'on' || obj.browserNotificationsUserChoice === 'off'
+        ? obj.browserNotificationsUserChoice
+        : undefined;
+
+    const resolvedBrowserNotificationsEnabled =
+      rawBrowserChoice !== undefined
+        ? coerceReminderBoolean(obj.browserNotificationsEnabled, rawBrowserChoice === 'on')
+        : true;
+
+    const resolvedEnabled =
+      rawBrowserChoice !== undefined
+        ? coerceReminderBoolean(obj.enabled, DEFAULT_SMART_REMINDER_SETTINGS.enabled)
+        : true;
+
     return {
-      enabled: coerceReminderBoolean(obj.enabled, DEFAULT_SMART_REMINDER_SETTINGS.enabled),
+      enabled: resolvedEnabled,
       studyMotivationMinutes: clampReminderMinutes(
         obj.studyMotivationMinutes,
         DEFAULT_SMART_REMINDER_SETTINGS.studyMotivationMinutes
@@ -737,10 +754,8 @@ export function readSmartReminderSettings(): SmartReminderSettings {
         obj.soundEnabled,
         DEFAULT_SMART_REMINDER_SETTINGS.soundEnabled
       ),
-      browserNotificationsEnabled: coerceReminderBoolean(
-        obj.browserNotificationsEnabled,
-        DEFAULT_SMART_REMINDER_SETTINGS.browserNotificationsEnabled
-      ),
+      browserNotificationsEnabled: resolvedBrowserNotificationsEnabled,
+      ...(rawBrowserChoice ? { browserNotificationsUserChoice: rawBrowserChoice } : {}),
       quietHoursEnabled: coerceReminderBoolean(
         obj.quietHoursEnabled,
         DEFAULT_SMART_REMINDER_SETTINGS.quietHoursEnabled

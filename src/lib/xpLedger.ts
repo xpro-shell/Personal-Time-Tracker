@@ -7,6 +7,7 @@ import {
   getEntryAssignedDate,
   isFreeDay,
   isValidYmd,
+  parseLocalYmd,
   shiftYmd,
 } from './sessionRollover';
 import { computeCurrentStreak } from './streak';
@@ -63,20 +64,56 @@ export function computeLevelFromTotalXp(totalXp: number): number {
 }
 
 /**
- * Computes consistent XP bar progress when level is monotonic and totalXp can enter debt down to -100 XP.
+ * Computes consistent 600-XP level bar progress when level is monotonic and totalXp
+ * may sit below the nominal level floor (e.g. after -60% inactive decay or legacy migration)
+ * or enter debt down to -100 XP.
  */
-export function getLevelProgressInfo(totalXp: number, currentLevel: number): LevelProgressInfo {
+export function getLevelProgressInfo(
+  totalXp: number,
+  currentLevel: number,
+  levelStartXp?: number
+): LevelProgressInfo {
   const safeXp = clampTotalXp(totalXp);
-  const level = Math.max(1, Math.round(currentLevel || 1), computeLevelFromTotalXp(safeXp));
-  const floorXp = (level - 1) * XP_PER_LEVEL;
-  const nextLevelXp = level * XP_PER_LEVEL;
+  const rawLevel = computeLevelFromTotalXp(safeXp);
+  const safeCurrentLevel = Math.max(1, Math.round(currentLevel || 1));
+  const level = Math.max(safeCurrentLevel, rawLevel);
   const isInDebt = safeXp < 0;
   const debtXp = isInDebt ? Math.abs(safeXp) : 0;
-  const xpIntoLevel = isInDebt ? 0 : Math.max(0, Math.min(XP_PER_LEVEL, safeXp - floorXp));
+
+  if (isInDebt) {
+    return {
+      level,
+      totalXp: safeXp,
+      floorXp: 0,
+      nextLevelXp: XP_PER_LEVEL,
+      xpIntoLevel: 0,
+      xpRemaining: XP_PER_LEVEL + debtXp,
+      xpPct: 0,
+      isInDebt: true,
+      debtXp,
+    };
+  }
+
+  const standardFloor = (level - 1) * XP_PER_LEVEL;
+  const hasValidAnchor =
+    typeof levelStartXp === 'number' &&
+    Number.isFinite(levelStartXp) &&
+    levelStartXp >= 0 &&
+    safeXp >= levelStartXp &&
+    safeXp < levelStartXp + XP_PER_LEVEL;
+
+  let floorXp = standardFloor;
+  if (hasValidAnchor) {
+    floorXp = Math.round(levelStartXp!);
+  } else if (safeXp < standardFloor) {
+    // Re-anchor cleanly to the active 600-XP bracket instead of reporting 0 / 600 and 4,000+ XP remaining
+    floorXp = Math.floor(safeXp / XP_PER_LEVEL) * XP_PER_LEVEL;
+  }
+
+  const nextLevelXp = floorXp + XP_PER_LEVEL;
+  const xpIntoLevel = Math.max(0, Math.min(XP_PER_LEVEL, safeXp - floorXp));
   const xpRemaining = Math.max(0, nextLevelXp - safeXp);
-  const xpPct = isInDebt
-    ? 0
-    : Math.min(100, Math.max(0, Math.round((xpIntoLevel / XP_PER_LEVEL) * 100)));
+  const xpPct = Math.min(100, Math.max(0, Math.round((xpIntoLevel / XP_PER_LEVEL) * 100)));
 
   return {
     level,
@@ -86,8 +123,8 @@ export function getLevelProgressInfo(totalXp: number, currentLevel: number): Lev
     xpIntoLevel,
     xpRemaining,
     xpPct,
-    isInDebt,
-    debtXp,
+    isInDebt: false,
+    debtXp: 0,
   };
 }
 
@@ -516,7 +553,34 @@ export function reconcileXpLedger(input: ReconcileXpLedgerInput): ReconcileXpLed
 
   const totalDayXp = Object.values(nextDayXp).reduce((s, v) => s + v.awardedXp, 0);
   const nextTotalXp = clampTotalXp(baselineXp + totalDayXp + totalBonusXp);
-  const nextLevel = Math.max(1, currentLevel || 1, computeLevelFromTotalXp(nextTotalXp));
+  const prevLevel = Math.max(1, Math.round(currentLevel || 1));
+  const standardFloorForPrevLevel = (prevLevel - 1) * XP_PER_LEVEL;
+  const rawAnchor = currentLedger?.levelStartXp;
+  const prevAnchor =
+    typeof rawAnchor === 'number' && Number.isFinite(rawAnchor) && rawAnchor >= 0
+      ? Math.round(rawAnchor)
+      : currentTotalXp >= standardFloorForPrevLevel
+      ? standardFloorForPrevLevel
+      : Math.floor(Math.max(0, currentTotalXp) / XP_PER_LEVEL) * XP_PER_LEVEL;
+
+  let nextLevel: number;
+  let nextLevelStartXp: number;
+  const levelFromTotal = computeLevelFromTotalXp(nextTotalXp);
+
+  if (nextTotalXp < 0) {
+    nextLevel = prevLevel;
+    nextLevelStartXp = 0;
+  } else if (nextTotalXp < prevAnchor) {
+    nextLevel = Math.max(prevLevel, levelFromTotal);
+    nextLevelStartXp = Math.floor(nextTotalXp / XP_PER_LEVEL) * XP_PER_LEVEL;
+  } else {
+    const gainedLevels = Math.floor((nextTotalXp - prevAnchor) / XP_PER_LEVEL);
+    nextLevel = Math.max(prevLevel + gainedLevels, levelFromTotal);
+    nextLevelStartXp =
+      nextLevel === levelFromTotal
+        ? (nextLevel - 1) * XP_PER_LEVEL
+        : prevAnchor + gainedLevels * XP_PER_LEVEL;
+  }
 
   const todayStreak = computeCurrentStreak(entries, anchorToday, dayOffDates);
   const pendingPiggybank = computeDayPiggybankEstimate({
@@ -533,6 +597,7 @@ export function reconcileXpLedger(input: ReconcileXpLedgerInput): ReconcileXpLed
     initialized: true,
     baselineXp,
     settledFromDate,
+    levelStartXp: nextLevelStartXp,
     entryXp: nextEntryXp,
     dayXp: nextDayXp,
     bonusXp: nextBonusXp,
@@ -545,6 +610,7 @@ export function reconcileXpLedger(input: ReconcileXpLedgerInput): ReconcileXpLed
     currentLedger?.version !== nextLedger.version ||
     currentLedger?.baselineXp !== nextLedger.baselineXp ||
     currentLedger?.settledFromDate !== nextLedger.settledFromDate ||
+    currentLedger?.levelStartXp !== nextLedger.levelStartXp ||
     !shallowNumberRecordEqual(currentLedger?.entryXp || {}, nextLedger.entryXp) ||
     !daySettlementRecordEqual(existingDayXp, nextLedger.dayXp) ||
     !shallowNumberRecordEqual(currentLedger?.bonusXp || {}, nextLedger.bonusXp) ||
@@ -563,5 +629,292 @@ export function reconcileXpLedger(input: ReconcileXpLedgerInput): ReconcileXpLed
     level: nextLevel,
     pendingPiggybank,
     changed: ledgerChanged || profileChanged,
+  };
+}
+
+const WEEKLY_DAY_SHORT_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+export interface WeeklyXpDayItem {
+  dateYmd: string;
+  dayNumber: number;
+  dayShort: string;
+  xp: number;
+  netXp: number;
+  loggedHoursXp: number;
+  activityBonusXp: number;
+  streakBonusXp: number;
+  presenceXp: number;
+  decayPenaltyXp: number;
+  isToday: boolean;
+  isFuture: boolean;
+  isFreeDay: boolean;
+  wasInactiveDay: boolean;
+  source: 'today_piggybank' | 'settled' | 'estimated' | 'future' | 'empty';
+  statusLabel: string;
+  detailLabel: string;
+}
+
+export interface WeeklyXpBreakdown {
+  weekStartYmd: string;
+  weekEndYmd: string;
+  weekOffset: number;
+  weeklyTotalXp: number;
+  maxDayXp: number;
+  days: WeeklyXpDayItem[];
+}
+
+export interface ComputeWeeklyXpInput {
+  todayYmd: string;
+  weekOffset?: number;
+  xpLedger?: XpLedgerState | null;
+  pendingPiggybank?: PiggybankDayEstimate | null;
+  entries: TimeEntry[];
+  habits: CustomHabit[];
+  dayOffDates?: string[];
+}
+
+/**
+ * Builds Monday–Sunday (D1–D7) real daily XP bars from settled ledger records,
+ * historical entry estimates (for logs prior to ledger initialization), and today's live Piggybank.
+ */
+export function computeWeeklyXpBreakdown(input: ComputeWeeklyXpInput): WeeklyXpBreakdown {
+  const {
+    todayYmd,
+    weekOffset = 0,
+    xpLedger,
+    pendingPiggybank,
+    entries,
+    habits,
+    dayOffDates = [],
+  } = input;
+
+  const anchorToday = isValidYmd(todayYmd) ? todayYmd : formatLocalYMD(new Date());
+  const todayDate = parseLocalYmd(anchorToday);
+  const dowFromMonday = (todayDate.getDay() + 6) % 7;
+  const currentWeekMonday = shiftYmd(anchorToday, -dowFromMonday);
+  const safeOffset = Number.isFinite(weekOffset) ? Math.trunc(weekOffset) : 0;
+  const weekStartYmd = shiftYmd(currentWeekMonday, safeOffset * 7);
+  const weekEndYmd = shiftYmd(weekStartYmd, 6);
+
+  const earliestEntryDate = entries.reduce<string | null>((min, e) => {
+    const d = e && e.type !== 'day_boundary' ? getEntryAssignedDate(e) : '';
+    if (!isValidYmd(d)) return min;
+    return !min || d < min ? d : min;
+  }, null);
+
+  const days: WeeklyXpDayItem[] = [];
+
+  for (let i = 0; i < 7; i += 1) {
+    const dateYmd = shiftYmd(weekStartYmd, i);
+    const dayNumber = i + 1;
+    const dayShort = WEEKLY_DAY_SHORT_NAMES[i];
+    const freeDay = isFreeDay(dateYmd, dayOffDates);
+
+    if (dateYmd > anchorToday) {
+      days.push({
+        dateYmd,
+        dayNumber,
+        dayShort,
+        xp: 0,
+        netXp: 0,
+        loggedHoursXp: 0,
+        activityBonusXp: 0,
+        streakBonusXp: 0,
+        presenceXp: 0,
+        decayPenaltyXp: 0,
+        isToday: false,
+        isFuture: true,
+        isFreeDay: freeDay,
+        wasInactiveDay: false,
+        source: 'future',
+        statusLabel: 'Upcoming',
+        detailLabel: 'Resets Sun 23:59',
+      });
+      continue;
+    }
+
+    if (dateYmd === anchorToday) {
+      const todayPiggy =
+        pendingPiggybank && pendingPiggybank.dateYmd === anchorToday
+          ? pendingPiggybank
+          : computeDayPiggybankEstimate({
+              dateYmd: anchorToday,
+              entries,
+              habits,
+              dayOffDates,
+              presenceMinutes: xpLedger?.presenceMinutesByDate?.[anchorToday] || 0,
+              streakDays: computeCurrentStreak(entries, anchorToday, dayOffDates),
+            });
+
+      const xp = Math.max(0, todayPiggy.totalPendingXp);
+      const statusLabel =
+        xp > 0 || todayPiggy.totalLoggedMinutes > 0
+          ? 'Live today'
+          : freeDay
+          ? 'Free day'
+          : 'Today';
+      const detailLabel =
+        todayPiggy.streakBonusXp > 0
+          ? `+${todayPiggy.streakBonusXp} XP streak`
+          : todayPiggy.loggedHoursXp + todayPiggy.activityBonusXp > 0
+          ? `+${todayPiggy.loggedHoursXp + todayPiggy.activityBonusXp} XP logs`
+          : todayPiggy.presenceXp > 0
+          ? `+${todayPiggy.presenceXp} XP active`
+          : 'Piggybank live';
+
+      days.push({
+        dateYmd,
+        dayNumber,
+        dayShort,
+        xp,
+        netXp: xp,
+        loggedHoursXp: todayPiggy.loggedHoursXp,
+        activityBonusXp: todayPiggy.activityBonusXp,
+        streakBonusXp: todayPiggy.streakBonusXp,
+        presenceXp: todayPiggy.presenceXp,
+        decayPenaltyXp: 0,
+        isToday: true,
+        isFuture: false,
+        isFreeDay: freeDay,
+        wasInactiveDay: todayPiggy.wasInactiveDay,
+        source: 'today_piggybank',
+        statusLabel,
+        detailLabel,
+      });
+      continue;
+    }
+
+    const settled = xpLedger?.dayXp?.[dateYmd];
+    if (settled) {
+      const decayPenaltyXp = settled.decayPenaltyXp || 0;
+      const wasInactiveDay = Boolean(settled.wasInactiveDay);
+      const netXp = settled.awardedXp || 0;
+      const xp = wasInactiveDay ? 0 : Math.max(0, netXp);
+      const loggedHoursXp = settled.loggedHoursXp || 0;
+      const activityBonusXp = settled.activityBonusXp || 0;
+      const streakBonusXp = settled.streakBonusXp || 0;
+      const presenceXp = settled.presenceXp || 0;
+
+      const statusLabel = wasInactiveDay
+        ? freeDay
+          ? 'Free day'
+          : decayPenaltyXp > 0
+          ? 'Missed day'
+          : 'No logs'
+        : xp > 0
+        ? 'Active day'
+        : freeDay
+        ? 'Free day'
+        : 'No logs';
+
+      const detailLabel = wasInactiveDay
+        ? decayPenaltyXp > 0
+          ? `-${decayPenaltyXp} XP decay`
+          : freeDay
+          ? 'Rest protected'
+          : '0 XP settled'
+        : streakBonusXp > 0
+        ? `+${streakBonusXp} XP streak`
+        : activityBonusXp > 0
+        ? `+${activityBonusXp} XP bonus`
+        : loggedHoursXp > 0
+        ? `+${loggedHoursXp} XP hrs`
+        : 'Settled';
+
+      days.push({
+        dateYmd,
+        dayNumber,
+        dayShort,
+        xp,
+        netXp,
+        loggedHoursXp,
+        activityBonusXp,
+        streakBonusXp,
+        presenceXp,
+        decayPenaltyXp,
+        isToday: false,
+        isFuture: false,
+        isFreeDay: freeDay,
+        wasInactiveDay,
+        source: 'settled',
+        statusLabel,
+        detailLabel,
+      });
+      continue;
+    }
+
+    const dayBreakdown = computeDaySettlementAward({
+      dateYmd,
+      entries,
+      habits,
+      dayOffDates,
+      presenceMinutes: xpLedger?.presenceMinutesByDate?.[dateYmd] || 0,
+      streakDays: computeCurrentStreak(entries, dateYmd, dayOffDates),
+      hadTrackedActivityBeforeOrOnDay: Boolean(earliestEntryDate && earliestEntryDate <= dateYmd),
+    });
+
+    if (!dayBreakdown.wasInactiveDay) {
+      const xp = Math.max(0, dayBreakdown.netXp);
+      const detailLabel =
+        dayBreakdown.streakBonusXp > 0
+          ? `+${dayBreakdown.streakBonusXp} XP streak`
+          : dayBreakdown.activityBonusXp > 0
+          ? `+${dayBreakdown.activityBonusXp} XP bonus`
+          : dayBreakdown.loggedHoursXp > 0
+          ? `+${dayBreakdown.loggedHoursXp} XP hrs`
+          : 'Logged';
+
+      days.push({
+        dateYmd,
+        dayNumber,
+        dayShort,
+        xp,
+        netXp: xp,
+        loggedHoursXp: dayBreakdown.loggedHoursXp,
+        activityBonusXp: dayBreakdown.activityBonusXp,
+        streakBonusXp: dayBreakdown.streakBonusXp,
+        presenceXp: dayBreakdown.presenceXp,
+        decayPenaltyXp: 0,
+        isToday: false,
+        isFuture: false,
+        isFreeDay: freeDay,
+        wasInactiveDay: false,
+        source: 'estimated',
+        statusLabel: xp > 0 ? 'Active day' : freeDay ? 'Free day' : 'No logs',
+        detailLabel,
+      });
+    } else {
+      days.push({
+        dateYmd,
+        dayNumber,
+        dayShort,
+        xp: 0,
+        netXp: 0,
+        loggedHoursXp: 0,
+        activityBonusXp: 0,
+        streakBonusXp: 0,
+        presenceXp: 0,
+        decayPenaltyXp: 0,
+        isToday: false,
+        isFuture: false,
+        isFreeDay: freeDay,
+        wasInactiveDay: true,
+        source: 'empty',
+        statusLabel: freeDay ? 'Free day' : 'No logs',
+        detailLabel: freeDay ? 'Rest protected' : '0 XP',
+      });
+    }
+  }
+
+  const weeklyTotalXp = days.reduce((sum, item) => sum + item.xp, 0);
+  const maxDayXp = Math.max(1, ...days.map((item) => item.xp));
+
+  return {
+    weekStartYmd,
+    weekEndYmd,
+    weekOffset: safeOffset,
+    weeklyTotalXp,
+    maxDayXp,
+    days,
   };
 }

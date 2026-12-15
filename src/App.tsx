@@ -89,6 +89,8 @@ import {
 } from './lib/localDb';
 import {
   getReleaseTutorialStepIds,
+  getReleaseTutorialSteps,
+  hasReleaseTutorial,
   markReleaseTutorialSeen,
   shouldShowReleaseTutorial,
 } from './lib/releaseTutorials';
@@ -140,7 +142,7 @@ import {
   getDateNavigatorGoalLabel,
   markModeGuideSeen,
   PomodoroPhase,
-  recordCompletedPomodoroPhase,
+  recordStudyBlockStop,
   sanitizeStudyGameModesState,
   selectStudyGameMode,
   StudyGameModeId,
@@ -609,6 +611,39 @@ export default function App() {
       customIntroSound: smartReminderSettings.customIntroSound,
     });
   }, [smartReminderSettings]);
+
+  const requestedBrowserPermRef = useRef(false);
+  useEffect(() => {
+    if (
+      requestedBrowserPermRef.current ||
+      typeof window === 'undefined' ||
+      getElectronDesktop() ||
+      !smartReminderSettings.browserNotificationsEnabled ||
+      smartReminderSettings.browserNotificationsUserChoice === 'off' ||
+      !('Notification' in window) ||
+      Notification.permission !== 'default'
+    ) {
+      return;
+    }
+    const requestOnFirstGesture = () => {
+      if (requestedBrowserPermRef.current) return;
+      requestedBrowserPermRef.current = true;
+      window.removeEventListener('pointerdown', requestOnFirstGesture, true);
+      window.removeEventListener('keydown', requestOnFirstGesture, true);
+      if ('Notification' in window && Notification.permission === 'default') {
+        void Notification.requestPermission().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', requestOnFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', requestOnFirstGesture, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', requestOnFirstGesture, true);
+      window.removeEventListener('keydown', requestOnFirstGesture, true);
+    };
+  }, [
+    smartReminderSettings.browserNotificationsEnabled,
+    smartReminderSettings.browserNotificationsUserChoice,
+  ]);
 
   const updateAndPersistTimetable = (updater: (prev: TimetableState) => TimetableState) => {
     setTimetableState((prev) => {
@@ -1502,6 +1537,7 @@ export default function App() {
       xpLedger.version !== result.ledger.version ||
       xpLedger.baselineXp !== result.ledger.baselineXp ||
       xpLedger.settledFromDate !== result.ledger.settledFromDate ||
+      xpLedger.levelStartXp !== result.ledger.levelStartXp ||
       JSON.stringify(xpLedger.entryXp) !== JSON.stringify(result.ledger.entryXp) ||
       JSON.stringify(xpLedger.dayXp) !== JSON.stringify(result.ledger.dayXp) ||
       JSON.stringify(xpLedger.bonusXp) !== JSON.stringify(result.ledger.bonusXp) ||
@@ -2358,6 +2394,8 @@ export default function App() {
     habitId?: string,
     modeOptions?: {
       plannedDurationMinutes?: number;
+      plannedDurationSeconds?: number;
+      blockTargetMinutes?: number;
       gameMode?: StudyGameModeId;
       gamePhase?: 'focus' | 'short_break' | 'long_break' | 'reflection';
       reviewTopicId?: string;
@@ -2384,6 +2422,34 @@ export default function App() {
       );
       awardXpForSession(activeSession, completedEntry.durationMinutes || 0);
       workingActiveDate = getSessionAssignedDate(activeSession);
+      const prevElapsedSecs = getSessionElapsedMs(activeSession, now.getTime()) / 1000;
+      const prevMode = activeSession.gameMode || studyGameState.activeMode;
+      if (activeSession.type === 'study' || activeSession.type === 'break') {
+        const phase: PomodoroPhase =
+          activeSession.type === 'break'
+            ? activeSession.gamePhase === 'long_break'
+              ? 'long_break'
+              : 'short_break'
+            : 'focus';
+        const plannedSecs =
+          activeSession.plannedDurationSeconds && activeSession.plannedDurationSeconds > 0
+            ? activeSession.plannedDurationSeconds
+            : activeSession.plannedDurationMinutes
+            ? activeSession.plannedDurationMinutes * 60
+            : undefined;
+        setStudyGameState((prev) =>
+          recordStudyBlockStop(prev, {
+            mode: prevMode,
+            phase,
+            sessionDate: workingActiveDate,
+            elapsedSeconds: prevElapsedSecs,
+            plannedDurationSeconds: plannedSecs,
+            fullBlockTargetMinutes:
+              activeSession.blockTargetMinutes || activeSession.plannedDurationMinutes,
+            reviewTopicId: activeSession.reviewTopicId,
+          })
+        );
+      }
     } else if (openDeskOriginDate && workingActiveDate > openDeskOriginDate) {
       workingActiveDate = openDeskOriginDate;
     }
@@ -2468,6 +2534,12 @@ export default function App() {
       accumulatedPausedMs: 0,
       ...(modeOptions?.plannedDurationMinutes
         ? { plannedDurationMinutes: modeOptions.plannedDurationMinutes }
+        : {}),
+      ...(modeOptions?.plannedDurationSeconds
+        ? { plannedDurationSeconds: modeOptions.plannedDurationSeconds }
+        : {}),
+      ...(modeOptions?.blockTargetMinutes
+        ? { blockTargetMinutes: modeOptions.blockTargetMinutes }
         : {}),
       ...(modeOptions?.gameMode ? { gameMode: modeOptions.gameMode } : {}),
       ...(modeOptions?.gamePhase ? { gamePhase: modeOptions.gamePhase } : {}),
@@ -2864,25 +2936,36 @@ export default function App() {
       }
     }
 
-    // Mode-specific post-session hooks (preserve actual elapsed minutes above; early stop never increments full Pomodoro cycle)
+    // Mode-specific post-session hooks (preserve actual elapsed minutes above; early stop saves partial focus remainder)
     const effectiveMode = stoppedSession.gameMode || studyGameState.activeMode;
-    if (
-      effectiveMode === 'pomodoro' &&
-      (stoppedSession.type === 'study' || stoppedSession.type === 'break')
-    ) {
-      const phase: PomodoroPhase =
+    if (stoppedSession.type === 'study' || stoppedSession.type === 'break') {
+      const phase =
         stoppedSession.type === 'break'
           ? stoppedSession.gamePhase === 'long_break'
             ? 'long_break'
             : 'short_break'
           : 'focus';
-      const completedFullBlock =
-        !stoppedSession.plannedDurationMinutes ||
-        elapsedSecs >= stoppedSession.plannedDurationMinutes * 60;
+      const plannedSecs =
+        stoppedSession.plannedDurationSeconds && stoppedSession.plannedDurationSeconds > 0
+          ? stoppedSession.plannedDurationSeconds
+          : stoppedSession.plannedDurationMinutes
+          ? stoppedSession.plannedDurationMinutes * 60
+          : undefined;
       setStudyGameState((prev) =>
-        recordCompletedPomodoroPhase(prev, phase, sessionAssignedDate, completedFullBlock)
+        recordStudyBlockStop(prev, {
+          mode: effectiveMode,
+          phase,
+          sessionDate: sessionAssignedDate,
+          elapsedSeconds: elapsedSecs,
+          plannedDurationSeconds: plannedSecs,
+          fullBlockTargetMinutes:
+            stoppedSession.blockTargetMinutes || stoppedSession.plannedDurationMinutes,
+          reviewTopicId: stoppedSession.reviewTopicId,
+        })
       );
-    } else if (effectiveMode === 'active_recall' && stoppedSession.type === 'study') {
+    }
+
+    if (effectiveMode === 'active_recall' && stoppedSession.type === 'study') {
       setRecallPromptSignal({
         nonce: Date.now(),
         topic: stoppedSession.topic || 'General Study',
@@ -3889,6 +3972,18 @@ export default function App() {
     openReleaseTutorialIfNeeded();
   };
 
+  const handleOpenCurrentReleaseGuide = () => {
+    setIsWhatsNewOpen(false);
+    try {
+      localStorage.setItem(SEEN_VERSION_STORAGE_KEY, CURRENT_APP_VERSION);
+    } catch {
+      // ignore storage write failure
+    }
+    if (!hasReleaseTutorial(CURRENT_APP_VERSION)) return;
+    setIsReleaseTutorial(true);
+    setIsTutorialOpen(true);
+  };
+
   const handleReplayIntroBundle = () => {
     setIsTutorialOpen(false);
     setIsReleaseTutorial(false);
@@ -4450,6 +4545,20 @@ export default function App() {
                         activePlannedMinutes={
                           activeSession?.type === 'study' ? activeSession.plannedDurationMinutes : undefined
                         }
+                        activePlannedSeconds={
+                          activeSession?.type === 'study'
+                            ? activeSession.plannedDurationSeconds ??
+                              (activeSession.plannedDurationMinutes
+                                ? activeSession.plannedDurationMinutes * 60
+                                : undefined)
+                            : undefined
+                        }
+                        activeBlockTargetMinutes={
+                          activeSession?.type === 'study' ? activeSession.blockTargetMinutes : undefined
+                        }
+                        activeReviewTopicId={
+                          activeSession?.type === 'study' ? activeSession.reviewTopicId : undefined
+                        }
                         studyDeficitCarryForwardMinutes={studyDeficitCarryForwardMinutes}
                         currentStreak={derivedStreak}
                         highestStreak={disciplineStreakStats.highestStreak}
@@ -4503,6 +4612,8 @@ export default function App() {
                         onStartModeStudy={(payload) =>
                           handleStartSession('study', payload.topic, undefined, {
                             plannedDurationMinutes: payload.plannedDurationMinutes,
+                            plannedDurationSeconds: payload.plannedDurationSeconds,
+                            blockTargetMinutes: payload.blockTargetMinutes,
                             gameMode: payload.gameMode,
                             gamePhase: payload.gamePhase,
                             reviewTopicId: payload.reviewTopicId,
@@ -5095,6 +5206,7 @@ export default function App() {
         todayYmd={currentSystemDate}
         visibility={activityVisibility}
         pendingPiggybank={pendingPiggybank}
+        xpLedger={xpLedger}
       />
 
       {/* Smart Reminder Overlay (silenced unless master switch is enabled) */}
@@ -5144,6 +5256,7 @@ export default function App() {
       <WhatsNewModal
         isOpen={isWhatsNewOpen}
         onClose={handleCloseWhatsNew}
+        onLaunchUpdateGuide={handleOpenCurrentReleaseGuide}
         studioTheme={studioTheme}
       />
 
@@ -5185,6 +5298,7 @@ export default function App() {
         isOpen={isTutorialOpen}
         isReleaseTutorial={isReleaseTutorial}
         stepIds={isReleaseTutorial ? getReleaseTutorialStepIds(CURRENT_APP_VERSION) : undefined}
+        releaseSteps={isReleaseTutorial ? getReleaseTutorialSteps(CURRENT_APP_VERSION) : undefined}
         onSkipForNow={handleSkipTutorialForNow}
         onDoNotShowAgain={handleDoNotShowTutorialAgain}
         onCompleteLesson={handleCompleteTutorialLesson}

@@ -423,7 +423,7 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
     setViewDate(selectedDate);
   }, [selectedDate]);
 
-  const [timeframe, setTimeframe] = useState<ProgressTimeframe>('hours');
+  const [timeframe, setTimeframe] = useState<ProgressTimeframe>('week');
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
   const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [isDataLensOpen, setIsDataLensOpen] = useState(false);

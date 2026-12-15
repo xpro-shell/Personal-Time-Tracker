@@ -32,6 +32,7 @@ import {
   lapStopwatchState,
   pauseCountdownState,
   pauseStopwatchState,
+  processDueTodayAlarms,
   readClockToolsState,
   startCountdownState,
   startStopwatchState,
@@ -479,8 +480,15 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   const [popOutNotice, setPopOutNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [customMinutes, setCustomMinutes] = useState('15');
-  const [newAlarmTime, setNewAlarmTime] = useState('08:00');
+  const [newAlarmTime, setNewAlarmTime] = useState(() => {
+    const parts = getTimePartsInZone(Date.now(), reminderSettings.timeZone);
+    const nextMins = Math.min(23 * 60 + 59, parts.minutesOfDay + 15);
+    const hh = String(Math.floor(nextMins / 60)).padStart(2, '0');
+    const mm = String(nextMins % 60).padStart(2, '0');
+    return `${hh}:${mm}`;
+  });
   const [newAlarmLabel, setNewAlarmLabel] = useState('');
+  const [alarmError, setAlarmError] = useState<string | null>(null);
   const [ringingBanner, setRingingBanner] = useState<RingingBanner | null>(null);
 
   const electron = getElectronDesktop();
@@ -668,27 +676,27 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
       }
     }
 
-    // 2. Alarm matching in configured time zone (triggers once per date)
+    // 2. Today-only alarm matching & auto-deletion once finished (no carryover to tomorrow)
     if (state.alarms.length > 0) {
-      const dueAlarms = state.alarms.filter(
-        (a) => a.enabled && a.timeHHMM === zoneNow.hhmm && a.lastTriggeredYmd !== zoneNow.ymd
+      const { remainingAlarms, triggeredAlarms, changed } = processDueTodayAlarms(
+        state.alarms,
+        zoneNow.ymd,
+        zoneNow.hhmm
       );
-      if (dueAlarms.length > 0) {
+      if (changed) {
         setState((prev) => ({
           ...prev,
-          alarms: prev.alarms.map((a) =>
-            dueAlarms.some((d) => d.id === a.id)
-              ? { ...a, lastTriggeredYmd: zoneNow.ymd }
-              : a
-          ),
+          alarms: processDueTodayAlarms(prev.alarms, zoneNow.ymd, zoneNow.hhmm).remainingAlarms,
         }));
-        const first = dueAlarms[0];
+      }
+      if (triggeredAlarms.length > 0) {
+        const first = triggeredAlarms[0];
         setRingingBanner({
           id: `alarm_ring_${first.id}_${zoneNow.ymd}`,
           kind: 'alarm',
           alarmId: first.id,
           title: `Alarm · ${first.timeHHMM}`,
-          subtitle: first.label || 'Scheduled alarm',
+          subtitle: first.label || 'Today alarm',
         });
         if (reminderSettings.soundEnabled) {
           playTimetableAlertChime();
@@ -703,7 +711,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
             id: `clock_alarm_${first.id}`,
             kind: 'clock_alarm',
             title: `Alarm · ${first.timeHHMM}`,
-            message: first.label || 'Scheduled alarm ringing',
+            message: first.label || 'Today alarm ringing',
             actionLabel: 'Open Alarms',
             routeTarget: { tab: 'clock', toolTab: 'alarms' },
           });
@@ -714,7 +722,7 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
               id: `clock_alarm_${first.id}`,
               dedupKey: `clock_alarm:${zoneNow.ymd}:${first.id}`,
               title: `Alarm · ${first.timeHHMM}`,
-              body: first.label || 'Scheduled alarm ringing',
+              body: first.label || 'Today alarm ringing',
               kind: 'clock_alarm',
               routeTarget: { tab: 'clock', toolTab: 'alarms' },
               onNavigate: () => {
@@ -979,12 +987,19 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
 
   const addAlarm = () => {
     if (!isValidHHMM(newAlarmTime)) return;
+    const zoneNow = getTimePartsInZone(Date.now(), reminderSettings.timeZone);
+    if (newAlarmTime < zoneNow.hhmm) {
+      setAlarmError(`Alarms are for today only — pick ${zoneNow.hhmm} or later.`);
+      return;
+    }
+    setAlarmError(null);
     playDeskClick();
     const item: ClockAlarmItem = {
       id: `alarm_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       timeHHMM: newAlarmTime,
-      label: newAlarmLabel.trim().slice(0, 40) || 'Scheduled Alarm',
+      label: newAlarmLabel.trim().slice(0, 40) || 'Today Alarm',
       enabled: true,
+      targetDateYmd: zoneNow.ymd,
     };
     setState((prev) => ({
       ...prev,
@@ -996,18 +1011,23 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
   const snoozeRingingAlarm = (mins = 5) => {
     playDeskClick();
     if (ringingBanner?.kind === 'alarm') {
-      const targetMs = Date.now() + mins * 60_000;
+      const nowMsNow = Date.now();
+      const nowParts = getTimePartsInZone(nowMsNow, reminderSettings.timeZone);
+      const targetMs = nowMsNow + mins * 60_000;
       const snoozeParts = getTimePartsInZone(targetMs, reminderSettings.timeZone);
-      const snoozeAlarm: ClockAlarmItem = {
-        id: `alarm_snooze_${targetMs}`,
-        timeHHMM: snoozeParts.hhmm,
-        label: `Snoozed · ${ringingBanner.subtitle}`,
-        enabled: true,
-      };
-      setState((prev) => ({
-        ...prev,
-        alarms: [...prev.alarms, snoozeAlarm],
-      }));
+      if (snoozeParts.ymd === nowParts.ymd) {
+        const snoozeAlarm: ClockAlarmItem = {
+          id: `alarm_snooze_${targetMs}`,
+          timeHHMM: snoozeParts.hhmm,
+          label: `Snoozed · ${ringingBanner.subtitle}`,
+          enabled: true,
+          targetDateYmd: snoozeParts.ymd,
+        };
+        setState((prev) => ({
+          ...prev,
+          alarms: [...prev.alarms, snoozeAlarm].sort((a, b) => a.timeHHMM.localeCompare(b.timeHHMM)),
+        }));
+      }
     }
     setRingingBanner(null);
   };
@@ -1656,7 +1676,10 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
                       <input
                         type="time"
                         value={newAlarmTime}
-                        onChange={(e) => setNewAlarmTime(e.target.value)}
+                        onChange={(e) => {
+                          setAlarmError(null);
+                          setNewAlarmTime(e.target.value);
+                        }}
                         aria-label="Alarm time"
                         className="px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white focus:outline-none focus:border-emerald-400"
                       />
@@ -1671,17 +1694,25 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
                       <button
                         type="button"
                         onClick={addAlarm}
-                        aria-label="Add alarm"
+                        aria-label="Add today alarm"
                         className="p-2 rounded-lg bg-emerald-400 text-zinc-950 hover:bg-emerald-300 transition-transform active:scale-95 cursor-pointer shrink-0"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
+                    <p className={`text-[10px] font-sans ${mutedTextCls}`}>
+                      Today-only queue: alarms auto-delete as soon as they ring.
+                    </p>
+                    {alarmError && (
+                      <p className="text-[11px] font-sans text-rose-400 leading-snug">
+                        {alarmError}
+                      </p>
+                    )}
                   </div>
 
                   {state.alarms.length === 0 ? (
                     <p className={`text-center py-4 text-xs font-sans ${mutedTextCls}`}>
-                      No alarms set. Add a time above to ring in your configured time zone.
+                      No alarms queued for today. Add a time later today to get alerted.
                     </p>
                   ) : (
                     <ul className={`max-h-40 overflow-y-auto rounded-xl border divide-y divide-zinc-800/70 ${subWellCls}`}>
@@ -1691,8 +1722,9 @@ export const CornerClockTimer: React.FC<CornerClockTimerProps> = ({
                           className="flex items-center justify-between gap-2 px-3 py-2"
                         >
                           <div className="min-w-0">
-                            <div className="font-mono text-xs font-bold tabular-nums">
-                              {alarm.timeHHMM}
+                            <div className="flex items-center gap-1.5 font-mono text-xs font-bold tabular-nums">
+                              <span>{alarm.timeHHMM}</span>
+                              <span className={`text-[9.5px] font-normal ${mutedTextCls}`}>Today</span>
                             </div>
                             <div className={`text-[11px] font-sans truncate ${mutedTextCls}`}>
                               {alarm.label}

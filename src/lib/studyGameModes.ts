@@ -41,6 +41,8 @@ export interface SpacedTopic {
   lastReviewedDate?: string;
   completedReviews: number;
   snoozedCount: number;
+  partialReviewDate?: string;
+  partialReviewSeconds?: number;
 }
 
 export interface PomodoroProfileConfig {
@@ -77,12 +79,16 @@ export interface StudyGameModesState {
     customDailyTargetMinutes: number | null;
     hideNotesConfirmed: boolean;
     recentChecks: RecallCheckEntry[];
+    partialFocusDate?: string;
+    partialFocusSeconds?: number;
   };
   spacedRepetition: {
     defaultSessionMinutes: number; // 20..40
     defaultIntervalsDays: number[];
     customDailyTargetMinutes: number | null;
     topics: SpacedTopic[];
+    quickPartialDate?: string;
+    quickPartialSeconds?: number;
   };
   pomodoro: {
     preset: PomodoroPresetId;
@@ -93,6 +99,7 @@ export interface StudyGameModesState {
     cycleDate: string; // YYYY-MM-DD
     completedCyclesToday: number;
     nextPhase: PomodoroPhase;
+    partialFocusSeconds?: number;
   };
   kaizen: {
     dailyTargetMinutes: number; // user-chosen gradual target e.g. 30..480
@@ -102,6 +109,8 @@ export interface StudyGameModesState {
     isPacePaused: boolean;
     lastEvaluatedDate?: string;
     pendingIncrease: KaizenPendingIncrease | null;
+    partialBlockDate?: string;
+    partialBlockSeconds?: number;
   };
   hansei: {
     reflectionTimerMinutes: number; // 2..15 (default 5)
@@ -349,12 +358,16 @@ export function createDefaultStudyGameModesState(todayYmd = formatLocalYMD(new D
       customDailyTargetMinutes: null,
       hideNotesConfirmed: false,
       recentChecks: [],
+      partialFocusDate: undefined,
+      partialFocusSeconds: 0,
     },
     spacedRepetition: {
       defaultSessionMinutes: 25,
       defaultIntervalsDays: [1, 3, 7, 14],
       customDailyTargetMinutes: null,
       topics: [],
+      quickPartialDate: undefined,
+      quickPartialSeconds: 0,
     },
     pomodoro: {
       preset: 'classic',
@@ -365,6 +378,7 @@ export function createDefaultStudyGameModesState(todayYmd = formatLocalYMD(new D
       cycleDate: isValidYmd(todayYmd) ? todayYmd : formatLocalYMD(new Date()),
       completedCyclesToday: 0,
       nextPhase: 'focus',
+      partialFocusSeconds: 0,
     },
     kaizen: {
       dailyTargetMinutes: 45,
@@ -374,6 +388,8 @@ export function createDefaultStudyGameModesState(todayYmd = formatLocalYMD(new D
       isPacePaused: false,
       lastEvaluatedDate: undefined,
       pendingIncrease: null,
+      partialBlockDate: undefined,
+      partialBlockSeconds: 0,
     },
     hansei: {
       reflectionTimerMinutes: 5,
@@ -474,6 +490,8 @@ export function sanitizeStudyGameModesState(
             ...(isValidYmd(item.lastReviewedDate) ? { lastReviewedDate: item.lastReviewedDate } : {}),
             completedReviews: clampInt(item.completedReviews, 0, 5000, 0),
             snoozedCount: clampInt(item.snoozedCount, 0, 5000, 0),
+            ...(isValidYmd(item.partialReviewDate) ? { partialReviewDate: item.partialReviewDate } : {}),
+            partialReviewSeconds: clampInt(item.partialReviewSeconds, 0, 7200, 0),
           };
         })
     : [];
@@ -554,12 +572,16 @@ export function sanitizeStudyGameModesState(
       customDailyTargetMinutes: clampOptionalTarget(arRaw.customDailyTargetMinutes),
       hideNotesConfirmed: Boolean(arRaw.hideNotesConfirmed),
       recentChecks,
+      ...(isValidYmd(arRaw.partialFocusDate) ? { partialFocusDate: arRaw.partialFocusDate } : {}),
+      partialFocusSeconds: clampInt(arRaw.partialFocusSeconds, 0, 10800, 0),
     },
     spacedRepetition: {
       defaultSessionMinutes: clampInt(srRaw.defaultSessionMinutes, 20, 40, 25),
       defaultIntervalsDays,
       customDailyTargetMinutes: clampOptionalTarget(srRaw.customDailyTargetMinutes),
       topics,
+      ...(isValidYmd(srRaw.quickPartialDate) ? { quickPartialDate: srRaw.quickPartialDate } : {}),
+      quickPartialSeconds: clampInt(srRaw.quickPartialSeconds, 0, 10800, 0),
     },
     pomodoro: {
       preset,
@@ -570,6 +592,7 @@ export function sanitizeStudyGameModesState(
       cycleDate,
       completedCyclesToday: clampInt(pomRaw.completedCyclesToday, 0, 200, 0),
       nextPhase,
+      partialFocusSeconds: clampInt(pomRaw.partialFocusSeconds, 0, 10800, 0),
     },
     kaizen: {
       dailyTargetMinutes,
@@ -581,6 +604,8 @@ export function sanitizeStudyGameModesState(
         ? { lastEvaluatedDate: kzRaw.lastEvaluatedDate }
         : {}),
       pendingIncrease,
+      ...(isValidYmd(kzRaw.partialBlockDate) ? { partialBlockDate: kzRaw.partialBlockDate } : {}),
+      partialBlockSeconds: clampInt(kzRaw.partialBlockSeconds, 0, 10800, 0),
     },
     hansei: {
       reflectionTimerMinutes: clampInt(hsRaw.reflectionTimerMinutes, 2, 15, 5),
@@ -1007,6 +1032,53 @@ export function resolveActivePomodoroProfile(
   };
 }
 
+export interface BlockRemainderStatus {
+  targetSeconds: number;
+  savedPartialSeconds: number;
+  hasPartial: boolean;
+  remainingSeconds: number;
+  liveElapsedSeconds: number;
+  liveRemainingSeconds: number;
+  progressRatio: number;
+}
+
+export function computeBlockRemainder(
+  targetMinutes: number,
+  partialSeconds = 0,
+  liveActiveSeconds = 0
+): BlockRemainderStatus {
+  const safeTargetMinutes = Math.max(1, Math.round(targetMinutes));
+  const targetSeconds = safeTargetMinutes * 60;
+  const rawPartial = Math.max(0, Math.round(partialSeconds));
+  const hasPartial = rawPartial > 0 && rawPartial < targetSeconds;
+  const savedPartialSeconds = hasPartial ? rawPartial : 0;
+  const remainingSeconds = hasPartial ? targetSeconds - savedPartialSeconds : targetSeconds;
+  const liveActive = Math.max(0, Math.round(liveActiveSeconds));
+  const liveElapsedSeconds = Math.min(targetSeconds, savedPartialSeconds + liveActive);
+  const liveRemainingSeconds = Math.max(0, targetSeconds - (savedPartialSeconds + liveActive));
+  const progressRatio = Math.max(0, Math.min(1, liveElapsedSeconds / targetSeconds));
+
+  return {
+    targetSeconds,
+    savedPartialSeconds,
+    hasPartial,
+    remainingSeconds,
+    liveElapsedSeconds,
+    liveRemainingSeconds,
+    progressRatio,
+  };
+}
+
+export function formatRemainingFocusLabel(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  if (safe < 60) return `${safe}s`;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  if (secs === 0) return `${mins}m`;
+  if (mins >= 10) return `${Math.ceil(safe / 60)}m`;
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
 export function syncPomodoroCycleDate(
   state: StudyGameModesState,
   todayYmd = formatLocalYMD(new Date())
@@ -1021,6 +1093,7 @@ export function syncPomodoroCycleDate(
       cycleDate: todayYmd,
       completedCyclesToday: 0,
       nextPhase: 'focus',
+      partialFocusSeconds: 0,
     },
   };
 }
@@ -1029,16 +1102,35 @@ export function recordCompletedPomodoroPhase(
   state: StudyGameModesState,
   phase: PomodoroPhase,
   todayYmd = formatLocalYMD(new Date()),
-  completedFullBlock = true
+  completedFullBlock = true,
+  elapsedSeconds = 0,
+  targetBlockSeconds?: number
 ): StudyGameModesState {
   const synced = syncPomodoroCycleDate(state, todayYmd);
   const profile = resolveActivePomodoroProfile(synced.pomodoro);
   const threshold = Math.max(1, profile.cyclesBeforeLongBreak);
 
   if (phase === 'focus') {
-    if (!completedFullBlock) {
-      return synced;
+    const safeElapsed = Math.max(0, Math.round(elapsedSeconds));
+    const fullTargetSecs =
+      targetBlockSeconds && targetBlockSeconds > 0 ? targetBlockSeconds : profile.focusMinutes * 60;
+    const accumulated = Math.max(0, synced.pomodoro.partialFocusSeconds || 0) + safeElapsed;
+
+    const didCompleteRound =
+      completedFullBlock || (safeElapsed > 0 && accumulated >= fullTargetSecs);
+
+    if (!didCompleteRound) {
+      if (safeElapsed <= 0) return synced;
+      return {
+        ...synced,
+        pomodoro: {
+          ...synced.pomodoro,
+          partialFocusSeconds: accumulated,
+          nextPhase: 'focus',
+        },
+      };
     }
+
     const nextCompleted = synced.pomodoro.completedCyclesToday + 1;
     const isLongBreakDue = nextCompleted % threshold === 0;
     return {
@@ -1047,6 +1139,7 @@ export function recordCompletedPomodoroPhase(
         ...synced.pomodoro,
         completedCyclesToday: nextCompleted,
         nextPhase: isLongBreakDue ? 'long_break' : 'short_break',
+        partialFocusSeconds: 0,
       },
     };
   }
@@ -1058,6 +1151,203 @@ export function recordCompletedPomodoroPhase(
       nextPhase: 'focus',
     },
   };
+}
+
+export function recordStudyBlockStop(
+  state: StudyGameModesState,
+  input: {
+    mode: StudyGameModeId;
+    phase: 'focus' | 'short_break' | 'long_break' | 'reflection';
+    sessionDate: string;
+    elapsedSeconds: number;
+    plannedDurationSeconds?: number;
+    fullBlockTargetMinutes?: number;
+    reviewTopicId?: string;
+  }
+): StudyGameModesState {
+  const safeDate = isValidYmd(input.sessionDate)
+    ? input.sessionDate
+    : formatLocalYMD(new Date());
+  const safeElapsed = Math.max(0, Math.round(input.elapsedSeconds));
+
+  if (input.mode === 'pomodoro') {
+    if (input.phase === 'short_break' || input.phase === 'long_break') {
+      return recordCompletedPomodoroPhase(state, input.phase, safeDate, true);
+    }
+    const profile = resolveActivePomodoroProfile(state.pomodoro);
+    const fullTargetMinutes = input.fullBlockTargetMinutes || profile.focusMinutes;
+    const fullTargetSecs = fullTargetMinutes * 60;
+    const plannedSecs =
+      input.plannedDurationSeconds && input.plannedDurationSeconds > 0
+        ? input.plannedDurationSeconds
+        : fullTargetSecs;
+    const completedThisRun = safeElapsed >= plannedSecs;
+    return recordCompletedPomodoroPhase(
+      state,
+      'focus',
+      safeDate,
+      completedThisRun,
+      safeElapsed,
+      fullTargetSecs
+    );
+  }
+
+  if (input.phase !== 'focus') return state;
+
+  if (input.mode === 'active_recall') {
+    const basePartial =
+      state.activeRecall.partialFocusDate === safeDate
+        ? Math.max(0, state.activeRecall.partialFocusSeconds || 0)
+        : 0;
+    const fullTargetSecs = (input.fullBlockTargetMinutes || state.activeRecall.focusMinutes) * 60;
+    const plannedSecs =
+      input.plannedDurationSeconds && input.plannedDurationSeconds > 0
+        ? input.plannedDurationSeconds
+        : fullTargetSecs;
+    const accumulated = basePartial + safeElapsed;
+    const completed = safeElapsed >= plannedSecs || accumulated >= fullTargetSecs;
+    return {
+      ...state,
+      activeRecall: {
+        ...state.activeRecall,
+        partialFocusDate: safeDate,
+        partialFocusSeconds: completed ? 0 : accumulated,
+      },
+    };
+  }
+
+  if (input.mode === 'spaced_repetition') {
+    if (input.reviewTopicId) {
+      const targetTopic = state.spacedRepetition.topics.find((t) => t.id === input.reviewTopicId);
+      if (!targetTopic) return state;
+      const basePartial =
+        targetTopic.partialReviewDate === safeDate
+          ? Math.max(0, targetTopic.partialReviewSeconds || 0)
+          : 0;
+      const fullTargetSecs = (input.fullBlockTargetMinutes || targetTopic.sessionMinutes) * 60;
+      const plannedSecs =
+        input.plannedDurationSeconds && input.plannedDurationSeconds > 0
+          ? input.plannedDurationSeconds
+          : fullTargetSecs;
+      const accumulated = basePartial + safeElapsed;
+      const completed = safeElapsed >= plannedSecs || accumulated >= fullTargetSecs;
+      return {
+        ...state,
+        spacedRepetition: {
+          ...state.spacedRepetition,
+          topics: state.spacedRepetition.topics.map((t) =>
+            t.id === input.reviewTopicId
+              ? {
+                  ...t,
+                  partialReviewDate: safeDate,
+                  partialReviewSeconds: completed ? 0 : accumulated,
+                }
+              : t
+          ),
+        },
+      };
+    }
+
+    const baseQuick =
+      state.spacedRepetition.quickPartialDate === safeDate
+        ? Math.max(0, state.spacedRepetition.quickPartialSeconds || 0)
+        : 0;
+    const fullTargetSecs =
+      (input.fullBlockTargetMinutes || state.spacedRepetition.defaultSessionMinutes) * 60;
+    const plannedSecs =
+      input.plannedDurationSeconds && input.plannedDurationSeconds > 0
+        ? input.plannedDurationSeconds
+        : fullTargetSecs;
+    const accumulated = baseQuick + safeElapsed;
+    const completed = safeElapsed >= plannedSecs || accumulated >= fullTargetSecs;
+    return {
+      ...state,
+      spacedRepetition: {
+        ...state.spacedRepetition,
+        quickPartialDate: safeDate,
+        quickPartialSeconds: completed ? 0 : accumulated,
+      },
+    };
+  }
+
+  if (input.mode === 'kaizen') {
+    const basePartial =
+      state.kaizen.partialBlockDate === safeDate
+        ? Math.max(0, state.kaizen.partialBlockSeconds || 0)
+        : 0;
+    const fullTargetSecs = (input.fullBlockTargetMinutes || state.kaizen.sessionMinutes) * 60;
+    const plannedSecs =
+      input.plannedDurationSeconds && input.plannedDurationSeconds > 0
+        ? input.plannedDurationSeconds
+        : fullTargetSecs;
+    const accumulated = basePartial + safeElapsed;
+    const completed = safeElapsed >= plannedSecs || accumulated >= fullTargetSecs;
+    return {
+      ...state,
+      kaizen: {
+        ...state.kaizen,
+        partialBlockDate: safeDate,
+        partialBlockSeconds: completed ? 0 : accumulated,
+      },
+    };
+  }
+
+  return state;
+}
+
+export function resetStudyBlockPartial(
+  state: StudyGameModesState,
+  mode: StudyGameModeId,
+  reviewTopicId?: string
+): StudyGameModesState {
+  if (mode === 'pomodoro') {
+    return {
+      ...state,
+      pomodoro: {
+        ...state.pomodoro,
+        partialFocusSeconds: 0,
+      },
+    };
+  }
+  if (mode === 'active_recall') {
+    return {
+      ...state,
+      activeRecall: {
+        ...state.activeRecall,
+        partialFocusSeconds: 0,
+      },
+    };
+  }
+  if (mode === 'spaced_repetition') {
+    if (reviewTopicId) {
+      return {
+        ...state,
+        spacedRepetition: {
+          ...state.spacedRepetition,
+          topics: state.spacedRepetition.topics.map((t) =>
+            t.id === reviewTopicId ? { ...t, partialReviewSeconds: 0 } : t
+          ),
+        },
+      };
+    }
+    return {
+      ...state,
+      spacedRepetition: {
+        ...state.spacedRepetition,
+        quickPartialSeconds: 0,
+      },
+    };
+  }
+  if (mode === 'kaizen') {
+    return {
+      ...state,
+      kaizen: {
+        ...state.kaizen,
+        partialBlockSeconds: 0,
+      },
+    };
+  }
+  return state;
 }
 
 // --- Kaizen Helpers ---

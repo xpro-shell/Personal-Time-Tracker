@@ -26,9 +26,9 @@ import {
   X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import guideTeachImg from '../assets/images/anime_guide_teach_1796904358106.jpg';
 import { LayoutPrefs } from '../hooks/useLayoutPrefs';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
+import { ReleaseTutorialStep } from '../lib/releaseTutorials';
 import {
   getActiveModeDisplayMeta,
   getCustomDailyTargetMinutes,
@@ -38,6 +38,8 @@ import {
 } from '../lib/studyGameModes';
 import { StudioThemeId } from '../types/tracker';
 import type { SettingsTabId } from './SettingsPanel';
+
+const KAIRA_PORTRAIT_URL = '/assets/aistudio/Gemini_Generated_Image_bkaz23bkaz23bkaz_a951a293.png';
 
 export interface TutorialOverlayControl {
   accountOpen: boolean;
@@ -49,6 +51,7 @@ interface RobotTutorialModalProps {
   isOpen: boolean;
   isReleaseTutorial?: boolean;
   stepIds?: readonly string[];
+  releaseSteps?: readonly ReleaseTutorialStep[];
   onSkipForNow: () => void;
   onDoNotShowAgain: () => void;
   onCompleteLesson: () => void;
@@ -70,7 +73,7 @@ interface WalkthroughStep {
   sectionTag: string;
   title: string;
   whatItIsFor: string;
-  howToUse: string[];
+  howToUse?: string[];
   iconKey:
     | 'command'
     | 'timetable'
@@ -398,6 +401,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
   isOpen,
   isReleaseTutorial = false,
   stepIds,
+  releaseSteps,
   onSkipForNow,
   onDoNotShowAgain,
   onCompleteLesson,
@@ -428,7 +432,13 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
 
   const isPearl = studioTheme === 'pearl';
 
-  const visibleSteps = useMemo(() => {
+  const visibleSteps = useMemo<WalkthroughStep[]>(() => {
+    if (isReleaseTutorial && releaseSteps && releaseSteps.length > 0) {
+      return releaseSteps.map((s) => ({
+        ...s,
+        howToUse: s.howToUse ?? [],
+      }));
+    }
     const selectedStepIds = stepIds ? new Set(stepIds) : null;
     return BASE_WALKTHROUGH_STEPS.filter((step) => {
       if (selectedStepIds && !selectedStepIds.has(step.id)) return false;
@@ -440,12 +450,15 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
       }
       return true;
     });
-  }, [layoutPrefs, stepIds, studyGameState]);
+  }, [isReleaseTutorial, layoutPrefs, releaseSteps, stepIds, studyGameState]);
 
   const safeStepIndex = Math.min(stepIndex, Math.max(0, visibleSteps.length - 1));
   const rawStep = visibleSteps[safeStepIndex] || BASE_WALKTHROUGH_STEPS[0];
 
   const step = useMemo(() => {
+    if (isReleaseTutorial && releaseSteps && releaseSteps.length > 0) {
+      return rawStep;
+    }
     if (!studyGameState || studyGameState.activeMode === 'bank') {
       return rawStep;
     }
@@ -687,8 +700,11 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
       BASE_WALKTHROUGH_STEPS.forEach((s) => {
         document.getElementById(s.targetElementId)?.classList.remove('tutorial-spotlight-active');
       });
+      visibleSteps.forEach((s) => {
+        document.getElementById(s.targetElementId)?.classList.remove('tutorial-spotlight-active');
+      });
     };
-  }, [isOpen, step.targetElementId, step.targetTab, step.opensModal, step.settingsTab, updateArrowPosition]);
+  }, [isOpen, step.targetElementId, step.targetTab, step.opensModal, step.settingsTab, updateArrowPosition, visibleSteps]);
 
   // Drag tutorial window by its header bar
   const handleStartDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -857,10 +873,12 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
   const arrowHaloColor = isPearl ? 'rgba(245, 158, 11, 0.28)' : 'rgba(251, 191, 36, 0.28)';
   const dockLeftForRightModals = step.opensModal === 'account' || step.opensModal === 'settings';
   const defaultDockClasses = dockLeftForRightModals
-    ? 'left-3 right-3 bottom-3 sm:right-auto sm:left-6 sm:bottom-6 sm:top-auto sm:w-full sm:max-w-[500px]'
-    : `left-3 right-3 sm:left-auto sm:right-6 sm:w-full sm:max-w-[540px] ${
-        dockTop ? 'bottom-3 sm:bottom-auto sm:top-20' : 'bottom-3 sm:bottom-6'
-      }`;
+    ? `left-3 right-3 bottom-3 sm:right-auto sm:left-6 sm:bottom-6 sm:top-auto sm:w-full ${
+        isReleaseTutorial ? 'sm:max-w-[420px]' : 'sm:max-w-[500px]'
+      }`
+    : `left-3 right-3 sm:left-auto sm:right-6 sm:w-full ${
+        isReleaseTutorial ? 'sm:max-w-[420px]' : 'sm:max-w-[540px]'
+      } ${dockTop ? 'bottom-3 sm:bottom-auto sm:top-20' : 'bottom-3 sm:bottom-6'}`;
 
   const inlineGeometryStyle: React.CSSProperties | undefined =
     customPos || customSize
@@ -935,18 +953,176 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
         </svg>
       )}
 
-      {/* Draggable & Resizable Anime Mentor Guide Dialog */}
+      {/* Draggable & Resizable Kaira Guide Dialog */}
       <div
         ref={guideCardRef}
         data-tutorial-overlay="true"
         data-preserve-dark={isPearl ? undefined : 'true'}
         style={inlineGeometryStyle}
         className={`fixed z-[85] flex flex-col ${
-          customPos ? 'sm:w-[520px]' : defaultDockClasses
+          customPos ? (isReleaseTutorial ? 'sm:w-[420px]' : 'sm:w-[520px]') : defaultDockClasses
         } ${isDraggingOrResizing ? 'transition-none select-none' : 'transition-all duration-300'}`}
         role="dialog"
-        aria-label={isReleaseTutorial ? "Kaira Feature Update Guide" : "Kaira Feature Walkthrough"}
+        aria-label={isReleaseTutorial ? 'Kaira Feature Update Guide' : 'Kaira Feature Walkthrough'}
       >
+        {isReleaseTutorial ? (
+          <div
+            className={`relative rounded-2xl backdrop-blur-xl border overflow-hidden flex flex-col ${
+              customSize ? 'h-full' : ''
+            } ${
+              isPearl
+                ? 'bg-[#ffffff]/96 border-[#dec1cf] text-[#1f0e19] shadow-[0_20px_54px_rgba(136,19,55,0.2)]'
+                : 'bg-[#090e0d]/96 border-emerald-500/35 text-zinc-100 shadow-[0_20px_54px_rgba(0,0,0,0.88)]'
+            }`}
+          >
+            {/* Slim Typewriter Release Guide Header */}
+            <div
+              onPointerDown={handleStartDrag}
+              title="Drag header to move update guide"
+              className={`px-3.5 py-2 border-b flex items-center justify-between gap-2 shrink-0 cursor-grab active:cursor-grabbing select-none touch-none ${
+                isPearl ? 'bg-[#fdf6f9] border-[#ecd8e2]' : 'bg-[#060a09] border-zinc-800/80'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {renderStepIcon(
+                  step.iconKey,
+                  `w-3.5 h-3.5 shrink-0 ${isPearl ? 'text-[#be123c]' : 'text-emerald-400'}`
+                )}
+                <span
+                  className={`text-[11px] font-mono font-semibold truncate ${
+                    isPearl ? 'text-[#9f1239]' : 'text-emerald-300'
+                  }`}
+                >
+                  Kaira · {step.sectionTag}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {visibleSteps.length > 1 && (
+                  <span
+                    className={`text-[11px] font-mono tabular-nums mr-1 ${
+                      isPearl ? 'text-[#7a5c6d]' : 'text-zinc-400'
+                    }`}
+                  >
+                    {safeStepIndex + 1}/{visibleSteps.length}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCloseTour}
+                  className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                    isPearl
+                      ? 'text-[#7a5c6d] hover:text-[#1f0e19] hover:bg-[#f3e6ed]'
+                      : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
+                  }`}
+                  aria-label="Close update guide"
+                  title="Close update guide"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Ultra-Minimalistic Static Portrait + Crisp Typewriter Body */}
+            <div
+              className="p-3.5 sm:p-4 flex gap-3.5 items-start cursor-pointer"
+              onClick={() => setTypedCount(step.whatItIsFor.length)}
+              title={isDoneTyping ? undefined : 'Click to finish typing'}
+            >
+              <div
+                className={`w-16 h-20 rounded-xl overflow-hidden border shrink-0 flex items-center justify-center ${
+                  isPearl
+                    ? 'border-[#e6d3dc] bg-[#fdf5f8]'
+                    : 'border-emerald-500/30 bg-[#0d1512]'
+                }`}
+              >
+                {!imgFailed ? (
+                  <img
+                    src={KAIRA_PORTRAIT_URL}
+                    alt="Kaira showing what changed in this update"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImgFailed(true)}
+                    className="w-full h-full object-cover object-top"
+                  />
+                ) : (
+                  <Sparkles className={`w-5 h-5 ${isPearl ? 'text-[#be123c]' : 'text-emerald-400'}`} />
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-1">
+                <h3
+                  className={`font-display text-sm sm:text-base font-bold tracking-tight leading-snug ${
+                    isPearl ? 'text-[#1f0e19]' : 'text-white'
+                  }`}
+                >
+                  {step.title}
+                </h3>
+                <p
+                  className={`text-xs font-mono leading-relaxed min-h-[48px] ${
+                    isPearl ? 'text-[#3a2030]' : 'text-zinc-200'
+                  }`}
+                >
+                  {typedDescription}
+                  {!isDoneTyping && (
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block w-[2px] h-3.5 align-middle ml-0.5 animate-pulse ${
+                        isPearl ? 'bg-[#be123c]' : 'bg-emerald-400'
+                      }`}
+                    />
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {/* Minimal Release Footer */}
+            <div
+              className={`px-3.5 py-2.5 border-t flex items-center justify-between gap-2 shrink-0 ${
+                isPearl ? 'bg-[#fdf6f9] border-[#ecd8e2]' : 'bg-[#060a09] border-zinc-800/80'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={handleDisableStartup}
+                className={`text-[11px] font-sans transition-colors cursor-pointer ${
+                  isPearl
+                    ? 'text-[#7a5c6d] hover:text-[#be123c]'
+                    : 'text-zinc-400 hover:text-emerald-300'
+                }`}
+                title="Do not show automatic feature guides for future updates"
+              >
+                Don&apos;t show update guides
+              </button>
+
+              <div className="flex items-center gap-1.5 ml-auto">
+                {visibleSteps.length > 1 && !isFirst && (
+                  <button
+                    type="button"
+                    onClick={handlePrev}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                      isPearl
+                        ? 'bg-[#ffffff] border-[#e2c6d4] text-[#523346] hover:border-[#be123c]'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+                    }`}
+                  >
+                    Back
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className={`px-3.5 py-1 text-xs font-bold rounded-lg transition-colors cursor-pointer shadow-sm ${
+                    isPearl
+                      ? 'bg-[#be123c] hover:bg-[#9f1239] text-white'
+                      : 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950'
+                  }`}
+                >
+                  {isLast ? 'Got it' : 'Next'}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div
           className={`relative rounded-2xl backdrop-blur-xl border overflow-hidden flex flex-col max-h-[82vh] ${
             customSize ? 'h-full' : ''
@@ -991,7 +1167,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                   isPearl ? 'text-[#9f1239]' : 'text-emerald-300'
                 }`}
               >
-                {isReleaseTutorial ? 'Kaira · New in this update' : step.sectionTag}
+                {step.sectionTag}
                 {greetingName ? ` · For ${greetingName}` : ''}
               </span>
             </div>
@@ -1028,7 +1204,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                     : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
                 }`}
                 aria-label="Close tutorial for now"
-                title={isReleaseTutorial ? "Close update guide" : "Close walkthrough for now"}
+                title="Close walkthrough for now"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1037,7 +1213,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
 
           {/* Body: Anime Lady Guide + Slow Typewriter Explanation (scrolls cleanly when resized small) */}
           <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 flex gap-4 items-start">
-            {/* Anime Study Coach Portrait */}
+            {/* Static Kaira Study Coach Portrait */}
             <div className="shrink-0 flex flex-col items-center gap-1.5">
               <div
                 className={`w-20 h-24 sm:w-28 sm:h-32 rounded-xl overflow-hidden border shadow-xs flex items-center justify-center ${
@@ -1048,7 +1224,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
               >
                 {!imgFailed ? (
                   <img
-                    src={guideTeachImg}
+                    src={KAIRA_PORTRAIT_URL}
                     alt="Kaira explaining the highlighted feature"
                     referrerPolicy="no-referrer"
                     onError={() => setImgFailed(true)}
@@ -1101,41 +1277,43 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                 </p>
               </div>
 
-              <div
-                className={`p-3 rounded-xl border space-y-1.5 transition-opacity duration-300 ${
-                  isDoneTyping ? 'opacity-100' : 'opacity-60'
-                } ${
-                  isPearl
-                    ? 'bg-[#fdf8fa] border-[#ecd8e2]'
-                    : 'bg-zinc-950/75 border-zinc-800/80'
-                }`}
-              >
-                <span
-                  className={`text-[11px] font-semibold block ${
-                    isPearl ? 'text-[#9f1239]' : 'text-emerald-400'
+              {(step.howToUse?.length ?? 0) > 0 && (
+                <div
+                  className={`p-3 rounded-xl border space-y-1.5 transition-opacity duration-300 ${
+                    isDoneTyping ? 'opacity-100' : 'opacity-60'
+                  } ${
+                    isPearl
+                      ? 'bg-[#fdf8fa] border-[#ecd8e2]'
+                      : 'bg-zinc-950/75 border-zinc-800/80'
                   }`}
                 >
-                  Quick how-to
-                </span>
-                <ul
-                  className={`space-y-1 text-[11px] sm:text-xs font-sans leading-snug ${
-                    isPearl ? 'text-[#523346]' : 'text-zinc-300'
-                  }`}
-                >
-                  {step.howToUse.map((line, i) => (
-                    <li key={i} className="flex items-start gap-2">
-                      <span
-                        className={`font-mono font-bold shrink-0 ${
-                          isPearl ? 'text-[#be123c]' : 'text-emerald-400'
-                        }`}
-                      >
-                        {i + 1}.
-                      </span>
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                  <span
+                    className={`text-[11px] font-semibold block ${
+                      isPearl ? 'text-[#9f1239]' : 'text-emerald-400'
+                    }`}
+                  >
+                    Quick how-to
+                  </span>
+                  <ul
+                    className={`space-y-1 text-[11px] sm:text-xs font-sans leading-snug ${
+                      isPearl ? 'text-[#523346]' : 'text-zinc-300'
+                    }`}
+                  >
+                    {(step.howToUse ?? []).map((line, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <span
+                          className={`font-mono font-bold shrink-0 ${
+                            isPearl ? 'text-[#be123c]' : 'text-emerald-400'
+                          }`}
+                        >
+                          {i + 1}.
+                        </span>
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1168,14 +1346,10 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                     ? 'bg-[#ffffff] border-[#e2c6d4] text-[#7a5c6d] hover:border-[#be123c] hover:text-[#be123c]'
                     : 'bg-zinc-900/70 border-zinc-800 text-zinc-400 hover:text-emerald-300 hover:border-emerald-500/40'
                 }`}
-                title={
-                  isReleaseTutorial
-                    ? "Do not show automatic feature guides for future updates"
-                    : "Do not show this tutorial automatically next time you open the app"
-                }
+                title="Do not show this tutorial automatically next time you open the app"
               >
                 <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                <span>{isReleaseTutorial ? "Don't show update guides" : "Don't show again"}</span>
+                <span>Don&apos;t show again</span>
               </button>
             </div>
 
@@ -1203,7 +1377,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
                     : 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950'
                 }`}
               >
-                <span>{isLast ? (isReleaseTutorial ? 'Finish' : 'Finish (+25 XP)') : 'Next'}</span>
+                <span>{isLast ? 'Finish (+25 XP)' : 'Next'}</span>
                 {isLast ? (
                   <Flame className="w-3.5 h-3.5 fill-current" />
                 ) : (
@@ -1230,6 +1404,7 @@ export const RobotTutorialModal: React.FC<RobotTutorialModalProps> = ({
             </svg>
           </div>
         </div>
+        )}
       </div>
     </>
   );

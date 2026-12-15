@@ -25,6 +25,7 @@ import {
   Moon,
   Palette,
   Pencil,
+  RefreshCw,
   Rocket,
   Settings,
   Shield,
@@ -61,12 +62,13 @@ import {
 import { Task } from '../lib/tasks';
 import {
   computeDayPiggybankEstimate,
+  computeWeeklyXpBreakdown,
   getLevelProgressInfo,
   PiggybankDayEstimate,
   PRESENCE_XP_PER_HOUR,
   XP_PER_LEVEL,
 } from '../lib/xpLedger';
-import { CustomHabit, StudioThemeId, TimeEntry } from '../types/tracker';
+import { CustomHabit, StudioThemeId, TimeEntry, XpLedgerState } from '../types/tracker';
 import { CURRENT_APP_VERSION } from './WhatsNewModal';
 
 interface AccountModalProps {
@@ -88,6 +90,7 @@ interface AccountModalProps {
   todayYmd?: string;
   visibility?: ActivityVisibility;
   pendingPiggybank?: PiggybankDayEstimate;
+  xpLedger?: XpLedgerState | null;
 }
 
 function getInitials(name: string): string {
@@ -314,6 +317,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   todayYmd,
   visibility,
   pendingPiggybank,
+  xpLedger,
 }) => {
   const { profile, updateDisplayName } = useLocalProfile();
   const [avatarUrl, setAvatarUrl] = useState<string | null>(() => readAccountAvatar());
@@ -324,6 +328,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [isSoftwareOpen, setIsSoftwareOpen] = useState(false);
   const [isComingSoonOpen, setIsComingSoonOpen] = useState(false);
   const [showPiggyInfo, setShowPiggyInfo] = useState(false);
+  const [weeklyOffset, setWeeklyOffset] = useState<number>(0);
+  const [selectedWeekDayYmd, setSelectedWeekDayYmd] = useState<string | null>(null);
   const [justEarnedPulse, setJustEarnedPulse] = useState(false);
   const [softwareSize, setSoftwareSize] = useState<{ label: string; detail: string }>({
     label: '—',
@@ -345,7 +351,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const effectiveTodayYmd = todayYmd || formatLocalYMD(new Date());
   const effectiveStreak =
     typeof currentStreak === 'number' ? currentStreak : profile.currentStreak || 0;
-  const levelInfo = getLevelProgressInfo(profile.totalXp || 0, profile.level || 1);
+  const levelInfo = getLevelProgressInfo(
+    profile.totalXp || 0,
+    profile.level || 1,
+    xpLedger?.levelStartXp
+  );
   const { level, totalXp, xpIntoLevel, xpRemaining, xpPct, isInDebt, debtXp } = levelInfo;
   const effectivePiggybank = useMemo<PiggybankDayEstimate>(
     () =>
@@ -355,9 +365,39 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         entries,
         habits,
         dayOffDates,
+        presenceMinutes: xpLedger?.presenceMinutesByDate?.[effectiveTodayYmd] || 0,
         streakDays: effectiveStreak,
       }),
-    [pendingPiggybank, effectiveTodayYmd, entries, habits, dayOffDates, effectiveStreak]
+    [
+      pendingPiggybank,
+      effectiveTodayYmd,
+      entries,
+      habits,
+      dayOffDates,
+      xpLedger?.presenceMinutesByDate,
+      effectiveStreak,
+    ]
+  );
+  const weeklyBreakdown = useMemo(
+    () =>
+      computeWeeklyXpBreakdown({
+        todayYmd: effectiveTodayYmd,
+        weekOffset: weeklyOffset,
+        xpLedger,
+        pendingPiggybank: effectivePiggybank,
+        entries,
+        habits,
+        dayOffDates,
+      }),
+    [effectiveTodayYmd, weeklyOffset, xpLedger, effectivePiggybank, entries, habits, dayOffDates]
+  );
+  const selectedWeekDay = useMemo(
+    () =>
+      weeklyBreakdown.days.find((d) => d.dateYmd === selectedWeekDayYmd) ||
+      weeklyBreakdown.days.find((d) => d.isToday) ||
+      [...weeklyBreakdown.days].reverse().find((d) => d.xp > 0) ||
+      weeklyBreakdown.days[0],
+    [weeklyBreakdown.days, selectedWeekDayYmd]
   );
   const prevPendingXpRef = useRef<number>(effectivePiggybank.totalPendingXp);
   const displayName = profile.displayName?.trim() || 'Focus Pilot';
@@ -381,6 +421,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setIsSoftwareOpen(false);
     setIsComingSoonOpen(false);
     setShowPiggyInfo(false);
+    setWeeklyOffset(0);
+    setSelectedWeekDayYmd(null);
 
     let cancelled = false;
     void measureLocalSoftwareSize().then((res) => {
@@ -829,13 +871,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       {/* Main Stacked Content */}
       <div className="px-4 pb-4 space-y-3">
         {/* 2. LEVEL / XP + XP PIGGYBANK VAULT */}
-        <div id="section-account-xp" className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl">
-          {/* Level / XP Card */}
-          <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${sectionCardCls}`}>
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+        <div id="section-account-xp" className="grid grid-cols-1 gap-2.5 rounded-xl">
+          {/* Level / XP Card (Redesigned with Live Weekly XP Bar Strip) */}
+          <div className={`p-3.5 rounded-xl border flex flex-col gap-3 ${sectionCardCls}`}>
+            {/* Top Level & Total XP Header */}
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <div
-                  className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
+                  className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
                     isInDebt
                       ? isPearl
                         ? 'bg-rose-50 border-rose-300 text-rose-700'
@@ -844,16 +887,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       ? 'bg-[#fff1f2] border-[#fda4af] text-[#be123c]'
                       : isAmoled
                       ? 'bg-white/10 border-white/25 text-white'
+                      : isCosmic
+                      ? 'bg-indigo-500/15 border-indigo-400/45 text-indigo-300'
                       : 'bg-emerald-500/12 border-emerald-400/45 text-emerald-300'
                   }`}
                 >
                   <Award className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className={`text-xs font-bold font-mono leading-tight tabular-nums truncate ${primaryTextCls}`}>
+                  <div className={`text-sm font-bold font-sans tracking-tight leading-tight tabular-nums truncate ${primaryTextCls}`}>
                     Lv {level} · {rankTitle}
                   </div>
-                  <div className={`text-[10px] font-sans truncate ${isInDebt ? (isPearl ? 'text-rose-700' : 'text-rose-300') : mutedTextCls}`}>
+                  <div className={`text-[11px] font-sans truncate mt-0.5 ${isInDebt ? (isPearl ? 'text-rose-700' : 'text-rose-300') : mutedTextCls}`}>
                     {isInDebt
                       ? 'XP Debt (-100 floor)'
                       : nextRank
@@ -864,9 +909,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </div>
 
               <div className="text-right tabular-nums shrink-0">
-                <div className="flex items-baseline justify-end gap-0.5">
+                <div className="flex items-baseline justify-end gap-1">
                   <span
-                    className={`text-sm font-bold font-mono ${
+                    className={`text-base font-bold font-mono leading-tight ${
                       isInDebt ? (isPearl ? 'text-rose-700' : 'text-rose-400') : accentTextCls
                     }`}
                   >
@@ -874,12 +919,247 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </span>
                   <span className={`text-[10px] font-semibold font-mono ${mutedTextCls}`}>XP</span>
                 </div>
-                <div className={`text-[9px] font-sans ${subtleTextCls}`}>
-                  {xpRemaining} to Lv {level + 1}
+                <div className={`text-[10px] font-mono mt-0.5 ${mutedTextCls}`}>
+                  {xpRemaining.toLocaleString()} to Lv {level + 1}
                 </div>
               </div>
             </div>
 
+            {/* Embedded Weekly XP Panel */}
+            <div
+              className={`p-3 rounded-xl border ${
+                isPearl
+                  ? 'bg-[#ffffff] border-[#e6d3dc]'
+                  : isAmoled
+                  ? 'bg-black border-white/15'
+                  : isCosmic
+                  ? 'bg-[#070b1a] border-indigo-400/25'
+                  : 'bg-[#070c0e]/95 border-zinc-800/90'
+              }`}
+            >
+              {/* Weekly Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`text-[10px] font-bold font-sans tracking-wider uppercase ${primaryTextCls}`}>
+                    Weekly XP
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold tabular-nums ${
+                      isPearl
+                        ? 'bg-[#fff1f2] border-[#fda4af] text-[#be123c]'
+                        : isAmoled
+                        ? 'bg-white/10 border-white/25 text-white'
+                        : isCosmic
+                        ? 'bg-violet-500/15 border-violet-400/35 text-violet-200'
+                        : 'bg-emerald-500/12 border-emerald-400/40 text-emerald-300'
+                    }`}
+                  >
+                    +{weeklyBreakdown.weeklyTotalXp.toLocaleString()} XP
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono ${
+                      isPearl
+                        ? 'bg-[#fbf7f9] border-[#e6d3dc] text-[#73485c]'
+                        : isAmoled
+                        ? 'bg-zinc-950 border-white/15 text-zinc-400'
+                        : 'bg-[#0c1316] border-zinc-800 text-zinc-400'
+                    }`}
+                    title="Weekly XP resets every Monday at 00:00 (Sun 23:59 cutoff)"
+                  >
+                    <RefreshCw
+                      className={`w-2.5 h-2.5 ${
+                        isPearl ? 'text-[#be123c]' : isAmoled ? 'text-zinc-300' : 'text-emerald-400'
+                      }`}
+                    />
+                    <span>Resets Sun 23:59</span>
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeskClick();
+                      setWeeklyOffset((prev) => (prev === 0 ? -1 : 0));
+                      setSelectedWeekDayYmd(null);
+                    }}
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-sans font-medium transition-colors cursor-pointer ${
+                      weeklyOffset === -1
+                        ? isPearl
+                          ? 'bg-[#fff1f2] border-[#be123c]/50 text-[#be123c]'
+                          : isAmoled
+                          ? 'bg-white text-black border-white'
+                          : isCosmic
+                          ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
+                          : 'bg-emerald-500/18 border-emerald-400/55 text-emerald-300'
+                        : isPearl
+                        ? 'bg-[#fbf7f9] border-[#e6d3dc] text-[#2b1624] hover:border-[#be123c]/50'
+                        : isAmoled
+                        ? 'bg-zinc-950 border-white/20 text-zinc-200 hover:border-white/45'
+                        : 'bg-[#10181b] border-zinc-700/80 text-zinc-200 hover:border-emerald-400/50'
+                    }`}
+                    title="Toggle between This Week and Last Week"
+                  >
+                    {weeklyOffset === 0 ? 'This Week' : 'Last Week'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Mon-Sun 7-Column Bar Chart */}
+              <div className="grid grid-cols-7 gap-1 mt-3" role="listbox" aria-label="Weekly XP by day">
+                {weeklyBreakdown.days.map((day) => {
+                  const isSelected = selectedWeekDay.dateYmd === day.dateYmd;
+                  const fillPct =
+                    day.xp > 0 ? Math.max(18, Math.round((day.xp / weeklyBreakdown.maxDayXp) * 100)) : 0;
+                  const hasDecayBar = day.decayPenaltyXp > 0 && day.xp === 0;
+                  const topValueLabel = day.isFuture
+                    ? '—'
+                    : day.xp > 0
+                    ? day.xp.toLocaleString()
+                    : hasDecayBar
+                    ? `-${day.decayPenaltyXp}`
+                    : '0';
+
+                  return (
+                    <button
+                      key={day.dateYmd}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        playDeskClick();
+                        setSelectedWeekDayYmd(day.dateYmd);
+                      }}
+                      className={`p-1.5 rounded-xl border flex flex-col items-center gap-1.5 transition-all cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                        isSelected
+                          ? isPearl
+                            ? 'border-[#be123c]/70 bg-[#fff1f2]/75 shadow-[0_0_12px_rgba(190,18,60,0.12)]'
+                            : isAmoled
+                            ? 'border-white/75 bg-white/[0.06]'
+                            : isCosmic
+                            ? 'border-violet-400/75 bg-violet-500/[0.08] shadow-[0_0_14px_rgba(167,139,250,0.16)]'
+                            : 'border-emerald-400/75 bg-emerald-500/[0.06] shadow-[0_0_14px_rgba(16,185,129,0.14)]'
+                          : isPearl
+                          ? 'border-transparent hover:border-[#e6d3dc] hover:bg-[#fbf7f9]'
+                          : 'border-transparent hover:border-zinc-700/60 hover:bg-white/[0.02]'
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] font-mono font-semibold tabular-nums leading-none ${
+                          hasDecayBar
+                            ? isPearl
+                              ? 'text-rose-700'
+                              : 'text-rose-400'
+                            : isSelected && day.xp > 0
+                            ? accentTextCls
+                            : day.xp > 0
+                            ? mutedTextCls
+                            : subtleTextCls
+                        }`}
+                      >
+                        {topValueLabel}
+                      </span>
+
+                      <div
+                        className={`w-full h-12 rounded-lg border overflow-hidden flex flex-col justify-end p-0.5 ${
+                          isPearl
+                            ? 'bg-[#f6ecf1] border-[#e6d3dc]'
+                            : isAmoled
+                            ? 'bg-zinc-950 border-white/15'
+                            : isCosmic
+                            ? 'bg-[#0b1024] border-indigo-400/20'
+                            : 'bg-[#0d1417] border-zinc-800/80'
+                        }`}
+                      >
+                        {fillPct > 0 ? (
+                          <div
+                            className={`w-full rounded-[5px] transition-all duration-300 ${
+                              isSelected
+                                ? isPearl
+                                  ? 'bg-gradient-to-t from-[#be123c] to-[#fb7185]'
+                                  : isAmoled
+                                  ? 'bg-gradient-to-t from-zinc-300 to-white'
+                                  : isCosmic
+                                  ? 'bg-gradient-to-t from-violet-500 via-cyan-400 to-emerald-300'
+                                  : 'bg-gradient-to-t from-emerald-600 via-emerald-400 to-teal-300'
+                                : isPearl
+                                ? 'bg-[#be123c]/55'
+                                : isAmoled
+                                ? 'bg-zinc-400/60'
+                                : isCosmic
+                                ? 'bg-indigo-400/60'
+                                : 'bg-emerald-700/75'
+                            }`}
+                            style={{ height: `${fillPct}%` }}
+                          />
+                        ) : hasDecayBar ? (
+                          <div className="w-full h-1 rounded-sm bg-rose-500/75" />
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-col items-center leading-tight">
+                        <span
+                          className={`text-[10px] font-mono font-semibold ${
+                            isSelected ? primaryTextCls : mutedTextCls
+                          }`}
+                        >
+                          D{day.dayNumber}
+                        </span>
+                        <span className={`text-[9px] font-sans ${subtleTextCls}`}>
+                          {day.dayShort}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selected Day Footer Summary */}
+              {selectedWeekDay && (
+                <div
+                  className={`mt-2.5 pt-2 border-t flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${
+                    isPearl ? 'border-[#f0e2e9]' : 'border-zinc-800/80'
+                  }`}
+                >
+                  <div className="min-w-0 truncate">
+                    <span className={mutedTextCls}>
+                      Day {selectedWeekDay.dayNumber} ({selectedWeekDay.dayShort}):{' '}
+                    </span>
+                    <span
+                      className={`font-bold ${
+                        selectedWeekDay.netXp < 0
+                          ? isPearl
+                            ? 'text-rose-700'
+                            : 'text-rose-400'
+                          : primaryTextCls
+                      }`}
+                    >
+                      {selectedWeekDay.netXp > 0
+                        ? `+${selectedWeekDay.netXp} XP`
+                        : `${selectedWeekDay.netXp} XP`}
+                    </span>
+                    <span className={subtleTextCls}> · {selectedWeekDay.statusLabel}</span>
+                  </div>
+
+                  <span
+                    className={`shrink-0 font-semibold ${
+                      selectedWeekDay.netXp < 0
+                        ? isPearl
+                          ? 'text-rose-700'
+                          : 'text-rose-400'
+                        : selectedWeekDay.xp > 0
+                        ? accentTextCls
+                        : subtleTextCls
+                    }`}
+                  >
+                    {selectedWeekDay.detailLabel}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Level Progress Bar */}
             <div className="space-y-1">
               <div
                 className={`h-1.5 w-full rounded-full overflow-hidden border ${
@@ -898,12 +1178,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       ? 'bg-gradient-to-r from-violet-400 via-cyan-400 to-emerald-400'
                       : 'bg-gradient-to-r from-emerald-500 to-teal-300'
                   }`}
-                  style={{ width: isInDebt ? `${Math.min(100, debtXp)}%` : `${Math.max(4, xpPct)}%` }}
+                  style={{ width: isInDebt ? `${Math.min(100, debtXp)}%` : `${xpPct}%` }}
                 />
               </div>
               <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtleTextCls}`}>
                 <span>
-                  {isInDebt ? `-${debtXp} / -100 debt` : `${xpIntoLevel} / ${XP_PER_LEVEL} XP`}
+                  {isInDebt
+                    ? `-${debtXp} / -100 debt`
+                    : `${xpIntoLevel.toLocaleString()} / ${XP_PER_LEVEL} XP`}
                 </span>
                 <span>{isInDebt ? 'Recovering' : `${xpPct}%`}</span>
               </div>

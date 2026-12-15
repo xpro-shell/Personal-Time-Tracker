@@ -21,11 +21,13 @@ import {
   adjustKaizenTarget,
   buildSafeGameModeNotification,
   completeSpacedReview,
+  computeBlockRemainder,
   computeModeAndQuotaStatus,
   confirmKaizenIncrease,
   createDefaultStudyGameModesState,
   deleteHanseiReflection,
   evaluateKaizenProgression,
+  formatRemainingFocusLabel,
   getActiveModeDisplayMeta,
   getCustomDailyTargetMinutes,
   getDateNavigatorGoalLabel,
@@ -34,8 +36,10 @@ import {
   markModeGuideSeen,
   recordActiveRecallCheck,
   recordCompletedPomodoroPhase,
+  recordStudyBlockStop,
   removeSpacedTopic,
   rescheduleSpacedTopic,
+  resetStudyBlockPartial,
   resolveActivePomodoroProfile,
   sanitizeStudyGameModesState,
   selectStudyGameMode,
@@ -588,3 +592,149 @@ test('Web export -> Electron import backup preserves logs, habits, bad habits, X
     }
   }
 });
+
+test('Pomodoro early Stop & Save preserves partial circle progress, shows 1m left, and completes round on 1m resume', () => {
+  let state = selectStudyGameMode(
+    createDefaultStudyGameModesState('2026-12-10'),
+    'pomodoro'
+  ).nextState;
+
+  // Stop & Save after 24m of a 25m focus round (1440s elapsed)
+  state = recordStudyBlockStop(state, {
+    mode: 'pomodoro',
+    phase: 'focus',
+    sessionDate: '2026-12-10',
+    elapsedSeconds: 24 * 60,
+    plannedDurationSeconds: 25 * 60,
+    fullBlockTargetMinutes: 25,
+  });
+
+  assert.equal(state.pomodoro.completedCyclesToday, 0);
+  assert.equal(state.pomodoro.nextPhase, 'focus');
+  assert.equal(state.pomodoro.partialFocusSeconds, 24 * 60);
+
+  const remAfterStop = computeBlockRemainder(25, state.pomodoro.partialFocusSeconds || 0, 0);
+  assert.equal(remAfterStop.hasPartial, true);
+  assert.equal(remAfterStop.remainingSeconds, 60);
+  assert.equal(formatRemainingFocusLabel(remAfterStop.remainingSeconds), '1m');
+  assert.ok(Math.abs(remAfterStop.progressRatio - 0.96) < 0.001);
+
+  // Resume with the 1m planned slice and complete it -> finishes round cleanly
+  state = recordStudyBlockStop(state, {
+    mode: 'pomodoro',
+    phase: 'focus',
+    sessionDate: '2026-12-10',
+    elapsedSeconds: 60,
+    plannedDurationSeconds: 60,
+    fullBlockTargetMinutes: 25,
+  });
+
+  assert.equal(state.pomodoro.completedCyclesToday, 1);
+  assert.equal(state.pomodoro.nextPhase, 'short_break');
+  assert.equal(state.pomodoro.partialFocusSeconds, 0);
+});
+
+test('Pomodoro respects user-selected blockTargetMinutes (e.g. 35m block vs 25m preset) and clears partial on rollover or reset', () => {
+  let state = selectStudyGameMode(
+    createDefaultStudyGameModesState('2026-12-10'),
+    'pomodoro'
+  ).nextState;
+
+  // User picked a 35m focus block while classic preset is 25m; stops at 26m -> still 9m left, NOT a completed round
+  state = recordStudyBlockStop(state, {
+    mode: 'pomodoro',
+    phase: 'focus',
+    sessionDate: '2026-12-10',
+    elapsedSeconds: 26 * 60,
+    plannedDurationSeconds: 35 * 60,
+    fullBlockTargetMinutes: 35,
+  });
+
+  assert.equal(state.pomodoro.completedCyclesToday, 0);
+  assert.equal(state.pomodoro.partialFocusSeconds, 26 * 60);
+
+  const rem = computeBlockRemainder(35, state.pomodoro.partialFocusSeconds || 0, 0);
+  assert.equal(rem.remainingSeconds, 9 * 60);
+  assert.equal(formatRemainingFocusLabel(rem.remainingSeconds), '9m');
+
+  // Explicit reset clears partial back to full duration
+  const afterReset = resetStudyBlockPartial(state, 'pomodoro');
+  assert.equal(afterReset.pomodoro.partialFocusSeconds, 0);
+
+  // Day rollover clears yesterday's partial round
+  const nextDay = syncPomodoroCycleDate(state, '2026-12-11');
+  assert.equal(nextDay.pomodoro.partialFocusSeconds, 0);
+  assert.equal(nextDay.pomodoro.completedCyclesToday, 0);
+});
+
+test('Active Recall, Spaced Repetition (topic & quick review), and Kaizen save partial progress and resume from remaining time', () => {
+  let state = createDefaultStudyGameModesState('2026-12-10');
+
+  // Active Recall: 30m default, stop at 22m -> 8m left, finish on 8m resume
+  state = recordStudyBlockStop(state, {
+    mode: 'active_recall',
+    phase: 'focus',
+    sessionDate: '2026-12-10',
+    elapsedSeconds: 22 * 60,
+    plannedDurationSeconds: 30 * 60,
+    fullBlockTargetMinutes: 30,
+  });
+  assert.equal(state.activeRecall.partialFocusSeconds, 22 * 60);
+  assert.equal(
+    computeBlockRemainder(30, state.activeRecall.partialFocusSeconds || 0).remainingSeconds,
+    8 * 60
+  );
+  state = recordStudyBlockStop(state, {
+    mode: 'active_recall',
+    phase: 'focus',
+    sessionDate: '2026-12-10',
+    elapsedSeconds: 8 * 60,
+    plannedDurationSeconds: 8 * 60,
+    fullBlockTargetMinutes: 30,
+  });
+  assert.equal(state.activeRecall.partialFocusSeconds, 0);
+
+  // Spaced Repetition topic: 25m topic, stop at 24m -> 1m left
+  state = addSpacedTopic(state, {
+    title: 'Dynamic Programming',
+    subject: 'Algorithms',
+    sessionMinutes: 25,
+    todayYmd: '2026-12-10',
+  });
+  const topicId = state.spacedRepetition.topics[0].id;
+  state = recordStudyBlockStop(state, {
+    mode: 'spaced_repetition',
+    phase: 'focus',
+    sessionDate: '2026-12-10',
+    elapsedSeconds: 24 * 60,
+    plannedDurationSeconds: 25 * 60,
+    fullBlockTargetMinutes: 25,
+    reviewTopicId: topicId,
+  });
+  assert.equal(state.spacedRepetition.topics[0].partialReviewSeconds, 24 * 60);
+
+  // Quick review partial
+  state = recordStudyBlockStop(state, {
+    mode: 'spaced_repetition',
+    phase: 'focus',
+    sessionDate: '2026-12-10',
+    elapsedSeconds: 15 * 60,
+    plannedDurationSeconds: 25 * 60,
+    fullBlockTargetMinutes: 25,
+  });
+  assert.equal(state.spacedRepetition.quickPartialSeconds, 15 * 60);
+
+  // Kaizen: 35m block, stop at 20m -> 15m left, resettable
+  state = recordStudyBlockStop(state, {
+    mode: 'kaizen',
+    phase: 'focus',
+    sessionDate: '2026-12-10',
+    elapsedSeconds: 20 * 60,
+    plannedDurationSeconds: 35 * 60,
+    fullBlockTargetMinutes: 35,
+  });
+  assert.equal(state.kaizen.partialBlockSeconds, 20 * 60);
+  state = resetStudyBlockPartial(state, 'kaizen');
+  assert.equal(state.kaizen.partialBlockSeconds, 0);
+});
+

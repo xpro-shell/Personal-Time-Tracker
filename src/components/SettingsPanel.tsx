@@ -599,6 +599,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       onUpdateReminderSettings({
         ...reminderSettings,
         browserNotificationsEnabled: false,
+        browserNotificationsUserChoice: 'off',
       });
       return;
     }
@@ -606,7 +607,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     if (electron) {
       onUpdateReminderSettings({
         ...reminderSettings,
+        enabled: true,
         browserNotificationsEnabled: true,
+        browserNotificationsUserChoice: 'on',
       });
       await sendDesktopNotificationCheck(
         'Desktop alerts active',
@@ -619,6 +622,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       onUpdateReminderSettings({
         ...reminderSettings,
         browserNotificationsEnabled: false,
+        browserNotificationsUserChoice: 'off',
       });
       setNotifExplanation(getDesktopNotificationSupport().setupHelp);
       return;
@@ -632,7 +636,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       if (perm === 'granted') {
         onUpdateReminderSettings({
           ...reminderSettings,
+          enabled: true,
           browserNotificationsEnabled: true,
+          browserNotificationsUserChoice: 'on',
         });
         await sendDesktopNotificationCheck(
           'Desktop alerts active',
@@ -642,6 +648,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         onUpdateReminderSettings({
           ...reminderSettings,
           browserNotificationsEnabled: false,
+          browserNotificationsUserChoice: 'off',
         });
         setNotifExplanation(getDesktopNotificationSupport().setupHelp);
       }
@@ -649,6 +656,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       onUpdateReminderSettings({
         ...reminderSettings,
         browserNotificationsEnabled: false,
+        browserNotificationsUserChoice: 'off',
       });
       setNotifExplanation(
         'Could not enable desktop notifications in this view. Open in your own browser tab or keep using in-app / floating pop-out reminders.'
@@ -661,10 +669,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setNotifExplanation(null);
 
     if (electron) {
-      if (!reminderSettings.browserNotificationsEnabled) {
+      if (!reminderSettings.browserNotificationsEnabled || reminderSettings.browserNotificationsUserChoice !== 'on') {
         onUpdateReminderSettings({
           ...reminderSettings,
+          enabled: true,
           browserNotificationsEnabled: true,
+          browserNotificationsUserChoice: 'on',
         });
       }
       await sendDesktopNotificationCheck(
@@ -685,10 +695,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         perm = await Notification.requestPermission();
       }
       if (perm === 'granted') {
-        if (!reminderSettings.browserNotificationsEnabled) {
+        if (!reminderSettings.browserNotificationsEnabled || reminderSettings.browserNotificationsUserChoice !== 'on') {
           onUpdateReminderSettings({
             ...reminderSettings,
+            enabled: true,
             browserNotificationsEnabled: true,
+            browserNotificationsUserChoice: 'on',
           });
         }
         await openOrUpdateReminderPopOut({
@@ -2080,7 +2092,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                               Desktop notifications
                             </div>
                             <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
-                              Show browser notifications when the app is in the background.
+                              Always on across app restarts until you switch it off.
                             </p>
                           </div>
                           <button

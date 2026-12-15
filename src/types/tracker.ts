@@ -107,6 +107,7 @@ export interface XpLedgerState {
   initialized: boolean;
   baselineXp: number;
   settledFromDate?: string;
+  levelStartXp?: number;
   entryXp: Record<string, number>;
   dayXp: Record<string, XpDaySettlement>;
   bonusXp: Record<string, number>;
@@ -166,6 +167,8 @@ export interface ActiveSession {
   pausedAt?: string | null;
   accumulatedPausedMs?: number;
   plannedDurationMinutes?: number;
+  plannedDurationSeconds?: number;
+  blockTargetMinutes?: number;
   gameMode?: 'bank' | 'active_recall' | 'spaced_repetition' | 'pomodoro' | 'kaizen' | 'hansei';
   gamePhase?: 'focus' | 'short_break' | 'long_break' | 'reflection';
   reviewTopicId?: string;
