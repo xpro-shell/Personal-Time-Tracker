@@ -300,6 +300,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
   const [newSubDesc, setNewSubDesc] = useState('');
   const [formColorTheme, setFormColorTheme] = useState<CustomHabit['colorTheme']>('purple');
   const [formIconType, setFormIconType] = useState<CustomHabit['iconType']>('music');
+  const [formXpEnabled, setFormXpEnabled] = useState(true);
   const [showBackfillSwitch, setShowBackfillSwitch] = useState(false);
   const [backfillSwitchDate, setBackfillSwitchDate] = useState('');
   const [backfillFromMode, setBackfillFromMode] = useState<HabitTrackingMode>('timed');
@@ -329,6 +330,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setNewSubDesc('');
     setFormColorTheme(habit.colorTheme);
     setFormIconType(habit.iconType);
+    setFormXpEnabled(habit.xpEnabled !== false);
     setShowBackfillSwitch(false);
     setBackfillSwitchDate(todayYmd);
     setBackfillFromMode(currentMode === 'timed' ? 'tick' : 'timed');
@@ -353,6 +355,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setNewSubDesc('');
     setFormColorTheme('emerald');
     setFormIconType('sparkles');
+    setFormXpEnabled(true);
     setShowBackfillSwitch(false);
   };
 
@@ -379,6 +382,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setNewSubDesc('');
     setFormColorTheme(tpl.colorTheme);
     setFormIconType(tpl.iconType);
+    setFormXpEnabled(true);
     setShowBackfillSwitch(false);
   };
 
@@ -452,6 +456,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
             }
           : {}),
         ...(resolvedSubHabits.length > 0 ? { subHabits: resolvedSubHabits } : {}),
+        xpEnabled: formXpEnabled,
         isDefault: false,
       };
       onSaveHabits([...habits, newHabit]);
@@ -506,6 +511,7 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
             iconType: formIconType,
             trackingMode: formTrackingMode,
             targetFrequency: formTargetFrequency,
+            xpEnabled: formXpEnabled,
             ...(nextModeHistory.length > 0 ? { modeHistory: nextModeHistory } : {}),
             ...(resolvedSubHabits.length > 0 ? { subHabits: resolvedSubHabits } : {}),
             ...(formTrackingMode === 'counter'
@@ -1200,6 +1206,37 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Tiny XP Toggle */}
+              <div className="col-span-1 sm:col-span-2 flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-zinc-950/75 border border-zinc-800/90">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-zinc-100">Earn XP</div>
+                  <div className="text-[10px] text-zinc-400">
+                    Off = logs &amp; streaks still track, zero XP gain or loss
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formXpEnabled}
+                  aria-label="Toggle XP for this habit"
+                  onClick={() => {
+                    playDeskClick();
+                    setFormXpEnabled((prev) => !prev);
+                  }}
+                  className={`relative w-9 h-5 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                    formXpEnabled
+                      ? 'bg-emerald-500 border-emerald-400'
+                      : 'bg-zinc-800 border-zinc-700'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-transform ${
+                      formXpEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
 
               {/* Color Theme */}
               <div className="col-span-1 sm:col-span-2">

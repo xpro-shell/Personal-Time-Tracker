@@ -1,4 +1,4 @@
-import { BarChart2, CheckCircle2, Clock, Moon, Pause, Play, RotateCcw } from 'lucide-react';
+import { BarChart2, CheckCircle2, Clock, Moon, Pause, Play, Plus, RotateCcw } from 'lucide-react';
 import React, { useState } from 'react';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import { TimeEntry } from '../types/tracker';
@@ -219,6 +219,20 @@ export const SleepTrackerCard: React.FC<SleepTrackerCardProps> = ({
                 <BarChart2 className="w-3.5 h-3.5" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                playDeskClick();
+                setReplaceExisting(false);
+                handleApplyPreset('14:00', 1);
+                setShowSleepModal(true);
+              }}
+              className="interactive-press flex items-center justify-center w-7 h-7 rounded-lg border bg-indigo-500/15 border-indigo-500/35 text-indigo-200 hover:border-indigo-400 hover:bg-indigo-500/25 hover:text-white transition-all cursor-pointer shrink-0"
+              title="Add additional sleep / nap"
+              aria-label="Add additional sleep"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
             <button
               type="button"
               onClick={() => {

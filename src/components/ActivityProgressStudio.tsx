@@ -1963,32 +1963,120 @@ export const ActivityProgressStudio: React.FC<ActivityProgressStudioProps> = ({
           </div>
         </div>
 
-        {/* Interactive Graph Canvas */}
-        <div className="relative z-10">
-          <ActivityProgressChart
-            series={series}
-            timeframe={timeframe}
-            template={template}
-            habits={habits}
-            entries={effectiveEntries}
-            isCosmicTheme={isCosmosTemplate}
-            isPearlTheme={isPearlTheme}
-            viewDate={viewDate}
-            nowMs={liveTickMs}
-            selectedBucketKey={activeBucket?.key || null}
-            onSelectBucket={(b) => setSelectedBucketKey(b.key)}
-            onSelectActivity={(actId) => {
+        {/* Interactive Graph Canvas with Easy-to-Hover Side Period Arrows */}
+        <div className="relative z-10 flex items-stretch gap-1.5 sm:gap-2 group/chart">
+          <button
+            type="button"
+            onClick={() => {
               playDeskClick();
-              setActivityFilter(actId);
+              setViewDate((prev) => stepViewDate(prev, timeframe, -1));
               setSelectedBucketKey(null);
             }}
-            onChangeTimeframe={(tf) => {
+            aria-label={
+              timeframe === 'hours'
+                ? 'Previous day'
+                : timeframe === 'week'
+                ? 'Previous week'
+                : timeframe === 'weeks'
+                ? 'Previous 8 weeks'
+                : timeframe === 'months'
+                ? 'Previous month'
+                : 'Previous year'
+            }
+            title={
+              timeframe === 'hours'
+                ? 'Previous day'
+                : timeframe === 'week'
+                ? 'Previous week'
+                : timeframe === 'weeks'
+                ? 'Previous 8 weeks'
+                : timeframe === 'months'
+                ? 'Previous month'
+                : 'Previous year'
+            }
+            className={`w-7 sm:w-9 shrink-0 self-center h-24 sm:h-32 rounded-xl border flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer ${
+              isPearlTheme
+                ? 'bg-[#fbf7f9]/90 border-[#e6d3dc] text-[#7a5c6d] hover:bg-[#fff1f2] hover:border-[#be123c]/70 hover:text-[#be123c]'
+                : 'bg-zinc-950/75 border-zinc-800/85 text-zinc-400 hover:bg-cyan-500/15 hover:border-cyan-400/70 hover:text-cyan-200 hover:shadow-[0_0_16px_-4px_rgba(34,211,238,0.5)]'
+            }`}
+          >
+            <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+          </button>
+
+          <div className="flex-1 min-w-0">
+            <ActivityProgressChart
+              series={series}
+              timeframe={timeframe}
+              template={template}
+              habits={habits}
+              entries={effectiveEntries}
+              isCosmicTheme={isCosmosTemplate}
+              isPearlTheme={isPearlTheme}
+              viewDate={viewDate}
+              nowMs={liveTickMs}
+              selectedBucketKey={activeBucket?.key || null}
+              onSelectBucket={(b) => setSelectedBucketKey(b.key)}
+              onSelectActivity={(actId) => {
+                playDeskClick();
+                setActivityFilter(actId);
+                setSelectedBucketKey(null);
+              }}
+              onChangeTimeframe={(tf) => {
+                playDeskClick();
+                setTimeframe(tf);
+                setSelectedBucketKey(null);
+              }}
+              onNavigateToActivity={onNavigateToActivity}
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={viewDate >= todayYmd}
+            onClick={() => {
               playDeskClick();
-              setTimeframe(tf);
+              setViewDate((prev) => {
+                const next = stepViewDate(prev, timeframe, 1);
+                return next > todayYmd ? todayYmd : next;
+              });
               setSelectedBucketKey(null);
             }}
-            onNavigateToActivity={onNavigateToActivity}
-          />
+            aria-label={
+              timeframe === 'hours'
+                ? 'Next day'
+                : timeframe === 'week'
+                ? 'Next week'
+                : timeframe === 'weeks'
+                ? 'Next 8 weeks'
+                : timeframe === 'months'
+                ? 'Next month'
+                : 'Next year'
+            }
+            title={
+              viewDate >= todayYmd
+                ? 'Already at latest period'
+                : timeframe === 'hours'
+                ? 'Next day'
+                : timeframe === 'week'
+                ? 'Next week'
+                : timeframe === 'weeks'
+                ? 'Next 8 weeks'
+                : timeframe === 'months'
+                ? 'Next month'
+                : 'Next year'
+            }
+            className={`w-7 sm:w-9 shrink-0 self-center h-24 sm:h-32 rounded-xl border flex items-center justify-center transition-all duration-150 ${
+              viewDate >= todayYmd
+                ? isPearlTheme
+                  ? 'bg-[#fbf7f9]/50 border-[#e6d3dc]/60 text-[#c9b0bc] cursor-default'
+                  : 'bg-zinc-950/35 border-zinc-800/50 text-zinc-600 cursor-default'
+                : isPearlTheme
+                ? 'bg-[#fbf7f9]/90 border-[#e6d3dc] text-[#7a5c6d] hover:bg-[#fff1f2] hover:border-[#be123c]/70 hover:text-[#be123c] active:scale-95 cursor-pointer'
+                : 'bg-zinc-950/75 border-zinc-800/85 text-zinc-400 hover:bg-cyan-500/15 hover:border-cyan-400/70 hover:text-cyan-200 hover:shadow-[0_0_16px_-4px_rgba(34,211,238,0.5)] active:scale-95 cursor-pointer'
+            }`}
+          >
+            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+          </button>
         </div>
 
         {/* Session List + Full 00:00–24:00 Day Strip (sessions only) */}

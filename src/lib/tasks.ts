@@ -250,6 +250,31 @@ export interface TaskDueChipInfo {
   isToday: boolean;
 }
 
+export function formatTaskCompletedChip(
+  completedAt: string | null | undefined,
+  todayYmd: string
+): TaskDueChipInfo | null {
+  if (!completedAt || !isRealCalendarYmd(todayYmd)) return null;
+  const parsed = new Date(completedAt);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const completedYmd = formatLocalYMD(parsed);
+  if (!isRealCalendarYmd(completedYmd)) return null;
+
+  if (completedYmd === todayYmd) {
+    return { label: 'Completed today', isOverdue: false, isToday: true };
+  }
+  const yesterdayYmd = shiftYmd(todayYmd, -1);
+  if (completedYmd === yesterdayYmd) {
+    return { label: 'Completed yesterday', isOverdue: false, isToday: false };
+  }
+  const formatted = parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(completedYmd.slice(0, 4) !== todayYmd.slice(0, 4) ? { year: 'numeric' } : {}),
+  });
+  return { label: `Completed ${formatted}`, isOverdue: false, isToday: false };
+}
+
 export function formatTaskDueChip(
   dueDate: string | null,
   todayYmd: string

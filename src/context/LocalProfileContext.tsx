@@ -1,9 +1,51 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { readLocalAsync, readLocalSync, STORAGE_KEYS, writeLocalData } from '../lib/localDb';
-import { formatLocalYMD } from '../lib/sessionRollover';
+import { formatLocalYMD, shiftYmd } from '../lib/sessionRollover';
 import { UserProfile } from '../types/tracker';
 
 import { clampTotalXp, computeLevelFromTotalXp } from '../lib/xpLedger';
+
+export function computeNextAppOpenStreak(
+  prev: Pick<UserProfile, 'appOpenStreak' | 'highestAppOpenStreak' | 'lastAppOpenDate' | 'currentStreak'>,
+  todayYmd: string
+): { appOpenStreak: number; highestAppOpenStreak: number; lastAppOpenDate: string; changed: boolean } {
+  const safePrevStreak = Math.max(
+    0,
+    Math.round(typeof prev.appOpenStreak === 'number' ? prev.appOpenStreak : prev.currentStreak || 0)
+  );
+  const safePrevBest = Math.max(
+    safePrevStreak,
+    Math.round(prev.highestAppOpenStreak || 0)
+  );
+  const lastDate = prev.lastAppOpenDate;
+
+  if (lastDate === todayYmd) {
+    const streak = Math.max(1, safePrevStreak);
+    const best = Math.max(safePrevBest, streak);
+    return {
+      appOpenStreak: streak,
+      highestAppOpenStreak: best,
+      lastAppOpenDate: todayYmd,
+      changed: streak !== prev.appOpenStreak || best !== prev.highestAppOpenStreak,
+    };
+  }
+
+  const yesterdayYmd = shiftYmd(todayYmd, -1);
+  let nextStreak = 1;
+  if (lastDate === yesterdayYmd) {
+    nextStreak = Math.max(1, safePrevStreak) + 1;
+  } else if (!lastDate && safePrevStreak > 0) {
+    nextStreak = safePrevStreak + 1;
+  }
+
+  const nextBest = Math.max(safePrevBest, nextStreak);
+  return {
+    appOpenStreak: nextStreak,
+    highestAppOpenStreak: nextBest,
+    lastAppOpenDate: todayYmd,
+    changed: true,
+  };
+}
 
 interface LocalProfileContextType {
   profile: UserProfile;
@@ -13,18 +55,23 @@ interface LocalProfileContextType {
   addXp: (amount: number) => void;
   syncXpAndLevel: (totalXp: number, minLevel?: number) => void;
   updateStreak: (newStreak: number) => void;
+  recordAppOpen: (todayYmd?: string) => void;
 }
 
 const createDefaultProfile = (): UserProfile => {
   const now = new Date();
   const nowIso = now.toISOString();
+  const today = formatLocalYMD(now);
   return {
     email: 'local@desktop.app',
     displayName: 'Focus Pilot',
     totalXp: 0,
     level: 1,
     currentStreak: 1,
-    lastActiveDate: formatLocalYMD(now),
+    lastActiveDate: today,
+    appOpenStreak: 1,
+    highestAppOpenStreak: 1,
+    lastAppOpenDate: today,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -44,16 +91,47 @@ const LocalProfileContext = createContext<LocalProfileContextType>({
   addXp: () => {},
   syncXpAndLevel: () => {},
   updateStreak: () => {},
+  recordAppOpen: () => {},
 });
 
 export const useLocalProfile = () => useContext(LocalProfileContext);
 
 export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [profile, setProfile] = useState<UserProfile>(() => ({
-    ...createDefaultProfile(),
-    ...readLocalSync<Partial<UserProfile>>(STORAGE_KEYS.PROFILE, {}),
-  }));
+  const [profile, setProfile] = useState<UserProfile>(() => {
+    const base = {
+      ...createDefaultProfile(),
+      ...readLocalSync<Partial<UserProfile>>(STORAGE_KEYS.PROFILE, {}),
+    };
+    const today = formatLocalYMD(new Date());
+    const nextOpen = computeNextAppOpenStreak(base, today);
+    if (nextOpen.changed) {
+      return {
+        ...base,
+        appOpenStreak: nextOpen.appOpenStreak,
+        highestAppOpenStreak: nextOpen.highestAppOpenStreak,
+        lastAppOpenDate: nextOpen.lastAppOpenDate,
+      };
+    }
+    return base;
+  });
   const [loading, setLoading] = useState<boolean>(true);
+
+  const recordAppOpen = (overrideTodayYmd?: string) => {
+    const today = overrideTodayYmd || formatLocalYMD(new Date());
+    setProfile((prev) => {
+      const nextOpen = computeNextAppOpenStreak(prev, today);
+      if (!nextOpen.changed) return prev;
+      const updated: UserProfile = {
+        ...prev,
+        appOpenStreak: nextOpen.appOpenStreak,
+        highestAppOpenStreak: nextOpen.highestAppOpenStreak,
+        lastAppOpenDate: nextOpen.lastAppOpenDate,
+        updatedAt: new Date().toISOString(),
+      };
+      void writeLocalData(STORAGE_KEYS.PROFILE, updated);
+      return updated;
+    });
+  };
 
   useEffect(() => {
     let active = true;
@@ -62,16 +140,42 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
       readLocalAsync<Partial<UserProfile>>(STORAGE_KEYS.PROFILE, createDefaultProfile()).then(
         (loaded) => {
           if (!active) return;
-          const normalized: UserProfile = {
+          const today = formatLocalYMD(new Date());
+          const rawNormalized: UserProfile = {
             ...createDefaultProfile(),
             ...loaded,
           };
+          const nextOpen = computeNextAppOpenStreak(rawNormalized, today);
+          const normalized: UserProfile = nextOpen.changed
+            ? {
+                ...rawNormalized,
+                appOpenStreak: nextOpen.appOpenStreak,
+                highestAppOpenStreak: nextOpen.highestAppOpenStreak,
+                lastAppOpenDate: nextOpen.lastAppOpenDate,
+                updatedAt: new Date().toISOString(),
+              }
+            : rawNormalized;
+          if (nextOpen.changed) {
+            void writeLocalData(STORAGE_KEYS.PROFILE, normalized);
+          }
           setProfile((prev) => {
             if (forceOverwrite) return normalized;
             const prevUpdated = parseIsoMs(prev.updatedAt);
-            const loadedUpdated = parseIsoMs(normalized.updatedAt);
+            const loadedUpdated = parseIsoMs(rawNormalized.updatedAt);
             // Keep whichever version is newer, or prefer the one with recorded XP if same/fresh mount
             if (prevUpdated > loadedUpdated && prev.totalXp !== 0) {
+              const prevOpen = computeNextAppOpenStreak(prev, today);
+              if (prevOpen.changed) {
+                const updatedPrev = {
+                  ...prev,
+                  appOpenStreak: prevOpen.appOpenStreak,
+                  highestAppOpenStreak: prevOpen.highestAppOpenStreak,
+                  lastAppOpenDate: prevOpen.lastAppOpenDate,
+                  updatedAt: new Date().toISOString(),
+                };
+                void writeLocalData(STORAGE_KEYS.PROFILE, updatedPrev);
+                return updatedPrev;
+              }
               return prev;
             }
             if (loaded.totalXp === undefined && prev.totalXp !== 0) {
@@ -87,10 +191,17 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
     hydrateProfile(false);
 
     const handleImported = () => hydrateProfile(true);
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        recordAppOpen();
+      }
+    };
     window.addEventListener('ptt-data-imported', handleImported);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       active = false;
       window.removeEventListener('ptt-data-imported', handleImported);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
@@ -182,6 +293,7 @@ export const LocalProfileProvider: React.FC<{ children: React.ReactNode }> = ({ 
         addXp,
         syncXpAndLevel,
         updateStreak,
+        recordAppOpen,
       }}
     >
       {children}

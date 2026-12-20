@@ -46,6 +46,7 @@ export interface CustomHabit {
   targetFrequency?: 'daily' | 'weekly';
   subHabits?: SubHabitItem[];
   modeHistory?: HabitModeChange[];
+  xpEnabled?: boolean;
   isDefault?: boolean;
 }
 
@@ -57,6 +58,9 @@ export interface UserProfile {
   level: number;
   currentStreak: number;
   lastActiveDate: string;
+  appOpenStreak?: number;
+  highestAppOpenStreak?: number;
+  lastAppOpenDate?: string;
   createdAt: string;
   updatedAt: string;
 }

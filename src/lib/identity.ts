@@ -266,11 +266,12 @@ export function computeIdentityBadges(options: {
   entries: TimeEntry[];
   tasks: Task[];
   currentStreak: number;
+  maxAnyStreak?: number;
   level: number;
   todayYmd: string;
   habits?: CustomHabit[];
 }): IdentityBadge[] {
-  const { entries, tasks, currentStreak, level, todayYmd, habits = [] } = options;
+  const { entries, tasks, currentStreak, maxAnyStreak, level, todayYmd, habits = [] } = options;
   const anchorToday = isValidYmd(todayYmd) ? todayYmd : formatLocalYMD(new Date());
   const start14 = shiftYmd(anchorToday, -13);
   const start30 = shiftYmd(anchorToday, -29);
@@ -326,6 +327,7 @@ export function computeIdentityBadges(options: {
   }
 
   const safeStreak = Math.max(0, currentStreak || 0);
+  const safeMaxAnyStreak = Math.max(safeStreak, Math.round(maxAnyStreak || 0));
   const safeLevel = Math.max(1, level || 1);
   const earlyPct = focus14Total > 0 ? Math.round((before10Mins / focus14Total) * 100) : 0;
   const nightPct = focus14Total > 0 ? Math.round((nightOwlMins / focus14Total) * 100) : 0;
@@ -344,6 +346,13 @@ export function computeIdentityBadges(options: {
       rule: 'Maintain a 30-day study streak',
       unlocked: safeStreak >= 30,
       progressText: `${Math.min(safeStreak, 30)}/30 days`,
+    },
+    {
+      id: 'streak_50_master',
+      title: '50-Streak Master',
+      rule: 'Reach a 50-day streak on any habit or activity',
+      unlocked: safeMaxAnyStreak >= 50,
+      progressText: `${Math.min(safeMaxAnyStreak, 50)}/50 days`,
     },
     {
       id: 'early_bird',

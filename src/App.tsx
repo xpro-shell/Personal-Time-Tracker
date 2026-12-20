@@ -1508,8 +1508,10 @@ export default function App() {
         dayOffDates,
         presenceMinutes: xpLedger?.presenceMinutesByDate?.[currentSystemDate] || 0,
         streakDays: computeCurrentStreak(entries, currentSystemDate, dayOffDates),
+        appOpenStreak: Math.max(1, Math.round(profile.appOpenStreak ?? profile.currentStreak ?? 1)),
+        userLevel: profile.level || 1,
       }),
-    [currentSystemDate, entries, habits, dayOffDates, xpLedger?.presenceMinutesByDate]
+    [currentSystemDate, entries, habits, dayOffDates, xpLedger?.presenceMinutesByDate, profile.appOpenStreak, profile.currentStreak, profile.level]
   );
 
   // Deterministic, idempotent XP & level reconciliation (next-morning Piggybank settlement + inactivity decay/debt)
@@ -1528,6 +1530,7 @@ export default function App() {
       currentLedger: xpLedger,
       currentTotalXp: profile.totalXp || 0,
       currentLevel: profile.level || 1,
+      appOpenStreak: Math.max(1, Math.round(profile.appOpenStreak ?? profile.currentStreak ?? 1)),
     });
     if (!result.changed) return;
 
@@ -1567,6 +1570,8 @@ export default function App() {
     xpLedger,
     profile.totalXp,
     profile.level,
+    profile.appOpenStreak,
+    profile.currentStreak,
     syncXpAndLevel,
   ]);
 
@@ -1664,6 +1669,11 @@ export default function App() {
 
   // Deficit and Surplus for selected date (6h / 2h rules apply only in Bank Mode)
   const isBankMode = studyGameState.activeMode === 'bank';
+  useEffect(() => {
+    if (!isBankMode && currentTab === 'vault') {
+      setCurrentTab('desk');
+    }
+  }, [isBankMode, currentTab]);
   const BASE_STUDY_TARGET = BASE_STUDY_TARGET_MINUTES; // 6h (360m)
   const BASE_BREAK_QUOTA = BASE_BREAK_QUOTA_MINUTES; // 2h (120m)
   const effectiveStudyTarget = BASE_STUDY_TARGET + studyDeficitCarryForwardMinutes;
@@ -4086,6 +4096,7 @@ export default function App() {
         hasUnseenWeeklyReview={hasUnseenWeeklyReview}
         showAchievementsTab={layoutPrefs.achievements}
         showTasksTab={true}
+        showVaultTab={isBankMode}
         onOpenSettings={() => {
           playDeskClick();
           setSettingsInitialTab('layout');
@@ -5063,8 +5074,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Tab 4: Vault of Lost Time */}
-        {currentTab === 'vault' && (
+        {/* Tab 4: Vault of Lost Time (6h Bank mode only) */}
+        {currentTab === 'vault' && isBankMode && (
           <div id="section-vault" className="scroll-mt-24">
             <VaultOfLostTime
               vaultEntries={vaultEntries}

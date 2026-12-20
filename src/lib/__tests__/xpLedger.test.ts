@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  computeActivityStreakBonusXp,
+  computeDayPiggybankEstimate,
+  computeProfileAppOpenStreakXp,
+  computeProgressiveHoursXp,
+  computeSleepXp,
   computeWeeklyXpBreakdown,
   getLevelProgressInfo,
   reconcileXpLedger,
   XP_PER_LEVEL,
 } from '../xpLedger';
-import { TimeEntry, XpLedgerState } from '../../types/tracker';
+import { computeIdentityBadges } from '../identity';
+import { formatTaskCompletedChip } from '../tasks';
+import { CustomHabit, TimeEntry, XpLedgerState } from '../../types/tracker';
 
 function makeStudyEntry(dateYmd: string, durationMinutes: number, id = `s-${dateYmd}`): TimeEntry {
   return {
@@ -85,9 +92,9 @@ test('reconcileXpLedger preserves monotonic Lv 15 at 4,537 XP and advances to Lv
   assert.equal(infoAfterInit.xpIntoLevel, 337);
   assert.equal(infoAfterInit.xpRemaining, 263);
 
-  // Next morning, after a heavy study day (> 300 XP earned), totalXp crosses 4,800 -> Lv 16!
+  // Next morning, after 2 heavy study days (10h + 10h = 145 + 145 = 290 XP), totalXp crosses 4,800 -> Lv 16!
   const day1 = makeStudyEntry('2026-12-14', 600, 's-heavy-1');
-  const day2 = makeStudyEntry('2026-12-15', 420, 's-heavy-2');
+  const day2 = makeStudyEntry('2026-12-15', 600, 's-heavy-2');
   const nextMorning = reconcileXpLedger({
     entries: [day1, day2],
     habits: [],
@@ -182,4 +189,157 @@ test('computeWeeklyXpBreakdown aligns Mon-Sun columns cleanly and combines settl
   assert.equal(prevWeek.weekStartYmd, '2026-12-07');
   assert.equal(prevWeek.weekEndYmd, '2026-12-13');
   assert.equal(prevWeek.weeklyTotalXp, 0);
+});
+
+test('v2.17.2 XP formulas: sleep curve, progressive active hours, passive/tick/disabled habits, streak bonuses', () => {
+  // Sleep: 1 XP/hr up to 8h; -1 XP/hr past 8h
+  assert.equal(computeSleepXp(0), 0);
+  assert.equal(computeSleepXp(60), 1);
+  assert.equal(computeSleepXp(420), 7);
+  assert.equal(computeSleepXp(480), 8);
+  assert.equal(computeSleepXp(540), 7);
+  assert.equal(computeSleepXp(600), 6);
+  assert.equal(computeSleepXp(1080), 0);
+
+  // Progressive active hours: 10, +11, +12
+  assert.equal(computeProgressiveHoursXp(60), 10);
+  assert.equal(computeProgressiveHoursXp(120), 21);
+  assert.equal(computeProgressiveHoursXp(180), 33);
+
+  // Activity streak bonus (>10 -> 45, >20 -> 50)
+  assert.equal(computeActivityStreakBonusXp(10), 0);
+  assert.equal(computeActivityStreakBonusXp(11), 45);
+  assert.equal(computeActivityStreakBonusXp(20), 45);
+  assert.equal(computeActivityStreakBonusXp(21), 50);
+
+  // Profile daily app-open streak (>=2 -> 10; Lv 10+ & >30d -> +10/month)
+  assert.equal(computeProfileAppOpenStreakXp(1, 15), 0);
+  assert.equal(computeProfileAppOpenStreakXp(2, 5), 10);
+  assert.equal(computeProfileAppOpenStreakXp(45, 5), 10);
+  assert.equal(computeProfileAppOpenStreakXp(45, 10), 20);
+  assert.equal(computeProfileAppOpenStreakXp(65, 12), 30);
+
+  // Per-habit xpEnabled=false produces 0 XP
+  const disabledHabit: CustomHabit = {
+    id: 'h_disabled',
+    name: 'Occasional Reading',
+    shortcode: 'read',
+    defaultDurationHours: 1,
+    dailyTargetMinutes: 60,
+    colorTheme: 'emerald',
+    iconType: 'book',
+    entryType: 'habit',
+    trackingMode: 'tick',
+    xpEnabled: false,
+  };
+  const tickActiveHabit: CustomHabit = {
+    id: 'h_active',
+    name: 'Pushups',
+    shortcode: 'push',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    colorTheme: 'amber',
+    iconType: 'flame',
+    entryType: 'habit',
+    trackingMode: 'tick',
+    xpEnabled: true,
+  };
+  const waterHabit: CustomHabit = {
+    id: 'h_water',
+    name: 'Drink Water',
+    shortcode: 'water',
+    defaultDurationHours: 0,
+    dailyTargetMinutes: 0,
+    colorTheme: 'blue',
+    iconType: 'sparkles',
+    entryType: 'habit',
+    trackingMode: 'tick',
+    xpEnabled: true,
+  };
+
+  const dayEntries: TimeEntry[] = [
+    {
+      id: 'e1',
+      userId: 'u1',
+      type: 'habit',
+      action: 'tick',
+      habitId: 'h_disabled',
+      topic: 'Occasional Reading',
+      startTime: '2026-12-16T09:00:00.000Z',
+      durationMinutes: 60,
+      assignedDate: '2026-12-16',
+      source: 'manual',
+      createdAt: '2026-12-16T09:00:00.000Z',
+    },
+    {
+      id: 'e2',
+      userId: 'u1',
+      type: 'habit',
+      action: 'tick',
+      habitId: 'h_active',
+      topic: 'Pushups',
+      startTime: '2026-12-16T10:00:00.000Z',
+      assignedDate: '2026-12-16',
+      source: 'manual',
+      createdAt: '2026-12-16T10:00:00.000Z',
+    },
+    {
+      id: 'e3',
+      userId: 'u1',
+      type: 'habit',
+      action: 'tick',
+      habitId: 'h_water',
+      topic: 'Drink Water',
+      startTime: '2026-12-16T11:00:00.000Z',
+      assignedDate: '2026-12-16',
+      source: 'manual',
+      createdAt: '2026-12-16T11:00:00.000Z',
+    },
+  ];
+
+  const estimate = computeDayPiggybankEstimate({
+    dateYmd: '2026-12-16',
+    entries: dayEntries,
+    habits: [disabledHabit, tickActiveHabit, waterHabit],
+    presenceMinutes: 0,
+    streakDays: 0,
+    activityMaxStreak: 0,
+    appOpenStreak: 1,
+    userLevel: 5,
+  });
+
+  // Pushups (tick active) = 10 XP, Water (passive) = 1 XP, Occasional Reading (xpEnabled=false) = 0 XP
+  assert.equal(estimate.activityBonusXp, 11);
+  assert.equal(estimate.loggedHoursXp, 0);
+});
+
+test('v2.17.2 completed task chip and 50-Streak Master badge', () => {
+  const todayChip = formatTaskCompletedChip('2026-12-16T10:00:00.000Z', '2026-12-16');
+  assert.equal(todayChip?.label, 'Completed today');
+
+  const yestChip = formatTaskCompletedChip('2026-12-15T10:00:00.000Z', '2026-12-16');
+  assert.equal(yestChip?.label, 'Completed yesterday');
+
+  const badgesLocked = computeIdentityBadges({
+    entries: [],
+    tasks: [],
+    currentStreak: 5,
+    maxAnyStreak: 25,
+    level: 4,
+    todayYmd: '2026-12-16',
+  });
+  const masterLocked = badgesLocked.find((b) => b.id === 'streak_50_master');
+  assert.equal(masterLocked?.unlocked, false);
+  assert.equal(masterLocked?.progressText, '25/50 days');
+
+  const badgesUnlocked = computeIdentityBadges({
+    entries: [],
+    tasks: [],
+    currentStreak: 5,
+    maxAnyStreak: 50,
+    level: 4,
+    todayYmd: '2026-12-16',
+  });
+  const masterUnlocked = badgesUnlocked.find((b) => b.id === 'streak_50_master');
+  assert.equal(masterUnlocked?.unlocked, true);
 });

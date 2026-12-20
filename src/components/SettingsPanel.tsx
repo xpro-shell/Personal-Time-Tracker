@@ -1449,7 +1449,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         <span>Interactive Feature Tutorial</span>
                       </div>
                       <p className={`text-xs font-sans mt-1 leading-relaxed ${isPearl ? 'text-[#523346]' : 'text-zinc-400'}`}>
-                        Have Aria walk you step-by-step through every desk card with live arrows and quick tips.
+                        Have Kaira walk you step-by-step through every desk card with live arrows and quick tips.
                       </p>
                     </div>
                     <button

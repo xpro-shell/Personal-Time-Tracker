@@ -20,6 +20,7 @@ import { formatLocalYMD } from '../lib/sessionRollover';
 import {
   createSubtask,
   createTask,
+  formatTaskCompletedChip,
   formatTaskDueChip,
   getNextWeekYmd,
   getTodayYmd,
@@ -1332,6 +1333,14 @@ export const TasksSection: React.FC<TasksSectionProps> = ({
                   <span className="min-w-0 flex-1 text-xs font-medium line-through text-zinc-400 truncate">
                     {task.title}
                   </span>
+                  {(() => {
+                    const completedChip = formatTaskCompletedChip(task.completedAt, todayYmd);
+                    return completedChip ? (
+                      <span className="text-[10px] font-mono text-emerald-400/90 whitespace-nowrap shrink-0 tabular-nums">
+                        {completedChip.label}
+                      </span>
+                    ) : null;
+                  })()}
                   <button
                     type="button"
                     onClick={() => handleDeleteTask(task)}

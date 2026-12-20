@@ -1,7 +1,8 @@
-import { ArrowDownRight, BarChart3, X } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import { ArrowDownRight, BarChart3, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { playDeskClick } from '../lib/audioAlert';
 import { getEffectiveHabitMode } from '../lib/habitModes';
+import { shiftYmd } from '../lib/sessionRollover';
 import {
   ActiveDeskTelemetry,
   ActivityFilterId,
@@ -59,7 +60,30 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
 }) => {
   const [timeframe, setTimeframe] = useState<ProgressTimeframe>('week');
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
+  const [viewDate, setViewDate] = useState<string>(selectedDate);
   const deskEnabled = visibility?.deskTimer !== false;
+
+  useEffect(() => {
+    setViewDate(selectedDate);
+  }, [selectedDate, activityFilter]);
+
+  const stepModalDate = (dir: -1 | 1) => {
+    const deltaDays =
+      timeframe === 'hours'
+        ? 1
+        : timeframe === 'week'
+        ? 7
+        : timeframe === 'weeks'
+        ? 56
+        : timeframe === 'months'
+        ? 365
+        : 365;
+    setViewDate((prev) => {
+      const next = shiftYmd(prev, dir * deltaDays);
+      return next > selectedDate ? selectedDate : next;
+    });
+    setSelectedBucketKey(null);
+  };
 
   const effectiveEntries = useMemo(
     () => buildEffectiveEntriesWithDesk(entries, activeDesk, Date.now(), deskEnabled),
@@ -78,11 +102,11 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
       entries: effectiveEntries,
       activityFilter,
       timeframe,
-      selectedDate,
+      selectedDate: viewDate,
       habits,
       visibility,
     });
-  }, [effectiveEntries, activityFilter, timeframe, selectedDate, habits, visibility]);
+  }, [effectiveEntries, activityFilter, timeframe, viewDate, habits, visibility]);
 
   if (!activityFilter || !activityMeta || !series) return null;
 
@@ -279,33 +303,76 @@ export const ActivityProgressModal: React.FC<ActivityProgressModalProps> = ({
             </div>
           </div>
 
-          {/* Chart */}
-          <ActivityProgressChart
-            series={series}
-            timeframe={timeframe}
-            template={template}
-            habits={habits}
-            entries={effectiveEntries}
-            isCosmicTheme={isCosmicTheme}
-            isPearlTheme={isPearlTheme}
-            viewDate={selectedDate}
-            selectedBucketKey={selectedBucketKey}
-            onSelectBucket={(b) => setSelectedBucketKey(b.key)}
-            onChangeTimeframe={(tf) => {
-              playDeskClick();
-              setTimeframe(tf);
-              setSelectedBucketKey(null);
-            }}
-            onNavigateToActivity={
-              onNavigateToActivity
-                ? (actId) => {
-                    onClose();
-                    onNavigateToActivity(actId);
-                  }
-                : undefined
-            }
-            compact
-          />
+          {/* Chart with Easy-to-Hover Side Period Arrows */}
+          <div className="flex items-stretch gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playDeskClick();
+                stepModalDate(-1);
+              }}
+              aria-label="Previous timeframe"
+              title="Previous timeframe"
+              className={`w-7 sm:w-8 shrink-0 self-center h-20 sm:h-24 rounded-xl border flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer ${
+                isPearlTheme
+                  ? 'bg-[#fbf7f9] border-[#e6d3dc] text-[#7a5c6d] hover:bg-[#fff1f2] hover:border-[#be123c]/70 hover:text-[#be123c]'
+                  : 'bg-zinc-950/75 border-zinc-800/85 text-zinc-400 hover:bg-cyan-500/15 hover:border-cyan-400/70 hover:text-cyan-200'
+              }`}
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <div className="flex-1 min-w-0">
+              <ActivityProgressChart
+                series={series}
+                timeframe={timeframe}
+                template={template}
+                habits={habits}
+                entries={effectiveEntries}
+                isCosmicTheme={isCosmicTheme}
+                isPearlTheme={isPearlTheme}
+                viewDate={viewDate}
+                selectedBucketKey={selectedBucketKey}
+                onSelectBucket={(b) => setSelectedBucketKey(b.key)}
+                onChangeTimeframe={(tf) => {
+                  playDeskClick();
+                  setTimeframe(tf);
+                  setSelectedBucketKey(null);
+                }}
+                onNavigateToActivity={
+                  onNavigateToActivity
+                    ? (actId) => {
+                        onClose();
+                        onNavigateToActivity(actId);
+                      }
+                    : undefined
+                }
+                compact
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={viewDate >= selectedDate}
+              onClick={() => {
+                playDeskClick();
+                stepModalDate(1);
+              }}
+              aria-label="Next timeframe"
+              title={viewDate >= selectedDate ? 'Already at latest period' : 'Next timeframe'}
+              className={`w-7 sm:w-8 shrink-0 self-center h-20 sm:h-24 rounded-xl border flex items-center justify-center transition-all duration-150 ${
+                viewDate >= selectedDate
+                  ? isPearlTheme
+                    ? 'bg-[#fbf7f9]/50 border-[#e6d3dc]/60 text-[#c9b0bc] cursor-default'
+                    : 'bg-zinc-950/35 border-zinc-800/50 text-zinc-600 cursor-default'
+                  : isPearlTheme
+                  ? 'bg-[#fbf7f9] border-[#e6d3dc] text-[#7a5c6d] hover:bg-[#fff1f2] hover:border-[#be123c]/70 hover:text-[#be123c] active:scale-95 cursor-pointer'
+                  : 'bg-zinc-950/75 border-zinc-800/85 text-zinc-400 hover:bg-cyan-500/15 hover:border-cyan-400/70 hover:text-cyan-200 active:scale-95 cursor-pointer'
+              }`}
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Footer */}

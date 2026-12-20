@@ -1,5 +1,5 @@
 import { AchievementItem, CustomHabit, TimeEntry, XpDaySettlement, XpLedgerState } from '../types/tracker';
-import { getEffectiveEntryDurationMinutes, getHabitProgressOnDate } from './habitMatching';
+import { findHabitForEntry, getEffectiveEntryDurationMinutes, getHabitProgressOnDate } from './habitMatching';
 import {
   BASE_BREAK_QUOTA_MINUTES,
   BASE_STUDY_TARGET_MINUTES,
@@ -19,11 +19,95 @@ export const ZERO_XP_INACTIVE_DEBT_STEP = 35;
 
 export const PRESENCE_XP_PER_HOUR = 1.25; // 1 XP after 48m, scales gently 1–2 XP/hr
 export const STUDY_QUOTA_BONUS_XP = 45;
-export const SLEEP_DAY_XP = 20;
-export const HABIT_DAY_XP = 15;
+export const SLEEP_XP_PER_HOUR = 1;
+export const SLEEP_OPTIMAL_HOURS = 8;
+export const ACTIVE_HOUR_BASE_XP = 10;
+export const PASSIVE_HOUR_XP = 1;
+export const TICK_ACTIVITY_XP = 10;
+export const PASSIVE_HABIT_XP = 1;
+export const SLEEP_DAY_XP = 8; // 8h * 1 XP/hr
+export const HABIT_DAY_XP = 10;
+export const ACTIVITY_STREAK_10_PLUS_XP = 45;
+export const ACTIVITY_STREAK_20_PLUS_XP = 50;
+export const PROFILE_STREAK_DAILY_XP = 10;
+export const PROFILE_STREAK_MONTHLY_BONUS_LEVEL = 10;
 export const MISSED_WEEKDAY_PENALTY_MAX_XP = 25;
 export const ACHIEVEMENT_XP = 25;
 export const TUTORIAL_XP = 25;
+
+const PASSIVE_HABIT_REGEX =
+  /\b(water|hydrat|drink|sleep|nap|rest|relax|tv|television|netflix|youtube|movie|anime|leisure|chill|scroll|social\s*media|stretch|vitamin|meditat)/i;
+
+export function isPassiveHabit(habit?: Pick<CustomHabit, 'name' | 'shortcode' | 'entryType'> | null): boolean {
+  if (!habit) return false;
+  if (habit.entryType === 'sleep' || habit.entryType === 'life' || habit.entryType === 'break') {
+    return true;
+  }
+  const text = `${habit.name || ''} ${habit.shortcode || ''}`;
+  return PASSIVE_HABIT_REGEX.test(text);
+}
+
+export function isHabitXpEnabled(habit?: Pick<CustomHabit, 'xpEnabled'> | null): boolean {
+  return habit?.xpEnabled !== false;
+}
+
+/**
+ * Sleep XP: 1 XP/hr up to 8h; above 8h, decreases by 1 XP per hour over 8h (min 0).
+ */
+export function computeSleepXp(sleepMinutes: number): number {
+  const safeMins = Math.max(0, sleepMinutes);
+  if (safeMins <= 0) return 0;
+  const hours = safeMins / 60;
+  if (hours <= SLEEP_OPTIMAL_HOURS) {
+    return Math.round(hours * SLEEP_XP_PER_HOUR);
+  }
+  return Math.max(0, Math.round(SLEEP_OPTIMAL_HOURS - (hours - SLEEP_OPTIMAL_HOURS)));
+}
+
+/**
+ * Active hour-based XP: 1st hr = 10 XP, 2nd hr = 11 XP, 3rd hr = 12 XP (+1 XP/hr scaling).
+ */
+export function computeProgressiveHoursXp(minutes: number): number {
+  const safeMins = Math.max(0, minutes);
+  if (safeMins <= 0) return 0;
+  const totalHours = safeMins / 60;
+  const fullHours = Math.floor(totalHours);
+  const remainder = totalHours - fullHours;
+  let xp = 0;
+  for (let h = 0; h < fullHours; h += 1) {
+    xp += ACTIVE_HOUR_BASE_XP + h;
+  }
+  if (remainder > 0) {
+    xp += remainder * (ACTIVE_HOUR_BASE_XP + fullHours);
+  }
+  return Math.round(xp);
+}
+
+/**
+ * Activity streak bonus (NOT profile daily app-open streak):
+ * > 20 days -> direct 50 XP, > 10 days -> 45 XP.
+ */
+export function computeActivityStreakBonusXp(activityStreakDays: number): number {
+  const safe = Math.max(0, Math.floor(activityStreakDays || 0));
+  if (safe > 20) return ACTIVITY_STREAK_20_PLUS_XP;
+  if (safe > 10) return ACTIVITY_STREAK_10_PLUS_XP;
+  return 0;
+}
+
+/**
+ * Profile daily app-open streak XP:
+ * 10 XP daily if >= 2-day streak; after Level 10, +10 XP for each completed month (> 30 days).
+ */
+export function computeProfileAppOpenStreakXp(appOpenStreak: number, level = 1): number {
+  const safeStreak = Math.max(0, Math.floor(appOpenStreak || 0));
+  if (safeStreak < 2) return 0;
+  const safeLevel = Math.max(1, Math.floor(level || 1));
+  const monthlyBonus =
+    safeLevel >= PROFILE_STREAK_MONTHLY_BONUS_LEVEL && safeStreak > 30
+      ? Math.floor(safeStreak / 30) * PROFILE_STREAK_DAILY_XP
+      : 0;
+  return PROFILE_STREAK_DAILY_XP + monthlyBonus;
+}
 
 export interface LevelProgressInfo {
   level: number;
@@ -142,6 +226,9 @@ export interface DaySettlementInput {
   dayOffDates?: string[];
   presenceMinutes?: number;
   streakDays?: number;
+  activityMaxStreak?: number;
+  appOpenStreak?: number;
+  userLevel?: number;
   hadTrackedActivityBeforeOrOnDay?: boolean;
 }
 
@@ -173,6 +260,9 @@ export function computeDayPiggybankEstimate(input: DaySettlementInput): Piggyban
     habits,
     presenceMinutes = 0,
     streakDays = 0,
+    activityMaxStreak,
+    appOpenStreak = 0,
+    userLevel = 1,
   } = input;
 
   const dayEntries = entries.filter(
@@ -182,86 +272,108 @@ export function computeDayPiggybankEstimate(input: DaySettlementInput): Piggyban
   let studyMinutes = 0;
   let sleepMinutes = 0;
   let deskMinutes = 0;
-  let habitTimedMinutes = 0;
+  let habitActiveTimedMinutes = 0;
+  let habitPassiveTimedMinutes = 0;
+  let habitTimedTotalMinutes = 0;
   let lifeMinutes = 0;
   let breakMinutes = 0;
+  let hasXpCountedEntry = false;
 
   for (const e of dayEntries) {
     const mins = getEffectiveEntryDurationMinutes(e, habits);
-    if (e.type === 'study' || e.type === 'content') studyMinutes += mins;
-    else if (e.type === 'sleep') sleepMinutes += mins;
-    else if (e.type === 'desk') deskMinutes += mins;
-    else if (e.type === 'habit' || e.type === 'music') habitTimedMinutes += mins;
-    else if (e.type === 'life') lifeMinutes += mins;
-    else if (e.type === 'break') breakMinutes += mins;
-  }
-
-  const totalLoggedMinutes =
-    studyMinutes + sleepMinutes + deskMinutes + habitTimedMinutes + lifeMinutes + breakMinutes;
-  const otherActivityMinutes = Math.max(0, totalLoggedMinutes - studyMinutes);
-
-  // 1. Hours-based real logging XP across all existing activities
-  const studyDepthMultiplier = studyMinutes >= 360 ? 1.4 : studyMinutes >= 240 ? 1.2 : 1;
-  const studyHoursXp = (studyMinutes / 60) * 18 * studyDepthMultiplier;
-  const habitHoursXp = (habitTimedMinutes / 60) * 14;
-  const deskHoursXp = (deskMinutes / 60) * 6;
-  const lifeHoursXp = Math.min(15, (lifeMinutes / 60) * 5);
-
-  const loggedHoursXp = Math.round(studyHoursXp + habitHoursXp + deskHoursXp + lifeHoursXp);
-
-  // 2. Activity completion & volume synergy bonuses
-  const sleepXp =
-    sleepMinutes >= 300 && sleepMinutes <= 600
-      ? SLEEP_DAY_XP
-      : sleepMinutes > 0
-      ? 10
-      : 0;
-
-  let habitsXp = 0;
-  for (const habit of habits) {
-    const progress = getHabitProgressOnDate(habit, dayEntries, dateYmd, habits);
-    if (progress.mode === 'subhabits' && progress.subHabitTotal && progress.subHabitTotal > 0) {
-      habitsXp += Math.round(((progress.subHabitPct || 0) / 100) * 20);
-    } else if (progress.completed) {
-      habitsXp += HABIT_DAY_XP;
-    } else if (progress.hasAnyActivity && progress.mode === 'counter' && progress.targetCount > 0) {
-      const ratio = Math.min(1, progress.completedCount / progress.targetCount);
-      habitsXp += Math.round(ratio * 10);
+    if (e.type === 'study' || e.type === 'content') {
+      studyMinutes += mins;
+      hasXpCountedEntry = true;
+    } else if (e.type === 'sleep') {
+      sleepMinutes += mins;
+      hasXpCountedEntry = true;
+    } else if (e.type === 'desk') {
+      deskMinutes += mins;
+      hasXpCountedEntry = true;
+    } else if (e.type === 'habit' || e.type === 'music') {
+      habitTimedTotalMinutes += mins;
+      const matched = findHabitForEntry(e, habits);
+      if (matched && !isHabitXpEnabled(matched)) {
+        // Habit XP explicitly disabled: no XP gain and no XP penalty
+        continue;
+      }
+      hasXpCountedEntry = true;
+      if (matched && isPassiveHabit(matched)) {
+        habitPassiveTimedMinutes += mins;
+      } else {
+        habitActiveTimedMinutes += mins;
+      }
+    } else if (e.type === 'life') {
+      lifeMinutes += mins;
+      hasXpCountedEntry = true;
+    } else if (e.type === 'break') {
+      breakMinutes += mins;
+      hasXpCountedEntry = true;
     }
   }
 
-  const studyBonusXp = studyMinutes >= BASE_STUDY_TARGET_MINUTES ? STUDY_QUOTA_BONUS_XP : 0;
+  const totalLoggedMinutes =
+    studyMinutes + sleepMinutes + deskMinutes + habitTimedTotalMinutes + lifeMinutes + breakMinutes;
+  const otherActivityMinutes = Math.max(0, totalLoggedMinutes - studyMinutes);
 
-  // Overall hours logged impact (total productive/tracked activity volume)
-  const productiveMinutes = studyMinutes + habitTimedMinutes + deskMinutes + lifeMinutes;
-  const volumeBonusXp =
-    productiveMinutes >= 540
-      ? 35
-      : productiveMinutes >= 360
-      ? 22
-      : productiveMinutes >= 180
-      ? 10
-      : 0;
+  // 1. Hours-based XP:
+  //    - Active logged hours (study/content + active timed habits/music): 10 XP/hr + 1 per additional hour
+  //    - Desk presence: 1 XP/hr
+  //    - Life / leisure / passive timed habits: 1 XP/hr
+  //    - Sleep: 1 XP/hr up to 8h, decreasing by 1 XP per hour past 8h (min 0)
+  const studyHoursXp = computeProgressiveHoursXp(studyMinutes);
+  const habitActiveHoursXp = computeProgressiveHoursXp(habitActiveTimedMinutes);
+  const passiveHoursXp = Math.round(
+    ((lifeMinutes + habitPassiveTimedMinutes + deskMinutes) / 60) * PASSIVE_HOUR_XP
+  );
+  const sleepXp = computeSleepXp(sleepMinutes);
 
-  const breakAdjustmentXp =
-    breakMinutes > BASE_BREAK_QUOTA_MINUTES
-      ? -10
-      : breakMinutes > 0
-      ? 6
-      : 0;
+  const loggedHoursXp = Math.max(0, studyHoursXp + habitActiveHoursXp + passiveHoursXp + sleepXp);
 
-  const activityBonusXp = Math.max(0, sleepXp + habitsXp + studyBonusXp + volumeBonusXp + breakAdjustmentXp);
+  // 2. Tick / Counter / Sub-habit completion XP (respecting xpEnabled & passive reduction)
+  let habitsXp = 0;
+  for (const habit of habits) {
+    if (!isHabitXpEnabled(habit)) continue;
+    const progress = getHabitProgressOnDate(habit, dayEntries, dateYmd, habits);
+    const passive = isPassiveHabit(habit);
+    if (progress.mode === 'subhabits' && progress.subHabitTotal && progress.subHabitTotal > 0) {
+      const cap = passive ? PASSIVE_HABIT_XP : TICK_ACTIVITY_XP;
+      habitsXp += Math.round(((progress.subHabitPct || 0) / 100) * cap);
+    } else if (progress.mode === 'tick' && progress.completed) {
+      habitsXp += passive ? PASSIVE_HABIT_XP : TICK_ACTIVITY_XP;
+    } else if (progress.mode === 'counter' && progress.targetCount > 0) {
+      const ratio = Math.min(1, progress.completedCount / progress.targetCount);
+      if (progress.completed) {
+        habitsXp += passive ? PASSIVE_HABIT_XP : TICK_ACTIVITY_XP;
+      } else if (progress.hasAnyActivity && !passive) {
+        habitsXp += Math.round(ratio * TICK_ACTIVITY_XP);
+      } else if (progress.hasAnyActivity && passive) {
+        habitsXp += Math.round(ratio * PASSIVE_HABIT_XP);
+      }
+    } else if (progress.mode === 'timed' && progress.completed && !passive) {
+      // Bonus tick reward omitted to keep active timed habits strictly on the progressive hourly curve
+      habitsXp += 0;
+    }
+  }
 
-  // 3. Streak boost on real logged XP (+4% per day, capped at +50%)
+  const activityBonusXp = Math.max(0, habitsXp);
+
+  // 3. Streak bonus:
+  //    - Activity streak bonus (> 20 -> 50 XP, > 10 -> 45 XP) — NOT for profile app-open streak
+  //    - Profile daily app-open streak bonus (>= 2d -> 10 XP/day; Lv 10+ & > 30d -> +10 XP/month)
+  const effectiveActivityStreak = Math.max(
+    0,
+    Math.round(typeof activityMaxStreak === 'number' ? activityMaxStreak : streakDays)
+  );
+  const activityStreakBonusXp = computeActivityStreakBonusXp(effectiveActivityStreak);
+  const profileOpenStreakBonusXp = computeProfileAppOpenStreakXp(appOpenStreak, userLevel);
+  const streakBonusXp = activityStreakBonusXp + profileOpenStreakBonusXp;
+
+  // Keep streakMultiplierPct as a display-friendly summary percentage
   const safeStreak = Math.max(0, Math.round(streakDays));
-  const streakMultiplierPct = Math.min(50, safeStreak * 4);
-  const rawEarnedFromLogging = loggedHoursXp + activityBonusXp;
-  const streakBonusXp =
-    rawEarnedFromLogging > 0 && streakMultiplierPct > 0
-      ? Math.round((rawEarnedFromLogging * streakMultiplierPct) / 100)
-      : 0;
+  const streakMultiplierPct = effectiveActivityStreak > 20 ? 50 : effectiveActivityStreak > 10 ? 45 : 0;
 
-  // 4. Slow active app-open presence drip (1 XP at 45–48m, ~1.25 XP/hr, capped <= 2 XP/hr)
+  // 4. Slow active app-open presence drip (1 XP at 45–48m, ~1.25 XP/hr)
   const safePresenceMinutes = Math.max(0, Math.min(24 * 60, Math.round(presenceMinutes)));
   const presenceXp = Math.floor((safePresenceMinutes / 60) * PRESENCE_XP_PER_HOUR);
 
@@ -269,7 +381,7 @@ export function computeDayPiggybankEstimate(input: DaySettlementInput): Piggyban
     0,
     loggedHoursXp + activityBonusXp + streakBonusXp + presenceXp
   );
-  const wasInactiveDay = dayEntries.length === 0 && safePresenceMinutes < 5;
+  const wasInactiveDay = !hasXpCountedEntry && dayEntries.length === 0 && safePresenceMinutes < 5;
 
   return {
     dateYmd,
@@ -337,8 +449,8 @@ export function computeDaySettlementAward(input: DaySettlementInput): DaySettlem
   const netXp = piggy.totalPendingXp - missedQuotaDeductionXp;
 
   return {
-    sleepXp: sleepMinutes > 0 ? SLEEP_DAY_XP : 0,
-    habitsXp: Math.max(0, piggy.activityBonusXp - (sleepMinutes > 0 ? SLEEP_DAY_XP : 0)),
+    sleepXp: computeSleepXp(sleepMinutes),
+    habitsXp: piggy.activityBonusXp,
     studyBonusXp: studyMinutes >= BASE_STUDY_TARGET_MINUTES ? STUDY_QUOTA_BONUS_XP : 0,
     missedQuotaDeductionXp,
     loggedHoursXp: piggy.loggedHoursXp,
@@ -364,6 +476,8 @@ export interface ReconcileXpLedgerInput {
   currentLedger?: XpLedgerState | null;
   currentTotalXp: number;
   currentLevel: number;
+  appOpenStreak?: number;
+  activityMaxStreak?: number;
   nowIso?: string;
 }
 
@@ -422,6 +536,8 @@ export function reconcileXpLedger(input: ReconcileXpLedgerInput): ReconcileXpLed
     currentLedger,
     currentTotalXp,
     currentLevel,
+    appOpenStreak = 0,
+    activityMaxStreak,
     nowIso = new Date().toISOString(),
   } = input;
 
@@ -507,6 +623,9 @@ export function reconcileXpLedger(input: ReconcileXpLedgerInput): ReconcileXpLed
         dayOffDates,
         presenceMinutes: dayPresenceMins,
         streakDays: dayStreak,
+        activityMaxStreak,
+        appOpenStreak,
+        userLevel: currentLevel,
         hadTrackedActivityBeforeOrOnDay,
       });
 
@@ -590,6 +709,9 @@ export function reconcileXpLedger(input: ReconcileXpLedgerInput): ReconcileXpLed
     dayOffDates,
     presenceMinutes: presenceMap[anchorToday] || 0,
     streakDays: todayStreak,
+    activityMaxStreak,
+    appOpenStreak,
+    userLevel: nextLevel,
   });
 
   const nextLedger: XpLedgerState = {

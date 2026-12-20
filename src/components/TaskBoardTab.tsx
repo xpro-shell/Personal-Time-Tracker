@@ -20,6 +20,7 @@ import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
 import {
   createSubtask,
   createTask,
+  formatTaskCompletedChip,
   formatTaskDueChip,
   getNextWeekYmd,
   getTaskBoardColumn,
@@ -647,7 +648,9 @@ export const TaskBoardTab: React.FC<TaskBoardTabProps> = ({
               const isBeingDragged = dragState?.isDragging && dragState.taskId === task.id;
               const isEditing = editingTaskId === task.id;
               const isExpanded = expandedTaskId === task.id;
-              const dueChip = formatTaskDueChip(task.dueDate, todayYmd);
+              const dueChip = task.done
+                ? formatTaskCompletedChip(task.completedAt, todayYmd)
+                : formatTaskDueChip(task.dueDate, todayYmd);
               const isMenuOpen = moveMenuTaskId === task.id;
               const subs = task.subtasks || [];
               const doneSubs = subs.filter((s) => s.done).length;
@@ -730,9 +733,11 @@ export const TaskBoardTab: React.FC<TaskBoardTabProps> = ({
                           {dueChip && (
                             <span
                               className={`text-[11px] font-mono tabular-nums ${
-                                dueChip.isOverdue && !task.done
+                                task.done
+                                  ? 'text-emerald-400/90'
+                                  : dueChip.isOverdue
                                   ? 'text-red-400 font-semibold'
-                                  : dueChip.isToday && !task.done
+                                  : dueChip.isToday
                                   ? 'text-emerald-400'
                                   : 'text-zinc-400'
                               }`}

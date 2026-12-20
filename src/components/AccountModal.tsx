@@ -51,6 +51,7 @@ import {
 } from '../lib/identity';
 import { ActivityVisibility, formatMinutesHm } from '../lib/progressAnalytics';
 import { formatLocalYMD } from '../lib/sessionRollover';
+import { computeHabitStreakStats } from '../lib/streak';
 import {
   ACCOUNT_AVATAR_CHANGED_EVENT,
   formatJoinedSince,
@@ -351,6 +352,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const effectiveTodayYmd = todayYmd || formatLocalYMD(new Date());
   const effectiveStreak =
     typeof currentStreak === 'number' ? currentStreak : profile.currentStreak || 0;
+  const profileAppOpenStreak = Math.max(
+    1,
+    Math.round(profile.appOpenStreak ?? profile.currentStreak ?? 1)
+  );
+  const maxHabitStreak = useMemo(() => {
+    let best = effectiveStreak;
+    for (const h of habits) {
+      const stats = computeHabitStreakStats(h, entries, effectiveTodayYmd, habits);
+      best = Math.max(best, stats.currentStreak, stats.highestStreak);
+    }
+    return best;
+  }, [habits, entries, effectiveTodayYmd, effectiveStreak]);
   const levelInfo = getLevelProgressInfo(
     profile.totalXp || 0,
     profile.level || 1,
@@ -367,6 +380,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         dayOffDates,
         presenceMinutes: xpLedger?.presenceMinutesByDate?.[effectiveTodayYmd] || 0,
         streakDays: effectiveStreak,
+        activityMaxStreak: maxHabitStreak,
+        appOpenStreak: profileAppOpenStreak,
+        userLevel: level,
       }),
     [
       pendingPiggybank,
@@ -376,6 +392,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       dayOffDates,
       xpLedger?.presenceMinutesByDate,
       effectiveStreak,
+      maxHabitStreak,
+      profileAppOpenStreak,
+      level,
     ]
   );
   const weeklyBreakdown = useMemo(
@@ -510,11 +529,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         entries,
         tasks,
         currentStreak: effectiveStreak,
+        maxAnyStreak: maxHabitStreak,
         level,
         todayYmd: effectiveTodayYmd,
         habits,
       }),
-    [entries, tasks, effectiveStreak, level, effectiveTodayYmd, habits]
+    [entries, tasks, effectiveStreak, maxHabitStreak, level, effectiveTodayYmd, habits]
   );
 
   const unlockedBadgeCount = useMemo(
@@ -845,9 +865,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             {/* Streak & Joined */}
             <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-sans ${mutedTextCls}`}>
-              <span className={`inline-flex items-center gap-1 font-semibold tabular-nums ${isPearl ? 'text-amber-700' : 'text-amber-400'}`}>
+              <span
+                title={`App opened ${profileAppOpenStreak} consecutive day${profileAppOpenStreak === 1 ? '' : 's'} (Best: ${Math.max(profileAppOpenStreak, profile.highestAppOpenStreak || 1)}d) · Focus streak: ${effectiveStreak}d`}
+                className={`inline-flex items-center gap-1 font-semibold tabular-nums ${isPearl ? 'text-amber-700' : 'text-amber-400'}`}
+              >
                 <Flame className="w-3 h-3 shrink-0" />
-                <span>{effectiveStreak}d streak</span>
+                <span>{profileAppOpenStreak}d streak</span>
               </span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1">
@@ -1278,16 +1301,28 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                 {showPiggyInfo ? (
                   <div
-                    className={`p-2 rounded-lg border text-[10px] font-sans leading-snug space-y-1 ${innerTileCls} ${mutedTextCls}`}
+                    className={`p-2.5 rounded-lg border text-[10px] font-sans leading-snug space-y-1 ${innerTileCls} ${mutedTextCls}`}
                   >
                     <p>
-                      <strong className={primaryTextCls}>Daily Earn:</strong> All logged hours &amp; habits + streak boost collect here and deposit into Level XP next morning.
+                      <strong className={primaryTextCls}>Active Hours:</strong> 10 XP/hr, rising +1 per hr (1st=10, 2nd=11, 3rd=12).
                     </p>
                     <p>
-                      <strong className={primaryTextCls}>App Open Drip:</strong> +1 XP every {cycleMins}m (~{PRESENCE_XP_PER_HOUR} XP/hr) while open.
+                      <strong className={primaryTextCls}>Sleep:</strong> 1 XP/hr up to 8h; &gt;8h drops -1 XP/hr over 8.
                     </p>
                     <p>
-                      <strong className={primaryTextCls}>Decay Rule:</strong> 1 whole unused day drops XP by -60% (down to -100 XP debt).
+                      <strong className={primaryTextCls}>Life &amp; Passive:</strong> 1 XP/hr (TV, leisure, water).
+                    </p>
+                    <p>
+                      <strong className={primaryTextCls}>Tick Habits:</strong> 10 XP directly (passive: 1 XP; toggle off = 0 XP).
+                    </p>
+                    <p>
+                      <strong className={primaryTextCls}>Activity Streak:</strong> &gt;10d = +45 XP · &gt;20d = +50 XP.
+                    </p>
+                    <p>
+                      <strong className={primaryTextCls}>Profile Open Streak:</strong> &ge;2d = +10 XP/day; after Lv 10, +10 XP per month &gt;30d.
+                    </p>
+                    <p>
+                      <strong className={primaryTextCls}>App Drip / Decay:</strong> +1 XP per {cycleMins}m open · 1 idle day decays -60%.
                     </p>
                   </div>
                 ) : (

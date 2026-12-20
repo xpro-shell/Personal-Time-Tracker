@@ -186,7 +186,7 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
       {
         id: 'welcome',
         role: 'assistant',
-        sourceLabel: 'RankPulse · In Beta',
+        sourceLabel: 'Kaira · In Beta',
         text: [
           `Welcome, **${snapshot.profile.displayName}** (Lv ${snapshot.profile.level} · ${snapshot.profile.totalXp} XP).`,
           `• 1-Week Growth: **${weekGrowthText}**`,
@@ -273,7 +273,7 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
           ]);
           return;
         }
-        throw new Error(data.error || 'Could not reach RankPulse AI.');
+        throw new Error(data.error || 'Could not reach Kaira.');
       }
 
       setMessages((prev) => [
@@ -281,7 +281,7 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
         {
           id: `a_${Date.now()}`,
           role: 'assistant',
-          sourceLabel: 'RankPulse AI · Gemini Beta',
+          sourceLabel: 'Kaira · Gemini Beta',
           text: data.reply || 'No response received.',
         },
       ]);
@@ -311,12 +311,12 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
 
   return (
     <div className="relative flex justify-end items-center pt-1">
-      {/* Locked RankPulse AI Option + "Coming soon" Tag */}
+      {/* Locked Kaira Option + "Coming soon" Tag */}
       {!isOpen && (
         <div className="flex items-center gap-2.5">
           <div className="text-right">
             <div className="flex items-center justify-end gap-1.5 text-xs font-semibold text-zinc-100">
-              <span>RankPulse AI</span>
+              <span>Kaira</span>
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-700/80 text-zinc-400 text-[10px] font-mono uppercase tracking-wider">
                 <Lock className="w-2.5 h-2.5" />
                 <span>Coming soon</span>
@@ -332,8 +332,8 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
             disabled
             aria-disabled="true"
             className="relative w-12 h-12 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-zinc-300 flex items-center justify-center opacity-80 cursor-not-allowed shrink-0"
-            title="RankPulse AI — Coming soon"
-            aria-label="RankPulse AI — Coming soon (Locked)"
+            title="Kaira — Coming soon"
+            aria-label="Kaira — Coming soon (Locked)"
           >
             <Lock className="w-4 h-4" />
             <span className="absolute -top-1.5 -right-1 px-1 py-0.2 rounded bg-zinc-800 border border-zinc-700 text-zinc-300 text-[8px] font-mono font-bold tracking-tight shadow">
@@ -343,7 +343,7 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
         </div>
       )}
 
-      {/* Expandable RankPulse Chat Panel */}
+      {/* Expandable Kaira Chat Panel */}
       {isOpen && (
         <div className="w-full max-w-md rounded-2xl bg-[var(--surface-panel)] border border-cyan-500/35 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.85)] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
           {/* Header with Gaming Growth Name + Prominent In Beta Highlight */}
@@ -355,7 +355,7 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="font-display text-sm font-bold text-white truncate">
-                    RankPulse AI
+                    Kaira
                   </span>
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/50 text-amber-300 text-[10px] font-mono font-semibold">
                     <FlaskConical className="w-2.5 h-2.5" />
@@ -375,7 +375,7 @@ export const RankPulseChatbot: React.FC<RankPulseChatbotProps> = ({
                 setIsOpen(false);
               }}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors cursor-pointer shrink-0"
-              aria-label="Minimize RankPulse AI"
+              aria-label="Minimize Kaira"
             >
               <X className="w-4 h-4" />
             </button>

@@ -48,6 +48,12 @@ export const RELEASE_TUTORIAL_STEP_IDS_BY_VERSION: Readonly<Record<string, reado
     'v2171-weekly-progress',
     'v2171-reminders-alarms',
   ]),
+  '2.17.2': Object.freeze([
+    'v2172-xp-and-streak',
+    'v2172-sleep-and-habits',
+    'v2172-tasks-and-graphs',
+    'v2172-kaira-and-vault',
+  ]),
 };
 
 export const RELEASE_TUTORIAL_CUSTOM_STEPS_BY_VERSION: Readonly<
@@ -96,6 +102,49 @@ export const RELEASE_TUTORIAL_CUSTOM_STEPS_BY_VERSION: Readonly<
       whatItIsFor:
         'Desktop notifications now stay enabled across restarts by default, and clock alarms run for today only and auto-delete after ringing.',
       iconKey: 'reminders',
+    },
+  ]),
+  '2.17.2': Object.freeze([
+    {
+      id: 'v2172-xp-and-streak',
+      targetElementId: 'section-account-xp',
+      targetTab: 'desk',
+      opensModal: 'account',
+      sectionTag: 'v2.17.2 · XP & Streak',
+      title: 'New XP Math & Open Streak',
+      whatItIsFor:
+        'Tap (i) beside Piggybank for exact XP rules. Profile streak now tracks daily app opens.',
+      iconKey: 'achievements',
+    },
+    {
+      id: 'v2172-sleep-and-habits',
+      targetElementId: 'section-sleep',
+      targetTab: 'desk',
+      sectionTag: 'v2.17.2 · Sleep & Habits',
+      title: 'Extra Sleep, XP Toggle & Tiers',
+      whatItIsFor:
+        'Use + on Sleep for naps. Habits add an Earn XP toggle and Crown (10+), Red Glow (20+), and Gold Master (50+) streaks.',
+      iconKey: 'sleep',
+    },
+    {
+      id: 'v2172-tasks-and-graphs',
+      targetElementId: 'section-tasks',
+      targetTab: 'desk',
+      sectionTag: 'v2.17.2 · Tasks & Graphs',
+      title: 'Done Date & Graph Arrows',
+      whatItIsFor:
+        'Completed tasks now show their completed date, and progress graphs include < > arrows to step periods.',
+      iconKey: 'tasks',
+    },
+    {
+      id: 'v2172-kaira-and-vault',
+      targetElementId: 'section-focus',
+      targetTab: 'desk',
+      sectionTag: 'v2.17.2 · Kaira & Vault',
+      title: 'Kaira Rename & Bank-Only Vault',
+      whatItIsFor:
+        'Assistant is now Kaira with required setup answers. Vault of Lost Time appears only in 6h Bank mode.',
+      iconKey: 'focus',
     },
   ]),
 };

@@ -2,9 +2,8 @@ import confetti from 'canvas-confetti';
 import { ArrowLeft, ArrowRight, Check, Sparkles, UserCheck } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import React, { useMemo, useState } from 'react';
-import guidePraiseImg from '../assets/images/anime_guide_praise_1796904359299.jpg';
-import guideWelcomeImg from '../assets/images/anime_guide_welcome_1796904357646.jpg';
 import { playDeskClick, playEarnedChime } from '../lib/audioAlert';
+import { KAIRA_PORTRAIT_URL } from './KairaWeeklyReviewPresentation';
 import {
   ONBOARDING_CHALLENGE_OPTIONS,
   ONBOARDING_PURPOSE_OPTIONS,
@@ -54,20 +53,20 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
 }) => {
   const [stepIndex, setStepIndex] = useState<OnboardingStepIndex>(0);
   const [userName, setUserName] = useState('');
-  const [purpose, setPurpose] = useState<OnboardingPurposeId>('deep_craft');
-  const [referralSource, setReferralSource] = useState<OnboardingReferralId>('youtube_creator');
-  const [rhythm, setRhythm] = useState<OnboardingRhythmId>('sprint_25');
-  const [challenge, setChallenge] = useState<OnboardingChallengeId>('overwork_burnout');
+  const [purpose, setPurpose] = useState<OnboardingPurposeId | null>(null);
+  const [referralSource, setReferralSource] = useState<OnboardingReferralId | null>(null);
+  const [rhythm, setRhythm] = useState<OnboardingRhythmId | null>(null);
+  const [challenge, setChallenge] = useState<OnboardingChallengeId | null>(null);
   const [overrideMode, setOverrideMode] = useState<StudyGameModeId | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
   const answers: OnboardingAnswers = useMemo(
     () => ({
-      userName: userName.trim() || 'Focus Pilot',
-      purpose,
-      referralSource,
-      rhythm,
-      challenge,
+      userName: userName.trim(),
+      purpose: purpose ?? 'deep_craft',
+      referralSource: referralSource ?? 'youtube_creator',
+      rhythm: rhythm ?? 'sprint_25',
+      challenge: challenge ?? 'overwork_burnout',
     }),
     [userName, purpose, referralSource, rhythm, challenge]
   );
@@ -84,9 +83,21 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
   const activeModeMeta = STUDY_MODE_META[effectiveMode];
   const progressPct = Math.round(((stepIndex + 1) / 6) * 100);
   const isSummaryStep = stepIndex === 5;
-  const currentGuideImage = isSummaryStep ? guidePraiseImg : guideWelcomeImg;
+  const canProceed =
+    stepIndex === 0
+      ? userName.trim().length > 0
+      : stepIndex === 1
+      ? purpose !== null
+      : stepIndex === 2
+      ? referralSource !== null
+      : stepIndex === 3
+      ? rhythm !== null
+      : stepIndex === 4
+      ? challenge !== null
+      : true;
 
   const handleNext = () => {
+    if (!canProceed) return;
     playDeskClick();
     if (stepIndex === 4) {
       setOverrideMode(null);
@@ -173,28 +184,20 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
               </span>
             </div>
 
-            {/* Anime Guide Illustration with Subtle Float */}
+            {/* Kaira Static Portrait */}
             <div className="relative mx-auto w-full max-w-[260px] sm:max-w-[290px] aspect-[3/4] rounded-2xl overflow-hidden border shadow-sm transition-all duration-300 flex items-center justify-center bg-[#fbf6f4] border-[#e6d3dc]">
               {!imgFailed ? (
-                <motion.img
-                  key={isSummaryStep ? 'praise' : 'welcome'}
-                  src={currentGuideImage}
-                  alt="Aria, your anime study coach welcoming and guiding you"
+                <img
+                  src={KAIRA_PORTRAIT_URL}
+                  alt="Kaira, your study mentor welcoming and guiding you"
                   referrerPolicy="no-referrer"
                   onError={() => setImgFailed(true)}
-                  initial={{ opacity: 0.75, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1, y: [0, -4, 0] }}
-                  transition={{
-                    opacity: { duration: 0.25 },
-                    scale: { duration: 0.25 },
-                    y: { duration: 4.5, repeat: Infinity, ease: 'easeInOut' },
-                  }}
                   className="w-full h-full object-cover object-top"
                 />
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-[#fdf2f6] to-[#f4e4ec] text-[#523346]">
                   <Sparkles className="w-8 h-8 text-[#be123c] mb-2" />
-                  <p className="text-sm font-semibold">Aria · Study Guide</p>
+                  <p className="text-sm font-semibold">Kaira · Study Guide</p>
                   <p className="text-xs opacity-80 mt-1">Ready to tailor your focus workspace</p>
                 </div>
               )}
@@ -209,7 +212,7 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
               }`}
             >
               <p className={`text-[11px] font-mono mb-1 ${isPearl ? 'text-[#be123c]' : 'text-emerald-400'}`}>
-                Aria says
+                Kaira says
               </p>
               <p>
                 {isSummaryStep
@@ -234,7 +237,7 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
                   <div className="space-y-4">
                     <div className="space-y-1.5">
                       <p className={`text-xs font-medium ${isPearl ? 'text-[#be123c]' : 'text-emerald-400'}`}>
-                        Welcome to Day Flow v2.17.1
+                        Welcome to Day Flow v2.17.2
                       </p>
                       <h2
                         id="onboarding-heading"
@@ -663,18 +666,28 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
               )}
 
               {!isSummaryStep ? (
-                <button
-                  type="button"
-                  onClick={handleNext}
-                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ml-auto ${
-                    isPearl
-                      ? 'bg-[#be123c] hover:bg-[#9f1239] text-white shadow-sm'
-                      : 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950'
-                  }`}
-                >
-                  <span>{stepIndex === 4 ? 'Build My Plan' : 'Continue'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-2.5 ml-auto">
+                  {!canProceed && (
+                    <span className={`text-[11px] font-mono ${isPearl ? 'text-[#9f1239]/80' : 'text-amber-300/80'}`}>
+                      Required
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!canProceed}
+                    onClick={handleNext}
+                    className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                      canProceed ? 'cursor-pointer' : ''
+                    } ${
+                      isPearl
+                        ? 'bg-[#be123c] hover:bg-[#9f1239] text-white shadow-sm'
+                        : 'bg-emerald-400 hover:bg-emerald-300 text-zinc-950'
+                    }`}
+                  >
+                    <span>{stepIndex === 4 ? 'Build My Plan' : 'Continue'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2.5 ml-auto">
                   <button

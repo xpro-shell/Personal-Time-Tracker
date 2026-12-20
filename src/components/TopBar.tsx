@@ -20,6 +20,7 @@ interface TopBarProps {
   hasUnseenWeeklyReview?: boolean;
   showAchievementsTab?: boolean;
   showTasksTab?: boolean;
+  showVaultTab?: boolean;
   onOpenSettings?: () => void;
   onOpenAccount?: () => void;
   isAccountOpen?: boolean;
@@ -49,6 +50,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   hasUnseenWeeklyReview = false,
   showAchievementsTab = true,
   showTasksTab = true,
+  showVaultTab = true,
   onOpenSettings,
   onOpenAccount,
   isAccountOpen = false,
@@ -86,10 +88,11 @@ export const TopBar: React.FC<TopBarProps> = ({
       .filter((id) => {
         if (id === 'achievements') return showAchievementsTab;
         if (id === 'tasks') return showTasksTab;
+        if (id === 'vault') return showVaultTab;
         return true;
       })
       .map((id) => ({ id, label: labelMap[id] }));
-  }, [tabOrder, showAchievementsTab, showTasksTab, achievementsCount, vaultCount]);
+  }, [tabOrder, showAchievementsTab, showTasksTab, showVaultTab, achievementsCount, vaultCount]);
 
   const visibleTabIds = useMemo(() => navLinks.map((l) => l.id), [navLinks]);
   const displayName = profile.displayName?.trim() || 'Focus Pilot';

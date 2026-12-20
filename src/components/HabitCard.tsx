@@ -412,6 +412,9 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                   <span className={colorStyles.accentText}>{targetHoursLabel}h</span>
                 </>
               )}
+              {habit.xpEnabled === false && (
+                <span className="ml-1.5 text-[10px] font-mono text-zinc-500">· No XP</span>
+              )}
             </span>
           </div>
         </div>
