@@ -20,7 +20,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { playDeskClick } from '../lib/audioAlert';
 import {
   generateUniqueHabitId,
@@ -225,11 +225,15 @@ export const HABIT_LIBRARY_TEMPLATES: HabitLibraryTemplate[] = [
   },
 ];
 
+export type HabitsManagerMode = 'customize' | 'add' | 'edit';
+
 interface CustomHabitsManagerProps {
   isOpen: boolean;
   onClose: () => void;
   habits: CustomHabit[];
   onSaveHabits: (habits: CustomHabit[]) => void;
+  mode?: HabitsManagerMode;
+  initialEditHabit?: CustomHabit | null;
 }
 
 const HABIT_MODE_OPTIONS: Array<{
@@ -279,6 +283,8 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
   onClose,
   habits,
   onSaveHabits,
+  mode = 'customize',
+  initialEditHabit = null,
 }) => {
   const [activeView, setActiveView] = useState<'list' | 'library'>('list');
   const [editingHabit, setEditingHabit] = useState<CustomHabit | null>(null);
@@ -305,12 +311,9 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
   const [backfillSwitchDate, setBackfillSwitchDate] = useState('');
   const [backfillFromMode, setBackfillFromMode] = useState<HabitTrackingMode>('timed');
 
-  if (!isOpen) return null;
-
   const todayYmd = formatLocalYMD(new Date());
 
-  const handleStartEdit = (habit: CustomHabit, presetMode?: HabitTrackingMode) => {
-    playDeskClick();
+  const populateEditForm = (habit: CustomHabit, presetMode?: HabitTrackingMode) => {
     const currentMode = getEffectiveHabitMode(habit);
     const nextMode = presetMode || currentMode;
     setEditingHabit(habit);
@@ -332,8 +335,36 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setFormIconType(habit.iconType);
     setFormXpEnabled(habit.xpEnabled !== false);
     setShowBackfillSwitch(false);
-    setBackfillSwitchDate(todayYmd);
+    setBackfillSwitchDate(formatLocalYMD(new Date()));
     setBackfillFromMode(currentMode === 'timed' ? 'tick' : 'timed');
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (mode === 'edit' && initialEditHabit) {
+      populateEditForm(initialEditHabit);
+      setActiveView('list');
+    } else if (mode === 'add') {
+      setEditingHabit(null);
+      setIsAddingNew(false);
+      setSelectedLibraryTitle(null);
+      setShowBackfillSwitch(false);
+      setActiveView('library');
+    } else {
+      setEditingHabit(null);
+      setIsAddingNew(false);
+      setSelectedLibraryTitle(null);
+      setShowBackfillSwitch(false);
+      setActiveView('list');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, mode, initialEditHabit?.id]);
+
+  if (!isOpen) return null;
+
+  const handleStartEdit = (habit: CustomHabit, presetMode?: HabitTrackingMode) => {
+    playDeskClick();
+    populateEditForm(habit, presetMode);
   };
 
   const handleStartAddCustom = () => {
@@ -536,7 +567,11 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
     setShowBackfillSwitch(false);
     setNewSubTitle('');
     setNewSubDesc('');
-    setActiveView('list');
+    if (mode === 'edit' || mode === 'add') {
+      onClose();
+    } else {
+      setActiveView('list');
+    }
   };
 
   const handleDeleteHabit = (id: string) => {
@@ -582,62 +617,55 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
         </button>
 
         <div className="flex items-center gap-2.5 mb-1.5">
-          <Sliders className="w-5 h-5 text-emerald-400" />
+          {mode === 'add' ? (
+            <Plus className="w-5 h-5 text-emerald-400" />
+          ) : (
+            <Sliders className="w-5 h-5 text-emerald-400" />
+          )}
           <h2 className="font-display text-lg font-semibold text-white tracking-tight">
-            Customize Habits
+            {mode === 'add'
+              ? 'Add Habits'
+              : mode === 'edit'
+              ? 'Edit Habit Configuration'
+              : 'Customize Habits'}
           </h2>
         </div>
         <p className="text-xs text-zinc-400 mb-4">
-          Pick from the Habit Library or create a custom habit with daily or weekly goals.
+          {mode === 'add'
+            ? 'Pick from the Habit Library or create a custom habit with daily or weekly goals.'
+            : mode === 'edit'
+            ? 'Update tracking mode, target, schedule, and preferences for this habit.'
+            : 'Edit, convert, or remove your existing habits.'}
         </p>
 
-        {/* Overview Tabs: My Habits vs Habit Library */}
-        {!editingHabit && !isAddingNew && (
+        {/* Overview Content: Customize shows existing habits only; Add shows Library + Custom Habit */}
+        {!editingHabit && !isAddingNew && mode !== 'edit' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-950/90 border border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => {
-                    playDeskClick();
-                    setActiveView('list');
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                    activeView === 'list'
-                      ? 'bg-zinc-800 text-white shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  My Habits ({habits.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playDeskClick();
-                    setActiveView('library');
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                    activeView === 'library'
-                      ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
+            {mode === 'add' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-xs font-medium">
                   <Library className="w-3.5 h-3.5" />
                   <span>Habit Library ({HABIT_LIBRARY_TEMPLATES.length})</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleStartAddCustom}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Custom Habit</span>
                 </button>
               </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-medium text-zinc-300">
+                  Your Habits ({habits.length})
+                </div>
+              </div>
+            )}
 
-              <button
-                type="button"
-                onClick={handleStartAddCustom}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Custom Habit</span>
-              </button>
-            </div>
-
-            {activeView === 'list' ? (
+            {mode === 'customize' || activeView === 'list' ? (
               <div className="space-y-3">
                 <div className="divide-y divide-zinc-800/80 border border-zinc-800 rounded-xl bg-zinc-950/60 overflow-hidden">
                   {habits.map((habit) => {
@@ -1209,30 +1237,25 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
 
               {/* Tiny XP Toggle */}
               <div className="col-span-1 sm:col-span-2 flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-zinc-950/75 border border-zinc-800/90">
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-zinc-100">Earn XP</div>
-                  <div className="text-[10px] text-zinc-400">
-                    Off = logs &amp; streaks still track, zero XP gain or loss
-                  </div>
-                </div>
+                <span className="text-xs font-medium text-zinc-100">Earn XP</span>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={formXpEnabled}
-                  aria-label="Toggle XP for this habit"
+                  aria-label="Earn XP"
                   onClick={() => {
                     playDeskClick();
                     setFormXpEnabled((prev) => !prev);
                   }}
-                  className={`relative w-9 h-5 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     formXpEnabled
                       ? 'bg-emerald-500 border-emerald-400'
                       : 'bg-zinc-800 border-zinc-700'
                   }`}
                 >
                   <span
-                    className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-transform ${
-                      formXpEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-[#ffffff] shadow transition-transform ${
+                      formXpEnabled ? 'translate-x-[18px]' : 'translate-x-0.5'
                     }`}
                   />
                 </button>
@@ -1267,6 +1290,10 @@ export const CustomHabitsManager: React.FC<CustomHabitsManagerProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if (mode === 'edit') {
+                    onClose();
+                    return;
+                  }
                   setEditingHabit(null);
                   setIsAddingNew(false);
                   setSelectedLibraryTitle(null);

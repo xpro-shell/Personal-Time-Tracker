@@ -1,4 +1,4 @@
-import { Archive, ChevronDown, ChevronUp, GripVertical, Sliders, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronUp, GripVertical, Plus, Sliders, X } from 'lucide-react';
 import { motion, MotionConfig, Reorder } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,7 +9,11 @@ import { BadHabitsTabView } from './components/BadHabitsTabView';
 import { BreakBankCard } from './components/BreakBankCard';
 import { CornerClockTimer } from './components/CornerClockTimer';
 import { CosmicObservatoryBackdrop } from './components/CosmicObservatoryBackdrop';
-import { CustomHabitsManager, DEFAULT_HABITS } from './components/CustomHabitsManager';
+import {
+  CustomHabitsManager,
+  DEFAULT_HABITS,
+  HabitsManagerMode,
+} from './components/CustomHabitsManager';
 import { DateNavigator } from './components/DateNavigator';
 import { DayCloseModal } from './components/DayCloseModal';
 import { DeskQuickLogger } from './components/DeskQuickLogger';
@@ -791,7 +795,11 @@ export default function App() {
   const [isDayCloseOpen, setIsDayCloseOpen] = useState<boolean>(false);
   const [isWrapUpOpen, setIsWrapUpOpen] = useState<boolean>(false);
   const [isAccountOpen, setIsAccountOpen] = useState<boolean>(false);
-  const [isHabitsManagerOpen, setIsHabitsManagerOpen] = useState(false);
+  const [habitsManagerState, setHabitsManagerState] = useState<{
+    isOpen: boolean;
+    mode: HabitsManagerMode;
+    habit: CustomHabit | null;
+  }>({ isOpen: false, mode: 'customize', habit: null });
   const [forceShowIntro, setForceShowIntro] = useState(false);
   const [motivationModalState, setMotivationModalState] = useState<{
     isOpen: boolean;
@@ -4804,12 +4812,17 @@ export default function App() {
                         {habitsSubTab === 'daily' && (
                           <button
                             type="button"
-                            onClick={() => setIsHabitsManagerOpen(true)}
+                            onClick={() =>
+                              setHabitsManagerState({
+                                isOpen: true,
+                                mode: 'customize',
+                                habit: null,
+                              })
+                            }
                             className="interactive-press flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-950 bg-gradient-to-r from-purple-400 to-fuchsia-300 hover:brightness-110 rounded-lg transition-all cursor-pointer shadow-[0_0_18px_-4px_rgba(192,132,252,0.55)]"
                           >
                             <Sliders className="w-3.5 h-3.5" />
-                            <span className="hidden sm:inline">Customize / Add Habits</span>
-                            <span className="sm:hidden">Habits</span>
+                            <span>Customize</span>
                           </button>
                         )}
                         {renderHeaderControls('Habits')}
@@ -4847,7 +4860,13 @@ export default function App() {
                               onStopSession={handleStopSession}
                               onLogCustomHabit={handleToggleHabit}
                               onUndoEntry={handleDeleteEntry}
-                              onEditHabit={() => setIsHabitsManagerOpen(true)}
+                              onEditHabit={(h) =>
+                                setHabitsManagerState({
+                                  isOpen: true,
+                                  mode: 'edit',
+                                  habit: h,
+                                })
+                              }
                               onOpenProgress={(h) => setProgressModalActivity(`habit:${h.id}`)}
                               selectedDate={selectedDate}
                               anchorTodayYmd={activeDate}
@@ -4855,6 +4874,48 @@ export default function App() {
                             />
                           );
                         })}
+                        <div className="col-span-full flex items-center justify-center gap-4 pt-1">
+                          <span
+                            className={`h-px flex-1 max-w-24 sm:max-w-36 ${
+                              studioTheme === 'pearl'
+                                ? 'bg-gradient-to-r from-transparent to-[#d6bcc8]'
+                                : 'bg-gradient-to-r from-transparent to-zinc-800'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playDeskClick();
+                              setHabitsManagerState({
+                                isOpen: true,
+                                mode: 'add',
+                                habit: null,
+                              });
+                            }}
+                            title="Add Habits"
+                            aria-label="Add Habits"
+                            className={`group relative inline-flex items-center justify-center h-12 min-w-12 px-3.5 rounded-full border transition-all duration-300 ease-out cursor-pointer hover:scale-[1.03] active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                              studioTheme === 'pearl'
+                                ? 'bg-gradient-to-br from-[#0d7055] to-[#084d3a] border-[#0b5e47]/80 text-[#ffffff] shadow-[0_10px_28px_-6px_rgba(11,94,71,0.45)] hover:shadow-[0_14px_32px_-6px_rgba(11,94,71,0.58)]'
+                                : 'bg-gradient-to-br from-emerald-400/20 via-zinc-900/95 to-zinc-950 border-emerald-400/50 text-emerald-300 hover:border-emerald-300 hover:text-emerald-100 hover:from-emerald-400/30 shadow-[0_8px_28px_-6px_rgba(16,185,129,0.35),inset_0_1px_0_rgba(255,255,255,0.12)] hover:shadow-[0_12px_34px_-6px_rgba(52,211,153,0.5),inset_0_1px_0_rgba(255,255,255,0.2)]'
+                            }`}
+                          >
+                            <Plus
+                              className="w-5 h-5 shrink-0 transition-transform duration-300 group-hover:rotate-90"
+                              strokeWidth={2.35}
+                            />
+                            <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 text-xs font-semibold tracking-wide transition-all duration-300 ease-out group-hover:max-w-28 group-hover:opacity-100 group-hover:ml-2 group-focus-visible:max-w-28 group-focus-visible:opacity-100 group-focus-visible:ml-2">
+                              Add Habits
+                            </span>
+                          </button>
+                          <span
+                            className={`h-px flex-1 max-w-24 sm:max-w-36 ${
+                              studioTheme === 'pearl'
+                                ? 'bg-gradient-to-l from-transparent to-[#d6bcc8]'
+                                : 'bg-gradient-to-l from-transparent to-zinc-800'
+                            }`}
+                          />
+                        </div>
                       </div>
                     )}
                   </section>
@@ -5273,8 +5334,12 @@ export default function App() {
 
       {/* Custom Habits Management Modal */}
       <CustomHabitsManager
-        isOpen={isHabitsManagerOpen}
-        onClose={() => setIsHabitsManagerOpen(false)}
+        isOpen={habitsManagerState.isOpen}
+        mode={habitsManagerState.mode}
+        initialEditHabit={habitsManagerState.habit}
+        onClose={() =>
+          setHabitsManagerState((prev) => ({ ...prev, isOpen: false, habit: null }))
+        }
         habits={habits}
         onSaveHabits={handleSaveHabits}
       />

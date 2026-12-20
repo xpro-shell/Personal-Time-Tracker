@@ -118,13 +118,13 @@ export const RELEASE_TUTORIAL_CUSTOM_STEPS_BY_VERSION: Readonly<
     },
     {
       id: 'v2172-sleep-and-habits',
-      targetElementId: 'section-sleep',
+      targetElementId: 'section-habits',
       targetTab: 'desk',
       sectionTag: 'v2.17.2 · Sleep & Habits',
-      title: 'Extra Sleep, XP Toggle & Tiers',
+      title: 'Habits Controls, XP Toggle & Tiers',
       whatItIsFor:
-        'Use + on Sleep for naps. Habits add an Earn XP toggle and Crown (10+), Red Glow (20+), and Gold Master (50+) streaks.',
-      iconKey: 'sleep',
+        'Customize manages existing habits, Edit opens one directly, and bottom + adds new habits. Earn XP switch is fixed, Sleep adds +, and streaks hit Crown (10+), Red Glow (20+), and Gold Master (50+).',
+      iconKey: 'habits',
     },
     {
       id: 'v2172-tasks-and-graphs',
